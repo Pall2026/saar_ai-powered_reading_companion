@@ -12,13 +12,16 @@ import {
   COOKIE_TOTAL_PIECES,
   DROP_REASONS,
   FINISH_FEELINGS,
+  TIME_PRESETS,
   computeCookieProgress,
   countCookiesInJar,
+  estimatePagesFromMinutes,
   getChipDisplay,
   getChipPositions,
   getIstDateString,
   getReflectionQuestion,
   shouldShowDailyChallenge,
+  suggestNextTimePreset,
 } from "../phase-2/lib/goals.mjs";
 
 function RoundCookieSvg({ progress = 0, chipCount = 0, celebrating = false, size = 224 }) {
@@ -395,8 +398,9 @@ export default function SaarApp() {
   const [restartPages, setRestartPages] = useState(null);
   const [restartSpot, setRestartSpot] = useState("");
   const [restartOther, setRestartOther] = useState("");
-  const [restartTimeToday, setRestartTimeToday] = useState(null);
+  const [restartTimeToday, setRestartTimeToday] = useState(5);
   const [restartCustomTime, setRestartCustomTime] = useState("");
+  const [restartShowOtherTime, setRestartShowOtherTime] = useState(false);
   const [restartSavedBookId, setRestartSavedBookId] = useState(null);
   const [restartDoneToday, setRestartDoneToday] = useState(false);
   const [showPushback, setShowPushback] = useState(false);
@@ -945,8 +949,9 @@ export default function SaarApp() {
     setRestartPages(null);
     setRestartSpot("");
     setRestartOther("");
-    setRestartTimeToday(null);
+    setRestartTimeToday(5);
     setRestartCustomTime("");
+    setRestartShowOtherTime(false);
     setRestartSavedBookId(null);
     setRestartDoneToday(false);
     setShowPushback(false);
@@ -1345,10 +1350,13 @@ export default function SaarApp() {
                   completed: false,
                   skipped: false,
                 };
+                const estPages = estimatePagesFromMinutes(activeGoal.goal_target);
                 const goalLabel = activeGoal.skipped
                   ? "Resting today"
                   : activeGoal.goal_unit === "chapter"
                   ? "Today: 1 chapter"
+                  : activeGoal.goal_unit === "minutes"
+                  ? `Today: ${activeGoal.goal_target} min (~${estPages} pages)`
                   : `Today: ${activeGoal.goal_target} ${activeGoal.goal_unit}`;
 
                 return (
@@ -1755,19 +1763,51 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* RESTART STEP 3 of 3: Time today (3, 5, 10, 15 min or own) */}
-        {screen === "restart_time" && (
-          <section style={s.block}>
-            <p style={s.stepLabel}>3 of 3 · Today&apos;s time</p>
-            <h1 style={s.heading}>How much time do you have today?</h1>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
-              {[3, 5, 10, 15].map((m) => (
+        {/* RESTART STEP 3 of 3: Today's time (5, 15, 30 min, Other — preselect 5 min, no AI call) */}
+        {screen === "restart_time" && (() => {
+          const activeMinutes =
+            restartShowOtherTime && Number(restartCustomTime) > 0
+              ? Math.min(180, Math.round(Number(restartCustomTime)))
+              : Number(restartTimeToday) || 5;
+          const estPages = estimatePagesFromMinutes(activeMinutes);
+          const nextPreset = suggestNextTimePreset(activeMinutes, totalDaysRead || daysReadThisWeek || 0);
+
+          return (
+            <section style={s.block}>
+              <p style={s.stepLabel}>3 of 3 · Today&apos;s time</p>
+              <h1 style={s.heading}>How much time do you have today?</h1>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
+                {TIME_PRESETS.map((m) => {
+                  const selected = !restartShowOtherTime && activeMinutes === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setRestartShowOtherTime(false);
+                        setRestartTimeToday(m);
+                        setRestartCustomTime("");
+                      }}
+                      style={{
+                        ...s.dismissBtn,
+                        minHeight: 50,
+                        borderRadius: 12,
+                        fontSize: 15,
+                        fontWeight: 600,
+                        borderColor: selected ? MARIGOLD : BORDER,
+                        background: selected ? MARIGOLD_SOFT : CARD,
+                        color: selected ? MARIGOLD : INK,
+                      }}
+                    >
+                      {m} min
+                    </button>
+                  );
+                })}
                 <button
-                  key={m}
                   type="button"
                   onClick={() => {
-                    setRestartTimeToday(m);
-                    setRestartCustomTime("");
+                    setRestartShowOtherTime(true);
+                    if (!restartCustomTime) setRestartCustomTime(String(activeMinutes));
                   }}
                   style={{
                     ...s.dismissBtn,
@@ -1775,68 +1815,115 @@ export default function SaarApp() {
                     borderRadius: 12,
                     fontSize: 15,
                     fontWeight: 600,
-                    borderColor: restartTimeToday === m && !restartCustomTime ? MARIGOLD : BORDER,
-                    background: restartTimeToday === m && !restartCustomTime ? MARIGOLD_SOFT : CARD,
+                    borderColor: restartShowOtherTime ? MARIGOLD : BORDER,
+                    background: restartShowOtherTime ? MARIGOLD_SOFT : CARD,
+                    color: restartShowOtherTime ? MARIGOLD : INK,
                   }}
                 >
-                  {m}m
+                  Other
                 </button>
-              ))}
-            </div>
+              </div>
 
-            <label style={s.otherLabel}>Or enter your own minutes</label>
-            <input
-              type="number"
-              min={1}
-              max={60}
-              value={restartCustomTime}
-              onChange={(e) => {
-                setRestartCustomTime(e.target.value);
-                const val = Number(e.target.value);
-                setRestartTimeToday(Number.isFinite(val) && val > 0 ? Math.min(60, Math.round(val)) : null);
-              }}
-              placeholder="e.g. 7"
-              style={s.input}
-            />
+              {restartShowOtherTime && (
+                <div style={{ marginTop: 12 }}>
+                  <label style={s.otherLabel}>Enter minutes</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={180}
+                    value={restartCustomTime}
+                    onChange={(e) => {
+                      setRestartCustomTime(e.target.value);
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val) && val > 0) {
+                        setRestartTimeToday(Math.min(180, Math.round(val)));
+                      }
+                    }}
+                    placeholder="e.g. 20"
+                    style={s.input}
+                  />
+                </div>
+              )}
 
-            <div style={s.footerRow}>
-              <button type="button" onClick={() => setScreen("restart_problem")} style={s.backBtn}>Back</button>
-              <button
-                type="button"
-                disabled={!restartTimeToday}
-                onClick={() => {
-                  const combined = [restartTitle, restartSpot, restartOther].join(" ");
-                  const pii = filterPii(combined);
-                  const d = detectDistress(pii.sanitized);
-                  if (d.distress) {
-                    setDistress({
-                      emergency: d.emergency || "112",
-                      helpline: d.helpline || "14416",
-                      message: d.message.en,
+              <p style={{ margin: "14px 0 0", fontSize: 14, color: MUTED }}>
+                About <strong style={{ color: INK }}>{estPages} {estPages === 1 ? "page" : "pages"}</strong> today ({activeMinutes} min × 0.7)
+              </p>
+
+              {nextPreset && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRestartShowOtherTime(false);
+                    setRestartTimeToday(nextPreset);
+                    setRestartCustomTime("");
+                  }}
+                  style={{
+                    ...s.dismissBtn,
+                    marginTop: 10,
+                    alignSelf: "flex-start",
+                    background: MARIGOLD_SOFT,
+                    borderColor: "rgba(154, 91, 14, 0.28)",
+                    color: MARIGOLD,
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                >
+                  You&apos;ve read 3 days — try {nextPreset} min?
+                </button>
+              )}
+
+              <div style={s.footerRow}>
+                <button type="button" onClick={() => setScreen("restart_problem")} style={s.backBtn}>Back</button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const combined = [restartTitle, restartSpot, restartOther].join(" ");
+                    const pii = filterPii(combined);
+                    const d = detectDistress(pii.sanitized);
+                    if (d.distress) {
+                      setDistress({
+                        emergency: d.emergency || "112",
+                        helpline: d.helpline || "14416",
+                        message: d.message.en,
+                      });
+                      setScreen("results");
+                      return;
+                    }
+                    setRestartTimeToday(activeMinutes);
+                    setRestartTitle(filterPii(restartTitle).sanitized);
+                    setRestartSpot(filterPii(restartSpot).sanitized);
+                    setRestartOther(filterPii(restartOther).sanitized);
+                    setFollowupDraft("");
+                    setPushbackDraft("");
+                    // Plain-code step based on chosen minutes (no AI call)
+                    const chosenPages = estimatePagesFromMinutes(activeMinutes);
+                    setCoachResult({
+                      problem_line: restartOther.trim() || "Getting started again.",
+                      do_this: `Read about ${chosenPages} ${chosenPages === 1 ? "page" : "pages"} (${activeMinutes} min), then pause.`,
+                      if_stuck: "Read just the first 2 lines and see if you want to keep going.",
+                      done_when: `Stop after ${activeMinutes} min.`,
+                      hard_language: false,
+                      distress: false,
+                      fallback: false,
                     });
-                    setScreen("results");
-                    return;
-                  }
-                  setRestartTitle(filterPii(restartTitle).sanitized);
-                  setRestartSpot(filterPii(restartSpot).sanitized);
-                  setRestartOther(filterPii(restartOther).sanitized);
-                  setFollowupDraft("");
-                  setPushbackDraft("");
-                  callCoach();
-                }}
-                style={{
-                  ...s.primaryBtn,
-                  flex: 1,
-                  ...(restartTimeToday
-                    ? {}
-                    : { background: "#e9dec9", color: "#574c3e", boxShadow: "none", cursor: "not-allowed" }),
-                }}
-              >
-                {restartTimeToday ? "Show my step" : "Pick a time above"}
-              </button>
-            </div>
-          </section>
-        )}
+                    if (user && restartSavedBookId) {
+                      await handleGoalAction(
+                        { book_id: restartSavedBookId },
+                        "upsert",
+                        "pages",
+                        chosenPages
+                      );
+                    }
+                    setScreen("restart_done");
+                  }}
+                  style={{ ...s.primaryBtn, flex: 1 }}
+                >
+                  Start with {activeMinutes} min
+                </button>
+              </div>
+            </section>
+          );
+        })()}
 
         {/* ENGLISH IS HARD: one sentence explainer (max 60 words) */}
         {screen === "english_help" && (

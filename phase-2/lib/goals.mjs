@@ -26,6 +26,30 @@ export const DROP_REASONS = [
 
 export const COOKIE_TOTAL_PIECES = 8;
 export const MAX_VISIBLE_CHIPS = 30;
+export const TIME_PRESETS = [5, 15, 30];
+export const PAGES_PER_MINUTE = 0.7;
+
+/**
+ * Estimate pages from minutes using 0.7 page/min, rounded (minimum 1).
+ * Shared by the "today's time" screen and Home target so they never disagree.
+ */
+export function estimatePagesFromMinutes(minutes) {
+  const mins = Number(minutes);
+  if (!Number.isFinite(mins) || mins <= 0) return Math.round(5 * PAGES_PER_MINUTE);
+  return Math.max(1, Math.round(mins * PAGES_PER_MINUTE));
+}
+
+/**
+ * After 3 successful days, suggest the next time preset up (never automatically).
+ */
+export function suggestNextTimePreset(currentMinutes, successfulDays = 0) {
+  if ((Number(successfulDays) || 0) < 3) return null;
+  const mins = Number(currentMinutes) || 5;
+  for (const preset of TIME_PRESETS) {
+    if (preset > mins) return preset;
+  }
+  return null;
+}
 
 /**
  * Continuous cookie dough progress from currentPage / totalPages.

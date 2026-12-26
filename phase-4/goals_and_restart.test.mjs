@@ -4,6 +4,7 @@ import {
   computeCookiePieces,
   computeCookieProgress,
   countCookiesInJar,
+  estimatePagesFromMinutes,
   getChipDisplay,
   getChipPositions,
   getIstDateString,
@@ -11,6 +12,7 @@ import {
   isBookVisibleToUser,
   shouldShowDailyChallenge,
   suggestDailyGoal,
+  suggestNextTimePreset,
   upsertGoalMap,
 } from "../phase-2/lib/goals.mjs";
 
@@ -34,6 +36,19 @@ test("goal rules: start at 2, +1 after 3 successful days, -1 after 2 missed days
   const atFloor = suggestDailyGoal({ currentUnit: "pages", currentTarget: 1, daysSinceLastCompletion: 5 });
   assert.equal(atFloor.target, 1);
   assert.equal(atFloor.suggestionType, "keep");
+});
+
+test("time options estimate pages at 0.7 page/min rounded and suggest next preset after 3 days", () => {
+  assert.equal(estimatePagesFromMinutes(5), 4);
+  assert.equal(estimatePagesFromMinutes(15), 11);
+  assert.equal(estimatePagesFromMinutes(30), 21);
+  assert.equal(estimatePagesFromMinutes(10), 7);
+  assert.equal(estimatePagesFromMinutes(1), 1);
+
+  assert.equal(suggestNextTimePreset(5, 2), null);
+  assert.equal(suggestNextTimePreset(5, 3), 15);
+  assert.equal(suggestNextTimePreset(15, 3), 30);
+  assert.equal(suggestNextTimePreset(30, 5), null);
 });
 
 test("smooth cookie progress fills continuously (page 2 of 336 is ~0.6%, not an eighth)", () => {
