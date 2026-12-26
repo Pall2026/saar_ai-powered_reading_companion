@@ -1577,7 +1577,6 @@ export default function SaarApp() {
                             setTotalPagesDraft(String(bookTotalPages || ""));
                             setPagePromptOpen(true);
                           }}
-                          disabled={readToday || currentBook.todayGoal?.completed}
                           style={{
                             ...s.primaryBtn,
                             width: "100%",
@@ -1585,7 +1584,7 @@ export default function SaarApp() {
                             background: readToday || currentBook.todayGoal?.completed ? "#4a6b53" : MARIGOLD,
                           }}
                         >
-                          {readToday || currentBook.todayGoal?.completed ? "Done for today" : "I did it"}
+                          {readToday || currentBook.todayGoal?.completed ? "Done for today · Update page" : "I did it"}
                         </button>
                       )}
                     </>
