@@ -1,0 +1,197 @@
+:root {
+  --paper: #faf4e8;
+  --paper-deep: #ede4d2;
+  --card: #fffdf8;
+  --ink: #1e1914;
+  --muted: #625749;
+  --border: #e4d7c1;
+  --marigold: #9a5b0e;
+  --marigold-bright: #b46d16;
+  --marigold-soft: #fdf0d4;
+  --sage: #3b5946;
+  --shadow-sm: 0 2px 6px rgba(46, 33, 18, 0.05);
+  --shadow-md: 0 10px 26px rgba(46, 33, 18, 0.08), 0 2px 6px rgba(46, 33, 18, 0.04);
+  --shadow-btn: 0 6px 16px rgba(154, 91, 14, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --shadow-frame: 0 24px 60px rgba(46, 33, 18, 0.16);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(217, 130, 24, 0.12), transparent 42%),
+    radial-gradient(circle at 80% 90%, rgba(59, 89, 70, 0.09), transparent 40%),
+    var(--paper-deep);
+  color: var(--ink);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+}
+
+button {
+  transition: transform 0.14s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+button:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+button:not(:disabled):active {
+  transform: translateY(0) scale(0.985);
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2.5px solid var(--marigold);
+  outline-offset: 2px;
+}
+
+@keyframes saarFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.saar-shell {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 0;
+}
+
+.saar-page {
+  width: 100%;
+  max-width: 390px;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 95% 0%, rgba(217, 130, 24, 0.08), transparent 34%),
+    var(--paper);
+  padding: 18px 18px 36px;
+  position: relative;
+  overflow-x: hidden;
+}
+
+@media (min-width: 480px) {
+  .saar-shell {
+    padding: 20px 12px;
+  }
+  .saar-page {
+    min-height: calc(100vh - 40px);
+    border-radius: 28px;
+    border: 1px solid rgba(154, 91, 14, 0.16);
+    box-shadow: var(--shadow-frame);
+  }
+}
+
+/* Subtle Indian block-print inspired border motif at top of app frame */
+.saar-motif-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: repeating-linear-gradient(
+    90deg,
+    #9a5b0e 0 14px,
+    #d98218 14px 20px,
+    #3b5946 20px 26px,
+    #fdf0d4 26px 32px
+  );
+  opacity: 0.9;
+}
+
+.saar-brand {
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.saar-heading {
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 25px;
+  line-height: 1.24;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.saar-screen {
+  animation: saarFadeUp 0.28s ease both;
+}
+
+.saar-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-md);
+}
+
+.saar-card-hero {
+  background: var(--card);
+  border: 1.5px solid rgba(154, 91, 14, 0.35);
+  border-radius: 20px;
+  box-shadow: var(--shadow-md);
+  position: relative;
+  overflow: hidden;
+}
+
+.saar-card-hero::before {
+  content: "";
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #9a5b0e, #d98218, #3b5946);
+  opacity: 0.85;
+}
+
+.saar-option {
+  background: var(--card);
+  border: 1.5px solid var(--border);
+  border-radius: 15px;
+  box-shadow: var(--shadow-sm);
+}
+
+.saar-option:hover {
+  border-color: rgba(154, 91, 14, 0.45);
+  box-shadow: 0 6px 16px rgba(46, 33, 18, 0.08);
+}
+
+.saar-btn-primary {
+  background: linear-gradient(180deg, var(--marigold-bright) 0%, var(--marigold) 100%) !important;
+  color: #fff !important;
+  border: none !important;
+  box-shadow: var(--shadow-btn);
+}
+
+.saar-btn-primary:hover:not(:disabled) {
+  box-shadow: 0 8px 20px rgba(154, 91, 14, 0.34);
+}

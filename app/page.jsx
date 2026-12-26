@@ -695,11 +695,24 @@ export default function SaarApp() {
   const progressPct = Math.round((stepNumber / 6) * 100);
 
   return (
-    <div style={s.shell}>
-      <main style={s.page}>
+    <div className="saar-shell">
+      <main className="saar-page">
+        <div className="saar-motif-bar" aria-hidden="true" />
         {/* Minimal header */}
         <header style={s.header}>
-          <span style={s.brand}>Saar</span>
+          <span className="saar-brand">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M12 3C7.5 7 5 11.2 5 14.5C5 18.1 8.1 21 12 21C15.9 21 19 18.1 19 14.5C19 11.2 16.5 7 12 3Z"
+                fill="#fdf0d4"
+                stroke="#9a5b0e"
+                strokeWidth="1.6"
+              />
+              <path d="M12 8V19" stroke="#3b5946" strokeWidth="1.4" strokeLinecap="round" />
+              <path d="M12 13L8.8 11.2M12 15.6L15.2 13.8" stroke="#3b5946" strokeWidth="1.2" strokeLinecap="round" />
+            </svg>
+            Saar
+          </span>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {user && screen !== "home" && (
               <button type="button" onClick={() => setScreen("home")} style={s.skipBtn}>
@@ -1909,7 +1922,8 @@ const s = {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 14,
+    marginBottom: 16,
+    paddingTop: 6,
   },
   brand: { fontSize: 24, fontWeight: 800, letterSpacing: -0.5, color: INK },
   skipBtn: {
@@ -1934,22 +1948,23 @@ const s = {
     borderRadius: 999,
     transition: "width 0.25s ease",
   },
-  block: { display: "flex", flexDirection: "column" },
-  stepLabel: { margin: "0 0 8px", fontSize: 13, fontWeight: 600, color: MARIGOLD },
-  heading: { margin: "0 0 18px", fontSize: 25, lineHeight: 1.25, fontWeight: 700, color: INK },
+  block: { display: "flex", flexDirection: "column", animation: "saarFadeUp 0.28s ease both" },
+  stepLabel: { margin: "0 0 8px", fontSize: 12, fontWeight: 700, color: MARIGOLD, letterSpacing: 0.4, textTransform: "uppercase" },
+  heading: { margin: "0 0 18px", fontSize: 25, lineHeight: 1.24, fontWeight: 600, color: INK, fontFamily: "var(--font-serif), Georgia, serif" },
   options: { display: "grid", gap: 12 },
   optionBtn: {
-    minHeight: 54,
+    minHeight: 56,
     textAlign: "left",
     padding: "14px 18px",
-    borderRadius: 14,
+    borderRadius: 15,
     border: `1.5px solid ${BORDER}`,
     background: CARD,
     color: INK,
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: 500,
     cursor: "pointer",
     fontFamily: "inherit",
+    boxShadow: "0 3px 10px rgba(46, 33, 18, 0.05)",
   },
   optionSelected: { borderColor: MARIGOLD, background: MARIGOLD_SOFT },
   subLabel: { margin: "0 0 10px", fontSize: 14, fontWeight: 600, color: INK },
@@ -1958,12 +1973,13 @@ const s = {
     width: "100%",
     minHeight: 48,
     padding: "12px 14px",
-    borderRadius: 12,
+    borderRadius: 13,
     border: `1.5px solid ${BORDER}`,
     background: CARD,
     color: INK,
     fontSize: 15,
     boxSizing: "border-box",
+    boxShadow: "inset 0 1px 2px rgba(46, 33, 18, 0.04)",
   },
   avoidChip: {
     minHeight: 44,
@@ -1991,24 +2007,28 @@ const s = {
     padding: "14px 18px",
     borderRadius: 14,
     border: "none",
-    background: MARIGOLD,
+    background: "linear-gradient(180deg, #b46d16 0%, #9a5b0e 100%)",
     color: "#fff",
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: 700,
     cursor: "pointer",
     fontFamily: "inherit",
+    boxShadow: "0 6px 16px rgba(154, 91, 14, 0.28), inset 0 1px 0 rgba(255,255,255,0.18)",
   },
   heroCard: {
     background: CARD,
-    border: `1.5px solid ${MARIGOLD}`,
-    borderRadius: 18,
-    padding: 16,
+    border: `1.5px solid rgba(154, 91, 14, 0.35)`,
+    borderTop: `3.5px solid ${MARIGOLD}`,
+    borderRadius: 20,
+    padding: 18,
+    boxShadow: "0 12px 28px rgba(46, 33, 18, 0.08), 0 2px 6px rgba(46, 33, 18, 0.04)",
   },
   otherCard: {
     background: CARD,
     border: `1px solid ${BORDER}`,
     borderRadius: 16,
     padding: 14,
+    boxShadow: "0 4px 12px rgba(46, 33, 18, 0.05)",
   },
   mainTag: {
     display: "inline-block",
@@ -2072,11 +2092,13 @@ const s = {
   },
   modalCard: {
     width: "100%",
-    maxWidth: 380,
+    maxWidth: 360,
     background: CARD,
-    border: `1.5px solid ${BORDER}`,
-    borderRadius: 18,
-    padding: 20,
+    border: `1.5px solid rgba(154, 91, 14, 0.35)`,
+    borderTop: `3.5px solid ${MARIGOLD}`,
+    borderRadius: 22,
+    padding: 22,
     boxSizing: "border-box",
+    boxShadow: "0 20px 50px rgba(30, 25, 20, 0.24)",
   },
 };
