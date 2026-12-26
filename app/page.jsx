@@ -1808,7 +1808,7 @@ export default function SaarApp() {
 
             {explainResult && (
               <div style={{ ...s.heroCard, marginTop: 16 }}>
-                <p style={{ margin: 0, fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>Easy English</p>
+                <p style={{ margin: 0, fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>Meaning</p>
                 <p style={{ margin: "4px 0 0", fontSize: 15, lineHeight: 1.45 }}>{explainResult.easy_english}</p>
 
                 <p style={{ margin: "12px 0 0", fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>Hindi</p>
@@ -2099,7 +2099,9 @@ export default function SaarApp() {
                         color: INK,
                       }}
                     >
-                      <p style={{ margin: 0 }}>{explainResult.easy_english}</p>
+                      <p style={{ margin: 0 }}>
+                        <strong>Meaning:</strong> {explainResult.easy_english}
+                      </p>
                       {explainResult.mode === "word" && explainResult.example && (
                         <p style={{ margin: "8px 0 0", fontSize: 14, color: MUTED }}>
                           <strong>Example:</strong> {explainResult.example}
