@@ -1684,7 +1684,14 @@ export default function SaarApp() {
                         </p>
                       </div>
                     </div>
-                    {visiblePicks[0].reason && <p style={s.reasonText}>{visiblePicks[0].reason}</p>}
+                    {visiblePicks[0].summary && (
+                      <p style={s.reasonText}>{visiblePicks[0].summary}</p>
+                    )}
+                    {visiblePicks[0].reason && (
+                      <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.4, color: MUTED }}>
+                        {visiblePicks[0].reason}
+                      </p>
+                    )}
                     {visiblePicks[0].content_note && (
                       <span style={s.noteBadge}>Content note: {visiblePicks[0].content_note}</span>
                     )}
@@ -1723,8 +1730,13 @@ export default function SaarApp() {
                               <p style={{ margin: "2px 0 0", fontSize: 13, color: MUTED }}>
                                 {book.author}{book.page_count ? ` · ${book.page_count}p` : ""}
                               </p>
+                              {book.summary && (
+                                <p style={{ ...s.reasonText, marginTop: 6, fontSize: 13 }}>{book.summary}</p>
+                              )}
                               {book.reason && (
-                                <p style={{ ...s.reasonText, marginTop: 6, fontSize: 13 }}>{book.reason}</p>
+                                <p style={{ margin: "4px 0 0", fontSize: 12, lineHeight: 1.4, color: MUTED }}>
+                                  {book.reason}
+                                </p>
                               )}
                               {book.content_note && (
                                 <span style={s.noteBadge}>Content note: {book.content_note}</span>
