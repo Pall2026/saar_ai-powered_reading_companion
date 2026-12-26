@@ -1480,20 +1480,6 @@ export default function SaarApp() {
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSentenceInput("");
-                setExplainResult(null);
-                setExplainError(null);
-                setExplainDone(false);
-                setScreen("english_help");
-              }}
-              style={{ ...s.skipBtn, marginTop: 10, fontSize: 13, color: MARIGOLD, fontWeight: 600 }}
-            >
-              English is hard? Help with one sentence
-            </button>
-
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q1")} style={s.backBtn}>Back</button>
               <button
