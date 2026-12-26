@@ -1,160 +1,70 @@
-# Saar — System Architecture & MVP Implementation Plan
+# Saar — System Architecture & Current State
 
-> **Purpose:** Reference spec for vibe-coding Saar inside Google Antigravity. Keep prompts aligned to this file so future changes do not re-introduce extra services, unnecessary AI calls, or PII leaks.
+> **Purpose:** Single source of truth for Saar's current architecture on Neon branch **`dev-b1`** (no production deploy yet).
 
 ## 1. Product Summary
-Saar is a mobile-first web app (PWA) for adults in India who buy books (physical or ebook) but struggle to finish them. It rebuilds the reading habit through:
-- Low-friction, template-based onboarding (including *"What makes reading hard?"*: `focus`, `eye_strain`, `time`, `sleepiness`).
-- **3 well-matched recommendations** (English + Hindi from day one).
-- Simple library tracking (`reading`, `paused`, `completed`, `abandoned` + reason prompts). No in-app ebook reader and no voice input in MVP.
-- Warm, friend-like chapter/page reflections after reading.
+Saar is a mobile-first (`390px`) Next.js reading companion for adults in India who buy books but struggle to finish them. It rebuilds the reading habit through:
+- **Animated Welcome** → optional **Name / Profile intro** (`localStorage` preview until full login is turned on later).
+- **Two calm flows:**
+  - **Find something new (6 steps):** Book kind (`Fiction` / `Non-fiction` / `Mix` / `Open`) → What you want from a book → **What you enjoyed lately** (Sarvam classifies show/film/video/book into editable theme tags) → Realistic reading time → What makes it hard to stick with reading → Topics to avoid (`Pick any, or none`) → **Up to 3 honest picks** from our verified DB.
+  - **Finish a book I left (3 steps):** Live Open Library book search + stopping place → What made you stop? → Today's time (`5`, `15`, `30` min, or `Other`, preselect `5` min, `0.7 page/min`, no AI call) → Compact single-screen **Restart page** with **`Today's step`**, **`Explain a word or line`** bottom panel (`Meaning` for words / `Easy English` for lines + `Show in Hindi`), **`I read it`**, and **`Still hard`**.
+- **Home — Reading Challenge & Reading Jar:**
+  - **`Added to your shelf!`** confirmation screen → **`Start a reading challenge →`**.
+  - Auto-progressing **page ranges starting from Page 1** (never asks *"Which page are you on?"*).
+  - **`Mark as finished`** completes today in one tap, shows **proportional cookie progress** (`currentPage / totalPages`), and previews **`Tomorrow's challenge`**.
+  - **`Couldn't finish today`** asks **`What happened today?`** and gently adjusts tomorrow's plan.
+  - **Finished books** add one whole cookie to **`Your Reading Jar`** (`N / 5 books`).
+- **Material Design 3 bottom navigation:** `Home`, `Library`, `Saved`, `Profile`.
 
 ## 2. Locked Architecture Decisions
-| Layer | Choice | Why |
+| Layer | Choice | Notes |
 | :--- | :--- | :--- |
-| **App & Backend** | **Next.js (App Router, PWA) on Vercel** | One repo, one deploy, one rollback, no cross-service auth. **No FastAPI / no Render.** |
-| **Database** | **Neon Postgres + `pgvector`** | Single relational + vector store (one backup, one rollback). **No ChromaDB.** |
-| **Chat / AI Model** | **`sarvam-105b-conversations`** (server-side API routes only) | No reasoning step → lower latency & cost. Strictly **2–3 sentence replies**. |
-| **Embeddings** | **`embeddinggemma-2` (768-dim vectors)** | Matches schema; generated **once per book**. Test Hindi/Hinglish retrieval early. |
-| **API Keys** | 1 Sarvam key per environment (`dev` / `preview` / `prod`) | Multiple keys do not bypass account-level limits and complicate rotation. |
-| **Book Data** | Start with **500 verified books** (not 2,000) | Open Library API/dumps + Project Gutenberg (public domain) + manual QA for ~50 Hindi/Indian titles. |
-| **Time Zone** | **IST (`Asia/Kolkata`)** | Count `activity_events` and `ai_usage` days in IST, not UTC. |
+| **App & Backend** | **Next.js 15 (App Router)** | One repo, one deploy, one rollback. **No FastAPI / no Render.** |
+| **Database** | **Neon Postgres (`dev-b1`) + `pgvector`** | DNS-resilient shared pool in `phase-2/lib/pg_pool.mjs` with TLS SNI. **No ChromaDB.** |
+| **Chat / JSON AI** | **`sarvam-105b-conversations`** | Server-side API routes only (`/v1/chat/completions`), strict JSON, `api-subscription-key` header. |
+| **Embeddings** | **`embeddinggemma-2` (768-dim)** | Server-side `/v2/embeddings`; generated once per book, query embedded per search. |
+| **Catalog** | **`79` verified English books** | **100% embedded + Open Library `cover_id`s**, 0 duplicates: `biography (17)`, `self_growth (17)`, `light_fiction (16)`, `thriller (16)`, `short_stories (11)`, `business (7)`. |
+| **Auth mode** | **Login-free local preview shelf** | Backend `/api/auth` stays intact; `"Add to my shelf"` saves directly to `localStorage` (`saar_local_shelf_v1`) without blocking behind a popup. |
+| **Time Zone** | **IST (`Asia/Kolkata`)** | `activity_events`, `daily_goals`, and `ai_usage` are tracked per IST day. |
 
-## 3. Privacy & PII Guardrails
-- **Auth only:** `email` + password (with OTP password recovery) is allowed **strictly for login/account recovery**.
-- **AI & Chat layer (Zero PII):** Never ask for, accept, send to Sarvam, log, or store emails, phone numbers, PAN, Aadhaar, account numbers, or OTPs inside chat/reflection text.
-- **ISBN-10 vs. Phone Number Filter:** Both are 10 digits. Run the **ISBN-10 checksum** before rejecting 10-digit numbers so valid ISBNs pass. Do **not** promise to catch every bank account number.
-- **Tenant Isolation:** User-added rows in `books` (`owner_id IS NOT NULL`) must **never** appear to other users. Every catalog query must filter:
-  ```sql
-  WHERE owner_id IS NULL OR owner_id = $1
-  ```
+## 3. How Sarvam AI Is Connected
+The browser never calls Sarvam directly. Every AI call goes through a Next.js API route reading `SARVAM_API_KEY` from `.env.local`:
 
-## 4. Cost Controls ("Call AI Less")
-- **Templates first:** Onboarding questions, library status flows, and the first reflection question are static templates (English + Hindi).
-- **AI only where it adds warmth:**
-  1. 2–3 sentence recommendation reasons (cached per user profile / book match).
-  2. One optional follow-up question/reply after a user's reflection.
-- **Hard caps:** Track tokens per call in `ai_usage`; enforce daily per-user and global spend limits; cap `max_tokens` per reply.
-- **Embed once:** Precompute `embeddinggemma-2` vectors in a one-time seed script, never per request.
+| Route | Module | Sarvam Model | Input → Output |
+| :--- | :--- | :--- | :--- |
+| `POST /api/taste-extract` | `phase-3/taste_extractor.mjs` | `sarvam-105b-conversations` | Favorite show/film/video/book → `{ title, type, confidence, qualities[≤4] }` (never invents details for `unknown`) |
+| `POST /api/recommendations` | `phase-3/embeddings.mjs` + `phase-3/rec_reranker.mjs` | `embeddinggemma-2` + `sarvam-105b-conversations` | Answers + themes → 768-dim query vector → top 10 `pgvector` candidates → up to 3 DB-only picks with honest reasons (`something_different` if weak) |
+| `POST /api/restart-coach` | `phase-3/restart_coach.mjs` | `sarvam-105b-conversations` | Book, stopping spot, time, problem → strict 4-field JSON step (`problem_line`, `do_this`, `if_stuck`, `done_when`) with 1 retry |
+| `POST /api/explain-sentence` | `phase-3/sentence_explainer.mjs` | `sarvam-105b-conversations` | Single word or line (≤60 words) → `mode: "word"` (meaning + example + Hindi) or `mode: "line"` (2 short easy English sentences + Hindi) |
 
-## 5. High-Level Request Flow
+## 4. Safety, Privacy & Cost Guardrails
+- **PII filter (`phase-2/pii_filter.mjs`):** Strips emails, PAN, Aadhaar, and 10-digit phone numbers (allows valid ISBN-10 via mod-11 checksum) before every AI call and reflection save.
+- **Distress filter (`phase-2/distress_filter.mjs`):** Catches English/Hindi/Hinglish crisis phrases across free-text boxes and shows `112` + **Tele-MANAS `14416`**.
+- **Spend caps (`phase-3/usage_guard.mjs`):** Logged in `ai_usage` per IST day (`DAILY_ANON_TOKEN_CAP`, `DAILY_USER_TOKEN_CAP`, `DAILY_GLOBAL_TOKEN_CAP`). Structured fallback reason logging never prints API keys or reader text.
+- **Tenant isolation:** Public catalog queries enforce `WHERE owner_id IS NULL AND is_recommendable = true`; user-added restart books keep `owner_id = userId, is_recommendable = false`.
+
+## 5. Repository Layout (After Cleanup)
 ```text
-[Mobile Browser / PWA]
-        │
-        ▼
-[Next.js App Router on Vercel]
-  ├── UI Pages (EN / HI templates)
-  ├── Auth Routes (email + password + OTP reset, login rate-limiting)
-  ├── Library & Reflection APIs (PII filter + owner_id isolation)
-  └── AI Proxy API (token cap + ai_usage check + response cache)
-        │                          │
-        ▼                          ▼
-[Neon Postgres + pgvector]   [Sarvam API: sarvam-105b-conversations]
+app/
+  layout.jsx, globals.css, page.jsx      # Mobile-first 390px app shell & all screens
+  api/                                   # auth, explain-sentence, goals, read-today,
+                                         # recommendations, reflections, restart-book,
+                                         # restart-coach, search-book, shelf, taste-extract
+data/
+  curated_books.csv                      # Original 32 verified books
+  curated_expand_candidates.csv          # Expanded 60 lookups (47 verified & seeded)
+phase-0/                                 # Versioned SQL migrations 001–011 (UP/DOWN)
+                                         # 011_cookie_jar_and_pages.sql awaits approval
+phase-1/                                 # Active Open Library lookup, CSV seed, embed & cover scripts
+phase-2/                                 # pii_filter, distress_filter, lib/{pg_pool,auth,goals,recommendations,search_matches}
+phase-3/                                 # Sarvam AI modules + usage_guard
+phase-4/                                 # 9 unit test files (59 tests)
 ```
 
-## 6. Database Schema (Neon Postgres + `pgvector`)
-```sql
--- UP
-CREATE EXTENSION IF NOT EXISTS vector;
+## 6. Database Migrations (`phase-0/`)
+- **Applied on `dev-b1`:** `001`–`010` (`users`, `login_attempts`, `books` with `source`, `is_recommendable`, `content_note`, `cover_id`, `owner_id`, `embedding vector(768)`, `user_books` with `want_to_read` / `stopping_spot` / `finish_feeling`, `reflections`, `activity_events`, `daily_goals`, `ai_usage` with nullable `user_id` + `anon_key`).
+- **Pending approval (NOT run yet):** `011_cookie_jar_and_pages.sql` (adds nullable `user_books.total_pages`).
 
-CREATE TABLE users (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  email TEXT UNIQUE NOT NULL,          -- Auth/OTP recovery ONLY; never sent to AI
-  password_hash TEXT NOT NULL,
-  preferred_lang TEXT NOT NULL CHECK (preferred_lang IN ('en', 'hi')),
-  reading_barrier TEXT[] DEFAULT '{}', -- focus | eye_strain | time | sleepiness
-  daily_minutes INT CHECK (daily_minutes BETWEEN 5 AND 240),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE login_attempts (
-  id BIGSERIAL PRIMARY KEY,
-  identifier_hash TEXT NOT NULL,       -- HMAC of email/IP, not raw PII
-  succeeded BOOLEAN NOT NULL,
-  attempted_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX login_attempts_hash_time_idx ON login_attempts (identifier_hash, attempted_at DESC);
-
-CREATE TABLE books (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  owner_id UUID REFERENCES users(id) ON DELETE CASCADE, -- NULL = public catalog (500 books)
-  isbn10 CHAR(10),                     -- Validate checksum to distinguish from phone numbers
-  title TEXT NOT NULL,
-  author TEXT NOT NULL,
-  language TEXT NOT NULL CHECK (language IN ('en', 'hi')),
-  page_count INT,
-  format TEXT NOT NULL DEFAULT 'physical' CHECK (format IN ('physical', 'ebook')),
-  summary TEXT,
-  embedding vector(768),               -- embeddinggemma-2; generated once
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX books_owner_idx ON books (owner_id);
-CREATE INDEX books_embedding_idx ON books USING hnsw (embedding vector_cosine_ops);
-
-CREATE TABLE user_books (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  book_id UUID NOT NULL REFERENCES books(id) ON DELETE CASCADE,
-  status TEXT NOT NULL CHECK (status IN ('reading', 'paused', 'completed', 'abandoned')),
-  current_page INT DEFAULT 0,
-  abandon_reason TEXT,
-  started_at TIMESTAMPTZ,
-  completed_at TIMESTAMPTZ,
-  UNIQUE (user_id, book_id)
-);
-
-CREATE TABLE reflections (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  book_id UUID NOT NULL REFERENCES books(id) ON DELETE CASCADE,
-  chapter_or_page TEXT,
-  user_text TEXT NOT NULL,             -- PII-filtered before save & before AI call
-  ai_followup TEXT,                    -- Optional single Sarvam reply
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE activity_events (
-  id BIGSERIAL PRIMARY KEY,
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  event_type TEXT NOT NULL,            -- 'read_log' | 'status_change' | 'reflection'
-  event_day_ist DATE NOT NULL DEFAULT ((now() AT TIME ZONE 'Asia/Kolkata')::date),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX activity_events_user_day_idx ON activity_events (user_id, event_day_ist);
-
-CREATE TABLE ai_usage (
-  id BIGSERIAL PRIMARY KEY,
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  purpose TEXT NOT NULL,               -- 'rec_reason' | 'reflection_followup'
-  prompt_tokens INT NOT NULL DEFAULT 0,
-  completion_tokens INT NOT NULL DEFAULT 0,
-  usage_day_ist DATE NOT NULL DEFAULT ((now() AT TIME ZONE 'Asia/Kolkata')::date),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX ai_usage_user_day_idx ON ai_usage (user_id, usage_day_ist);
-
--- DOWN
--- DROP TABLE IF EXISTS ai_usage, activity_events, reflections, user_books, books, login_attempts, users;
--- DROP EXTENSION IF EXISTS vector;
-```
-
-## 7. Phase-Wise Implementation Plan
-
-| Phase | Scope | Your Action / Info to Fill |
-| :--- | :--- | :--- |
-| **Phase 0 — Setup** | GitHub repo, Vercel project, Neon Postgres (`pgvector`), env vars (`DATABASE_URL`, `SARVAM_API_KEY`, `OTP_EMAIL_API_KEY`). | Create accounts, pick domain/name, list **~50 must-have Hindi/Indian titles**. |
-| **Phase 1 — Data (500 Books)** | One-time seed script from Open Library + Project Gutenberg, generate 768-dim `embeddinggemma-2` vectors once. | Review/approve the 500-book JSON/CSV and test 10 Hindi queries against `pgvector`. |
-| **Phase 2 — Core App (No AI)** | Next.js PWA, auth + OTP reset + `login_attempts` rate limit, template onboarding, 3-book match, library CRUD, `owner_id` custom books, IST `activity_events`. | Provide EN/HI copy for onboarding options, abandon reasons, and first reflection question. |
-| **Phase 3 — Sarvam AI Layer** | Server-side `sarvam-105b-conversations` for rec reasons + 1 optional reflection follow-up, response caching, `ai_usage` daily cap, token limit. | Set daily/monthly Sarvam budget ceiling and 2–3 sample friendly replies (EN + HI). |
-| **Phase 4 — Hardening & Launch** | Automated tests, security audit, Vercel preview → prod deploy, rollback dry-run. | Sign off on smoke tests on an actual mobile phone. |
-
-## 8. Required Automated Tests & Rollback
-- **Tests:**
-  - PII filter: blocks email, PAN, Aadhaar, 10-digit phone numbers; **allows valid ISBN-10** via checksum.
-  - Data isolation: User B cannot read or mutate User A's custom `books` row.
-  - IST rollover: `23:30 UTC` maps to the next day in `Asia/Kolkata` for `activity_events` and `ai_usage`.
-  - Auth & cost caps: `login_attempts` blocks brute-force; `ai_usage` blocks requests above daily cap.
-  - Retrieval QA: 10 Hindi + 10 English queries return sensible top-3 books from `pgvector`.
-- **Rollback:**
-  - App: One-click **Vercel Instant Rollback** to the previous deployment.
-  - Database: Versioned `UP` / `DOWN` SQL migrations; test `DOWN` on a Neon branch before prod.
+## 7. Verification & Rollback
+- **Unit tests:** `npm test` runs **10 test files / 59 tests** covering PII, distress, spend caps, recommendation filtering, taste extraction, restart coach, word/line explainer, cookie math, auto page ranges, and shelf isolation.
+- **Rollback:** Revert locally with `git revert <commit>`, or run the `-- DOWN` SQL section of the relevant migration on a throwaway Neon branch first.
