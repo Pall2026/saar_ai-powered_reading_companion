@@ -427,6 +427,7 @@ export default function SaarApp() {
   const [totalPagesOverrides, setTotalPagesOverrides] = useState({});
   const [challengeAcceptedDay, setChallengeAcceptedDay] = useState("");
   const [celebrationMsg, setCelebrationMsg] = useState("");
+  const [readerName, setReaderName] = useState("");
 
   // 6-step discovery answers
   const [putDown, setPutDown] = useState("");
@@ -465,6 +466,8 @@ export default function SaarApp() {
       if (rawPages) setTotalPagesOverrides(JSON.parse(rawPages));
       const rawAccepted = window.localStorage.getItem("saar_challenge_accepted_day_v1");
       if (rawAccepted) setChallengeAcceptedDay(rawAccepted);
+      const rawName = window.localStorage.getItem("saar_reader_name_v1");
+      if (rawName) setReaderName(rawName);
     } catch {
       // Ignore storage errors
     }
@@ -1287,11 +1290,36 @@ export default function SaarApp() {
             >
               Finish the books you buy, a few calm pages at a time.
             </p>
+            <div style={{ width: "100%", maxWidth: 260, marginTop: 26, textAlign: "left" }}>
+              <label
+                htmlFor="welcome-reader-name"
+                style={{ display: "block", fontSize: 12, fontWeight: 600, color: MUTED, marginBottom: 6 }}
+              >
+                What should we call you?
+              </label>
+              <input
+                id="welcome-reader-name"
+                type="text"
+                value={readerName}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setReaderName(val);
+                  try {
+                    window.localStorage.setItem("saar_reader_name_v1", val);
+                  } catch {}
+                }}
+                placeholder="Your first name"
+                style={{ ...s.input, minHeight: 46, textAlign: "center", fontSize: 15 }}
+              />
+              <p style={{ margin: "6px 0 0", fontSize: 12, color: MUTED, textAlign: "center" }}>
+                Full login &amp; profile coming later.
+              </p>
+            </div>
             <button
               type="button"
               className="saar-welcome-cta"
               onClick={() => setScreen("q1")}
-              style={{ ...s.primaryBtn, marginTop: 32, minWidth: 160 }}
+              style={{ ...s.primaryBtn, marginTop: 20, minWidth: 160 }}
             >
               Begin
             </button>
