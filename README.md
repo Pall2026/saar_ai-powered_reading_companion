@@ -1,84 +1,62 @@
 # Saar — AI-Powered Reading Companion
 
+Many people buy books intending to read them, but lose momentum after a few pages and never finish.
+Saar is built for **adults (18+) in India** who want to rebuild a calm, steady reading habit using small daily steps and a gentle books-only guide powered by Sarvam AI.
+
 > **Status: Work in Progress (Not Complete / Not Deployed Yet)**  
-> Saar is an active local MVP running on Neon Postgres branch **`dev-b1`**. Features, UI, and database migrations are still being built and tested. Full login/profile flows, production deployment, and the Hindi book catalog are **not complete yet**.
+> Local development build on Neon Postgres branch **`dev-b1`**.
 
-Saar is a mobile-first (`390px`) Next.js web app that helps adults in India finish the books they buy and rebuild a steady reading habit — through small daily steps, 3 honest recommendations, and a gentle books-only guide powered by **Sarvam AI**.
+## Demo video
 
----
-
-## What Works Today
-
-- **Welcome & Profile Intro:** Animated welcome screen followed by an optional name step (`localStorage` preview until full login is turned on later).
-- **Find Something New (6-step flow):**
-  1. Book kind (`Fiction`, `Non-fiction`, `Mix`, or `Open`)
-  2. What you want from your next book
-  3. **What you enjoyed lately** — Sarvam (`sarvam-105b-conversations`) classifies a TV show, film, video channel, or book into editable theme chips (never invents details for unknown titles)
-  4. Realistic daily reading time
-  5. What usually makes it hard to stick with reading
-  6. Topics to avoid (`Pick any, or none`)
-  - Returns up to **3 verified DB-only picks** with honest one-line reasons (or labels weak matches `"Something different"`).
-- **Finish a Book I Left (3-step restart flow):**
-  - Live Open Library book search + stopping spot → what made you stop → today's time (`5`, `15`, `30` min, or `Other`, `0.7 page/min`).
-  - **Your reading goal** page with book cover, progress bar, **`I've completed today's goal`**, **`I need some help`** (opens word/line explainer in English + Hindi), **`Add a quote`**, and **`Need to change your goal?`**.
-- **Home — Daily Challenge & Reading Jar:**
-  - **`Added to your shelf!`** confirmation screen leading straight to the daily challenge.
-  - Auto-progressing **page ranges starting from Page 1** — one-tap **`Mark as finished`** shows proportional cookie progress (`currentPage / totalPages`) and **`Tomorrow's challenge`**.
-  - **`Couldn't finish today`** asks what happened and gently shrinks tomorrow's plan.
-  - Finished books add one whole cookie to **`Your Reading Jar`**.
-- **Navigation:** Material Design 3 bottom bar (`Home`, `Library`, `Saved`, `Profile`) + `Clear library & saved quotes` reset option in `Profile`.
+- Placeholder link: `[Add demo video link here]`
 
 ---
 
-## Tech Stack
+## What works
 
-| Layer | Technology |
-| :--- | :--- |
-| **App & API** | Next.js 15 (App Router) |
-| **Database** | Neon Postgres (`dev-b1`) + `pgvector` |
-| **Chat / JSON AI** | Sarvam `sarvam-105b-conversations` (`/v1/chat/completions`) |
-| **Embeddings** | Sarvam `embeddinggemma-2` (`/v2/embeddings`, 768-dim) |
-| **Book Catalog** | **79 verified English books** (Open Library metadata + covers, 0 duplicates, 100% embedded) |
-| **Safety & Caps** | PII filter (email/PAN/Aadhaar/phone with ISBN-10 checksum), EN/HI/Hinglish distress check (`112` + Tele-MANAS `14416`), IST daily token caps logged in `ai_usage` |
+*Only features verified by live runs or unit tests (`npm test` → 59 / 59 passing):*
 
-See [architecture.md](./architecture.md) for the full system design, routes, and database migrations.
+- **Taste extraction (`POST /api/taste-extract`):** Verified live with `Panchayat`, `Dark`, `You`, `Atomic Habits`, `Friends`, `dil chahta hai`, `Kurzgesagt`, and a made-up title (`unknown`, no invented details). Returns `{ title, type, confidence, qualities }` using `sarvam-105b-conversations`.
+- **DB-only recommendations (`POST /api/recommendations`):** Verified live against **79 verified books** (all 79 embedded with `embeddinggemma-2` 768-dim vectors and Open Library covers, 0 duplicates). Returns up to 3 books with one-line reasons and labels weak matches `"Something different"`.
+- **Restart coach (`POST /api/restart-coach`):** Verified live returning strict 4-field JSON (`problem_line`, `do_this`, `if_stuck`, `done_when`) with structured fallback logging.
+- **Word & line explainer (`POST /api/explain-sentence`):** Verified live for single words (`"revenue"` → meaning + example + Hindi) and long sentences (two short easy English sentences + Hindi), max 60 words.
+- **Safety & cost guardrails (`npm test`):** PII filter (email, PAN, Aadhaar, 10-digit phone with ISBN-10 checksum), EN/HI/Hinglish distress check (`112` + Tele-MANAS `14416`), and IST daily token caps logged in `ai_usage`.
+- **Rule-based target & progress helpers (`npm test`):** Start at 2 pages, +1 after 3 successful days, −1 after 2 missed days (min 1), `0.7 page/min` estimate, continuous cookie fill, 30-chip cap, automatic page-range progression from Page 1, and gentle plan adjustment on trouble.
 
 ---
 
-## Local Setup
+## Tech stack
 
-1. **Install dependencies:**
-   ```bash
-   npm install
-   ```
-2. **Create `.env.local`** using placeholders from [`phase-0/.env.example`](./phase-0/.env.example):
-   - `DATABASE_URL` (Neon Postgres with `pgvector`)
-   - `SARVAM_API_KEY` (server-side only — never committed)
-   - `SESSION_SECRET` (random secret string)
-   - Optional token caps: `DAILY_ANON_TOKEN_CAP`, `DAILY_USER_TOKEN_CAP`, `DAILY_GLOBAL_TOKEN_CAP`
-3. **Run the app:**
-   ```bash
-   npm run dev
-   ```
-   Open `http://localhost:3000` (best viewed at **`390px`** mobile width).
-4. **Run unit tests:**
-   ```bash
-   npm test
-   ```
-   *(59 unit tests covering PII, distress, spend caps, taste extraction, recommendations, restart coach, word/line explainer, cookie math, and auto page ranges.)*
+- **App & API:** Next.js 15 (App Router)
+- **Database:** Neon Postgres (`dev-b1`) + `pgvector`
+- **AI:** Sarvam `sarvam-105b-conversations` (`/v1/chat/completions`) and `embeddinggemma-2` (`/v2/embeddings`, 768-dim)
+- **Book metadata & covers:** **79 verified books** sourced from **[Open Library](https://openlibrary.org/)**
+
+See [architecture.md](./architecture.md) for routes, migrations, and architecture details.
 
 ---
 
-## What's Not Complete Yet
+## Local setup
 
-- **Not deployed:** Local development only (`dev-b1`); no production Vercel deployment yet.
-- **Full login & account sync:** Auth backend exists (`/api/auth`), but the app currently uses a **login-free local preview shelf** (`localStorage`) while the UX is finalized.
-- **Pending migration:** `phase-0/011_cookie_jar_and_pages.sql` (`user_books.total_pages`) has not been run on `dev-b1` yet.
-- **Hindi book catalog:** Current 79 verified recommendable books are English; Hindi/Indian titles need curation and embedding.
-- **Planned features:** Real reminders/notifications, password recovery flow, voice input for reflections, and broader book coverage.
+1. Install dependencies: `npm install`
+2. Copy `.env.example` to `.env.local` and fill in your own values (never commit `.env.local`).
+3. Run the app: `npm run dev` (open `http://localhost:3000` at `390px` mobile width).
+4. Run tests: `npm test`.
 
 ---
 
-## Privacy Note
+## What's not complete yet
 
-Never commit `.env.local`, API keys, or database URLs. All `.env*` files except `phase-0/.env.example` are gitignored.
+- **Not deployed:** No production Vercel deployment yet.
+- **Database migration `011` not run:** `phase-0/011_cookie_jar_and_pages.sql` (saving per-user editable `total_pages` in Postgres for cookie progress across devices) is awaiting approval.
+- **Full login & account sync:** Auth API exists (`/api/auth`), but the UI currently saves shelf/quotes locally in `localStorage` without a login popup.
+- **Hindi book catalog:** Current **79 verified books** are English only; Hindi/Indian titles still need curation and embedding.
+- **Planned features:** Real push/reminder notifications, password recovery flow, voice input for reflections, and broader book coverage.
+
+---
+
+## Audience & credits
+
+- **Adults 18+ only.**
+- Book metadata and cover images credited to **[Open Library](https://openlibrary.org/)**.
+- Never commit `.env.local`, API keys, or database URLs.
