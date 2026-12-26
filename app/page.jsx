@@ -181,7 +181,7 @@ const QUESTIONS = {
     ],
   },
   time: {
-    step: 6,
+    step: 4,
     prompt: "How much time can you realistically dedicate to reading?",
     options: [
       { value: 5, label: "5 min" },
@@ -1166,7 +1166,7 @@ export default function SaarApp() {
     : screen === "q1" || screen === "q_kind" ? 1 :
       screen === "q3" ? 2 :
       screen === "q4" ? 3 :
-      screen === "q6" ? 4 :
+      screen === "q5" ? 4 :
       screen === "q2" ? 5 : 6;
   const totalSteps = isRestartFlow ? 3 : 6;
   const progressPct = Math.round((stepNumber / totalSteps) * 100);
@@ -1209,9 +1209,9 @@ export default function SaarApp() {
                   else if (screen === "q_kind") setScreen("q3");
                   else if (screen === "restart_problem") setScreen("restart_time");
                   else if (screen === "q3") setScreen("q4");
-                  else if (screen === "q4") setScreen("q6");
-                  else if (screen === "q6") setScreen("q2");
-                  else if (screen === "q2") setScreen("q5");
+                  else if (screen === "q4") setScreen("q5");
+                  else if (screen === "q5") setScreen("q2");
+                  else if (screen === "q2") setScreen("q6");
                   else loadPicks([]);
                 }}
                 style={s.skipBtn}
@@ -2412,7 +2412,7 @@ export default function SaarApp() {
                   type="button"
                   onClick={() => {
                     setPutDown(opt.value);
-                    setScreen("q5");
+                    setScreen("q6");
                   }}
                   style={{ ...s.optionBtn, ...(putDown === opt.value ? s.optionSelected : {}) }}
                 >
@@ -2429,8 +2429,8 @@ export default function SaarApp() {
               style={s.input}
             />
             <div style={s.footerRow}>
-              <button type="button" onClick={() => setScreen("q6")} style={s.backBtn}>Back</button>
-              <button type="button" onClick={() => setScreen("q5")} style={{ ...s.primaryBtn, flex: 1 }}>
+              <button type="button" onClick={() => setScreen("q5")} style={s.backBtn}>Back</button>
+              <button type="button" onClick={() => setScreen("q6")} style={{ ...s.primaryBtn, flex: 1 }}>
                 Next
               </button>
             </div>
@@ -2666,17 +2666,17 @@ export default function SaarApp() {
 
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q3")} style={s.backBtn}>Back</button>
-              <button type="button" onClick={() => setScreen("q6")} style={{ ...s.primaryBtn, flex: 1 }}>
+              <button type="button" onClick={() => setScreen("q5")} style={{ ...s.primaryBtn, flex: 1 }}>
                 Next
               </button>
             </div>
           </section>
         )}
 
-        {/* Q5 (moved to step 6 of 6) */}
+        {/* Q5 (step 4 of 6) */}
         {screen === "q5" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>6 of 6</p>
+            <p style={s.stepLabel}>4 of 6</p>
             <h1 style={s.heading}>{QUESTIONS.time.prompt}</h1>
             <div style={s.options}>
               {QUESTIONS.time.options.map((opt) => (
@@ -2685,7 +2685,7 @@ export default function SaarApp() {
                   type="button"
                   onClick={() => {
                     setDailyMinutes(opt.value);
-                    loadPicks([]);
+                    setScreen("q2");
                   }}
                   style={{ ...s.optionBtn, ...(dailyMinutes === opt.value ? s.optionSelected : {}) }}
                 >
@@ -2694,18 +2694,18 @@ export default function SaarApp() {
               ))}
             </div>
             <div style={s.footerRow}>
-              <button type="button" onClick={() => setScreen("q2")} style={s.backBtn}>Back</button>
-              <button type="button" onClick={() => loadPicks([])} style={{ ...s.primaryBtn, flex: 1 }}>
-                Show my picks
+              <button type="button" onClick={() => setScreen("q4")} style={s.backBtn}>Back</button>
+              <button type="button" onClick={() => setScreen("q2")} style={{ ...s.primaryBtn, flex: 1 }}>
+                Next
               </button>
             </div>
           </section>
         )}
 
-        {/* Q6 (moved to step 4 of 6) */}
+        {/* Q6 (step 6 of 6) */}
         {screen === "q6" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>4 of 6</p>
+            <p style={s.stepLabel}>6 of 6</p>
             <h1 style={s.heading}>Anything you'd rather avoid?</h1>
             <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED }}>Pick any, or none</p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
@@ -2728,9 +2728,9 @@ export default function SaarApp() {
               })}
             </div>
             <div style={s.footerRow}>
-              <button type="button" onClick={() => setScreen("q4")} style={s.backBtn}>Back</button>
-              <button type="button" onClick={() => setScreen("q2")} style={{ ...s.primaryBtn, flex: 1 }}>
-                Next
+              <button type="button" onClick={() => setScreen("q2")} style={s.backBtn}>Back</button>
+              <button type="button" onClick={() => loadPicks([])} style={{ ...s.primaryBtn, flex: 1 }}>
+                Show my picks
               </button>
             </div>
           </section>
