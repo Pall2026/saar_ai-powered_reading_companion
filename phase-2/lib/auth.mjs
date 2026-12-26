@@ -9,10 +9,7 @@ export const SESSION_COOKIE_NAME = "saar_session";
 export const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 export const LOGIN_WINDOW_MINUTES = 15;
 
-export function buildCoverUrl(coverId) {
-  if (!coverId || Number(coverId) <= 0) return null;
-  return `https://covers.openlibrary.org/b/id/${Number(coverId)}-M.jpg?default=false`;
-}
+export { buildCoverUrl } from "./search_matches.mjs";
 
 export function normalizeUsername(raw) {
   return String(raw ?? "").trim().toLowerCase();

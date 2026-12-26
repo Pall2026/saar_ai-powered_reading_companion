@@ -1,4 +1,7 @@
-import { buildCoverUrl } from "./auth.mjs";
+export function buildCoverUrl(coverId) {
+  if (!coverId || Number(coverId) <= 0) return null;
+  return `https://covers.openlibrary.org/b/id/${Number(coverId)}-M.jpg?default=false`;
+}
 
 export function isDisplayableAuthor(author) {
   const clean = String(author ?? "").trim().toLowerCase();
