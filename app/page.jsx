@@ -496,6 +496,9 @@ export default function SaarApp() {
   const [explainSheetOpen, setExplainSheetOpen] = useState(false);
   const [showExplainHindi, setShowExplainHindi] = useState(false);
   const [stillHardLoading, setStillHardLoading] = useState(false);
+  const [quoteDraft, setQuoteDraft] = useState("");
+  const [quoteSavedMsg, setQuoteSavedMsg] = useState("");
+  const [showQuoteBox, setShowQuoteBox] = useState(false);
   const [pagePromptOpen, setPagePromptOpen] = useState(false);
   const [pageInputDraft, setPageInputDraft] = useState("");
   const [totalPagesDraft, setTotalPagesDraft] = useState("");
@@ -2541,7 +2544,7 @@ export default function SaarApp() {
                     const chosenPages = estimatePagesFromMinutes(activeMinutes);
                     setCoachResult({
                       problem_line: restartOther.trim() || "Getting started again.",
-                      do_this: `Read about ${chosenPages} ${chosenPages === 1 ? "page" : "pages"} (${activeMinutes} min), then pause.`,
+                      do_this: `Read ${chosenPages} ${chosenPages === 1 ? "page" : "pages"} today (approximately ${activeMinutes} minutes). Take a break whenever you need one.`,
                       if_stuck: "Read just the first 2 lines and see if you want to keep going.",
                       done_when: `Stop after ${activeMinutes} min.`,
                       hard_language: false,
@@ -2655,9 +2658,9 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* RESTART RESULT: compact single-screen layout + bottom explain panel */}
+        {/* RESTART RESULT: warm goal screen with I need some help + Add a quote */}
         {screen === "restart_done" && (
-          <section style={{ ...s.block, paddingBottom: 8 }}>
+          <section style={{ ...s.block, paddingBottom: 24 }}>
             <button
               type="button"
               onClick={() => setScreen("restart")}
@@ -2666,72 +2669,35 @@ export default function SaarApp() {
               ← Back
             </button>
 
-            {/* 1. Book and chapter */}
-            <h1 style={{ ...s.heading, marginBottom: 2, fontSize: 22 }}>
-              {restartTitle.trim() ? restartTitle.trim() : "Your book"}
+            {/* 1. Heading + calm reading goal */}
+            <h1 className="saar-heading" style={{ margin: "0 0 4px", fontSize: 24 }}>
+              Your reading goal
             </h1>
-            {restartSpot.trim() && (
-              <p style={{ margin: "0 0 14px", fontSize: 14, color: MUTED }}>{restartSpot.trim()}</p>
-            )}
+            <p style={{ margin: "0 0 10px", fontSize: 13, color: MUTED, fontWeight: 500 }}>
+              {restartTitle.trim() ? restartTitle.trim() : "Your book"}
+              {restartSpot.trim() ? ` · ${restartSpot.trim()}` : ""}
+            </p>
 
             {coachLoading ? (
               <div style={s.heroCard}>
                 <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Putting your step together...</p>
               </div>
             ) : coachResult ? (
-              <div style={{ ...s.heroCard, padding: 18 }}>
+              <div style={{ display: "grid", gap: 12 }}>
                 {coachResult.fallback && coachResult.fallbackNotice && (
-                  <p style={{ margin: "0 0 8px", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
+                  <p style={{ margin: 0, fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
                     {coachResult.fallbackNotice}
                   </p>
                 )}
 
-                {/* Today's step (max 2 lines) */}
-                <p style={{ margin: "0 0 6px", fontSize: 12, color: MARIGOLD, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>
-                  Today&apos;s step
-                </p>
-                <p
-                  style={{
-                    margin: 0,
-                    fontSize: 16,
-                    lineHeight: 1.45,
-                    color: INK,
-                    display: "-webkit-box",
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: "vertical",
-                    overflow: "hidden",
-                  }}
-                >
-                  {coachResult.do_this}
-                </p>
+                <div style={{ ...s.heroCard, padding: 16 }}>
+                  <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: INK }}>
+                    {coachResult.do_this}
+                  </p>
+                </div>
 
-                {/* Open bottom explain panel */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExplainError(null);
-                    setShowExplainHindi(false);
-                    setExplainSheetOpen(true);
-                  }}
-                  style={{
-                    ...s.optionBtn,
-                    width: "100%",
-                    marginTop: 16,
-                    minHeight: 44,
-                    padding: "10px 14px",
-                    fontSize: 14,
-                    textAlign: "center",
-                    fontWeight: 600,
-                    color: MARIGOLD,
-                    borderColor: MARIGOLD,
-                    background: MARIGOLD_SOFT,
-                  }}
-                >
-                  Explain a word or line
-                </button>
-
-                {/* Primary + Still hard row */}
-                <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+                {/* Primary + "I need some help" side-by-side */}
+                <div style={{ display: "grid", gridTemplateColumns: "1.15fr 1fr", gap: 10 }}>
                   <button
                     type="button"
                     disabled={restartDoneToday}
@@ -2782,28 +2748,154 @@ export default function SaarApp() {
                     }}
                     style={{
                       ...s.primaryBtn,
-                      flex: 1,
-                      minHeight: 46,
+                      minHeight: 50,
+                      padding: "10px 12px",
+                      fontSize: 13.5,
+                      lineHeight: 1.25,
                       background: restartDoneToday ? "#4a6b53" : MARIGOLD,
                     }}
                   >
-                    {restartDoneToday ? "Saved" : "I read it"}
+                    {restartDoneToday ? "Goal completed" : "I've completed today's goal"}
                   </button>
                   <button
                     type="button"
                     disabled={stillHardLoading || restartDoneToday}
                     onClick={handleStillHard}
                     style={{
-                      ...s.backBtn,
-                      flex: 0.85,
-                      minHeight: 46,
+                      ...s.optionBtn,
+                      minHeight: 50,
+                      padding: "10px 12px",
+                      fontSize: 13.5,
                       fontWeight: 600,
                       textAlign: "center",
                     }}
                   >
-                    {stillHardLoading ? "Making smaller..." : "Still hard"}
+                    {stillHardLoading ? "Adjusting..." : "I need some help"}
                   </button>
                 </div>
+
+                {/* Add a quote card (replaces Explain as main secondary card) */}
+                <div style={{ ...s.heroCard, padding: 15 }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuoteSavedMsg("");
+                      setShowQuoteBox((v) => !v);
+                    }}
+                    style={{
+                      width: "100%",
+                      border: "none",
+                      background: "transparent",
+                      padding: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    <div>
+                      <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
+                        Add a quote
+                      </p>
+                      <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED }}>
+                        Save a line or thought from this page.
+                      </p>
+                    </div>
+                    <span style={{ fontSize: 18, color: MARIGOLD, fontWeight: 600 }}>
+                      {showQuoteBox ? "−" : "+"}
+                    </span>
+                  </button>
+
+                  {showQuoteBox && (
+                    <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${BORDER}` }}>
+                      <textarea
+                        rows={2}
+                        value={quoteDraft}
+                        onChange={(e) => {
+                          setQuoteDraft(e.target.value);
+                          if (quoteSavedMsg) setQuoteSavedMsg("");
+                        }}
+                        placeholder="Type a quote or favorite line..."
+                        style={{ ...s.input, minHeight: 68 }}
+                      />
+                      <button
+                        type="button"
+                        disabled={!quoteDraft.trim()}
+                        onClick={async () => {
+                          const pii = filterPii(quoteDraft.trim());
+                          const d = detectDistress(pii.sanitized);
+                          if (d.distress) {
+                            setDistress({
+                              emergency: d.emergency || "112",
+                              helpline: d.helpline || "14416",
+                              message: d.message.en,
+                            });
+                            setScreen("results");
+                            return;
+                          }
+                          const noteText = pii.sanitized.trim();
+                          if (!noteText) return;
+                          const localQuote = {
+                            id: `quote-${Date.now()}`,
+                            book_title: restartTitle.trim() || "Your book",
+                            chapter_or_page: restartSpot.trim() || null,
+                            user_text: noteText,
+                            created_at: new Date().toISOString(),
+                          };
+                          setSavedNotes((prev) => [localQuote, ...prev]);
+                          try {
+                            const existing = JSON.parse(window.localStorage.getItem("saar_local_quotes_v1") || "[]");
+                            window.localStorage.setItem("saar_local_quotes_v1", JSON.stringify([localQuote, ...existing]));
+                          } catch {}
+                          if (user && restartSavedBookId) {
+                            await fetch("/api/reflections", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                bookId: restartSavedBookId,
+                                chapterOrPage: restartSpot.trim() || null,
+                                userText: noteText,
+                                saveOnly: true,
+                              }),
+                            }).catch(() => {});
+                          }
+                          setQuoteDraft("");
+                          setQuoteSavedMsg("Saved to your quotes.");
+                        }}
+                        style={{
+                          ...s.primaryBtn,
+                          width: "100%",
+                          marginTop: 8,
+                          minHeight: 42,
+                          fontSize: 14,
+                        }}
+                      >
+                        Save quote
+                      </button>
+                    </div>
+                  )}
+
+                  {quoteSavedMsg && (
+                    <p style={{ margin: "8px 0 0", fontSize: 12.5, color: "#2f5737", fontWeight: 600 }}>
+                      {quoteSavedMsg}
+                    </p>
+                  )}
+                </div>
+
+                {/* Subtle secondary link to keep Explain a word or line accessible */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExplainError(null);
+                    setShowExplainHindi(false);
+                    setExplainSheetOpen(true);
+                  }}
+                  style={{ ...s.skipBtn, fontSize: 13, color: MUTED, alignSelf: "center", textDecoration: "underline" }}
+                >
+                  Explain a word or line
+                </button>
 
                 {/* Skippable reflection after "I read it" */}
                 {showReflection && restartDoneToday && (
