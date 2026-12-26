@@ -429,6 +429,7 @@ export default function SaarApp() {
   const [readerName, setReaderName] = useState("");
 
   // 6-step discovery answers
+  const [bookKind, setBookKind] = useState("");
   const [putDown, setPutDown] = useState("");
   const [q2Other, setQ2Other] = useState("");
   const [want, setWant] = useState("");
@@ -973,6 +974,7 @@ export default function SaarApp() {
   function resetFlow() {
     clearRestartState();
     setScreen("q1");
+    setBookKind("");
     setPutDown("");
     setQ2Other("");
     setWant("");
@@ -1161,7 +1163,7 @@ export default function SaarApp() {
   const isRestartFlow = ["restart", "restart_problem", "restart_time"].includes(screen);
   const stepNumber = isRestartFlow
     ? screen === "restart" ? 1 : screen === "restart_problem" ? 2 : 3
-    : screen === "q1" ? 1 :
+    : screen === "q1" || screen === "q_kind" ? 1 :
       screen === "q2" ? 2 :
       screen === "q3" ? 3 :
       screen === "q4" ? 4 :
@@ -1203,7 +1205,8 @@ export default function SaarApp() {
               <button
                 type="button"
                 onClick={() => {
-                  if (screen === "q1") setScreen("q2");
+                  if (screen === "q1") setScreen("q_kind");
+                  else if (screen === "q_kind") setScreen("q2");
                   else if (screen === "restart_problem") setScreen("restart_time");
                   else if (screen === "q2") setScreen("q3");
                   else if (screen === "q3") setScreen("q4");
@@ -1679,8 +1682,59 @@ export default function SaarApp() {
               >
                 Finish a book I left
               </button>
-              <button type="button" onClick={() => setScreen("q2")} style={s.optionBtn}>
+              <button type="button" onClick={() => setScreen("q_kind")} style={s.optionBtn}>
                 Find something new
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* FIRST QUESTION IN "FIND SOMETHING NEW" */}
+        {screen === "q_kind" && (
+          <section style={s.block}>
+            <p style={s.stepLabel}>1 of 6</p>
+            <h1 style={s.heading}>What kind of books do you enjoy reading?</h1>
+            <div style={s.options}>
+              {[
+                {
+                  value: "fiction",
+                  label: "Fiction (novels, fantasy, mystery, romance)",
+                  genres: ["light_fiction", "thriller", "short_stories"],
+                },
+                {
+                  value: "non_fiction",
+                  label: "Non-fiction (psychology, history, biographies, self-growth)",
+                  genres: ["self_growth", "biography", "business"],
+                },
+                {
+                  value: "mix",
+                  label: "A mix of both",
+                  genres: [],
+                },
+                {
+                  value: "open",
+                  label: "I'm open to exploring something new",
+                  genres: [],
+                },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    setBookKind(opt.value);
+                    setGenres(opt.genres);
+                    setScreen("q2");
+                  }}
+                  style={{ ...s.optionBtn, ...(bookKind === opt.value ? s.optionSelected : {}) }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div style={s.footerRow}>
+              <button type="button" onClick={() => setScreen("q1")} style={s.backBtn}>Back</button>
+              <button type="button" onClick={() => setScreen("q2")} style={{ ...s.primaryBtn, flex: 1 }}>
+                Next
               </button>
             </div>
           </section>
@@ -2375,7 +2429,7 @@ export default function SaarApp() {
               style={s.input}
             />
             <div style={s.footerRow}>
-              <button type="button" onClick={() => setScreen("q1")} style={s.backBtn}>Back</button>
+              <button type="button" onClick={() => setScreen("q_kind")} style={s.backBtn}>Back</button>
               <button type="button" onClick={() => setScreen("q3")} style={{ ...s.primaryBtn, flex: 1 }}>
                 Next
               </button>
