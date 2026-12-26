@@ -180,6 +180,10 @@ export default function SaarApp() {
   const [searchMatches, setSearchMatches] = useState([]);
   const [searchingBooks, setSearchingBooks] = useState(false);
   const [searchDone, setSearchDone] = useState(false);
+  const [coachResult, setCoachResult] = useState(null);
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [followupDraft, setFollowupDraft] = useState("");
+  const [pushbackDraft, setPushbackDraft] = useState("");
 
   // 6-step discovery answers
   const [putDown, setPutDown] = useState("");
@@ -315,6 +319,50 @@ export default function SaarApp() {
     }
     setSearchMatches([]);
     setSearchDone(false);
+  }
+
+  async function callCoach({ followupReply = "", pushbackReply = "" } = {}) {
+    setCoachLoading(true);
+    setScreen("restart_done");
+    try {
+      const res = await fetch("/api/restart-coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: restartTitle,
+          stoppingSpot: restartSpot,
+          dailyMinutes,
+          problem: restartOther,
+          followupReply,
+          pushbackReply,
+        }),
+      });
+      const data = await res.json();
+      if (data.distress) {
+        setDistress({
+          emergency: data.emergency || "112",
+          helpline: data.helpline || "14416",
+          message: data.supportMessage,
+        });
+        setCoachResult(null);
+        setScreen("results");
+        return;
+      }
+      setCoachResult(data);
+    } catch {
+      setCoachResult({
+        fallback: true,
+        fallbackNotice: "AI coach is unavailable right now — here is a simple 2-page step instead.",
+        what_i_understood: "You want a gentle way back into your book.",
+        step: "Open your book where you left off and read just 2 pages today.",
+        amount: 2,
+        unit: "pages",
+        why_it_helps: "Two pages is small enough to feel doable without pressure.",
+        follow_up_question: null,
+      });
+    } finally {
+      setCoachLoading(false);
+    }
   }
 
   async function handleAddRestartToShelf() {
@@ -975,7 +1023,9 @@ export default function SaarApp() {
                   setRestartTitle(filterPii(restartTitle).sanitized);
                   setRestartSpot(filterPii(restartSpot).sanitized);
                   setRestartOther(filterPii(restartOther).sanitized);
-                  setScreen("restart_done");
+                  setFollowupDraft("");
+                  setPushbackDraft("");
+                  callCoach();
                 }}
                 style={{ ...s.primaryBtn, flex: 1 }}
               >
@@ -985,23 +1035,90 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* RESTART RESULT */}
+        {/* RESTART RESULT (live AI coach + follow-up + "This won't work because...") */}
         {screen === "restart_done" && (
           <section style={s.block}>
             <p style={s.stepLabel}>Your tiny next step</p>
             <h1 style={s.heading}>
               {restartTitle.trim() ? restartTitle.trim() : "Your unfinished book"}
             </h1>
-            <div style={s.heroCard}>
-              <p style={{ margin: 0, fontSize: 16, lineHeight: 1.55, color: INK }}>
-                {restartSpot.trim()
-                  ? `Open it near "${restartSpot.trim()}" and read just 2 pages today.`
-                  : "Open it wherever your bookmark sits and read just 2 pages today."}
-              </p>
-              <p style={{ margin: "12px 0 0", fontSize: 13, color: MUTED, lineHeight: 1.45 }}>
-                Stop right after 2 pages — even if you feel like reading more. No catching up, no guilt.
-              </p>
-            </div>
+            {coachLoading ? (
+              <div style={s.heroCard}>
+                <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Thinking through a gentle step for you...</p>
+              </div>
+            ) : coachResult ? (
+              <div style={s.heroCard}>
+                {coachResult.fallback && coachResult.fallbackNotice && (
+                  <p style={{ margin: "0 0 10px", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
+                    {coachResult.fallbackNotice}
+                  </p>
+                )}
+                {coachResult.what_i_understood && (
+                  <p style={{ margin: "0 0 10px", fontSize: 13, color: MUTED }}>
+                    {coachResult.what_i_understood}
+                  </p>
+                )}
+
+                {coachResult.follow_up_question && !coachResult.step ? (
+                  <>
+                    <p style={{ margin: 0, fontSize: 16, fontWeight: 600, lineHeight: 1.45 }}>
+                      {coachResult.follow_up_question}
+                    </p>
+                    <input
+                      type="text"
+                      value={followupDraft}
+                      onChange={(e) => setFollowupDraft(e.target.value)}
+                      placeholder="Reply in your own words..."
+                      style={{ ...s.input, marginTop: 12 }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!followupDraft.trim()}
+                      onClick={() => callCoach({ followupReply: followupDraft })}
+                      style={{ ...s.primaryBtn, width: "100%", marginTop: 10 }}
+                    >
+                      Send answer
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p style={{ margin: 0, fontSize: 17, fontWeight: 600, lineHeight: 1.45, color: INK }}>
+                      {coachResult.step}
+                    </p>
+                    <p style={{ margin: "8px 0 0", fontSize: 13, color: MARIGOLD, fontWeight: 600 }}>
+                      Goal: {coachResult.amount} {coachResult.unit}
+                    </p>
+                    {coachResult.why_it_helps && (
+                      <p style={{ margin: "8px 0 0", fontSize: 13, color: MUTED, lineHeight: 1.45 }}>
+                        {coachResult.why_it_helps}
+                      </p>
+                    )}
+
+                    <label style={{ ...s.otherLabel, marginTop: 16 }}>This won&apos;t work because...</label>
+                    <input
+                      type="text"
+                      value={pushbackDraft}
+                      onChange={(e) => setPushbackDraft(e.target.value)}
+                      placeholder="Tell Saar what gets in the way..."
+                      style={s.input}
+                    />
+                    {pushbackDraft.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const reply = pushbackDraft;
+                          setPushbackDraft("");
+                          callCoach({ pushbackReply: reply });
+                        }}
+                        style={{ ...s.optionBtn, width: "100%", marginTop: 8, textAlign: "center", fontWeight: 600 }}
+                      >
+                        Give me a different step
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            ) : null}
             <div style={{ display: "grid", gap: 10, marginTop: 20 }}>
               <button type="button" onClick={handleAddRestartToShelf} style={s.primaryBtn}>
                 Add to my shelf

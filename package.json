@@ -7,7 +7,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test phase-2/pii_filter.test.mjs phase-4/usage_guard.test.mjs phase-4/b1_safety.test.mjs phase-4/b2_recs.test.mjs phase-4/phase_d_shelf.test.mjs phase-4/goals_and_restart.test.mjs phase-4/restart_search.test.mjs",
+    "test": "node --test phase-2/pii_filter.test.mjs phase-4/usage_guard.test.mjs phase-4/b1_safety.test.mjs phase-4/b2_recs.test.mjs phase-4/phase_d_shelf.test.mjs phase-4/goals_and_restart.test.mjs phase-4/restart_search.test.mjs phase-4/restart_coach.test.mjs",
     "seed:fetch": "node phase-1/fetch_books.mjs",
     "seed:summaries": "node phase-1/backfill_summaries.mjs",
     "seed:db": "node phase-1/seed_neon.mjs"
