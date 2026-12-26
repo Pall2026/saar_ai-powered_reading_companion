@@ -427,6 +427,7 @@ export default function SaarApp() {
   const [challengeAcceptedDay, setChallengeAcceptedDay] = useState("");
   const [celebrationMsg, setCelebrationMsg] = useState("");
   const [readerName, setReaderName] = useState("");
+  const [justAddedTitle, setJustAddedTitle] = useState("");
 
   // 6-step discovery answers
   const [bookKind, setBookKind] = useState("");
@@ -954,6 +955,8 @@ export default function SaarApp() {
   }
 
   async function handleAddToShelf(book) {
+    const startTarget = Number(dailyGoalPages) || estimatePagesFromMinutes(dailyMinutes || 5);
+    setJustAddedTitle(book.title || "Your book");
     if (!user) {
       upsertLocalBook({
         book_id: book.id,
@@ -964,14 +967,24 @@ export default function SaarApp() {
         page_count: book.page_count ?? null,
         summary: book.summary ?? "",
         content_note: book.content_note ?? null,
-        status: "want_to_read",
+        status: "reading",
         current_page: 0,
+        todayGoal: {
+          goal_day_ist: getIstDateString(),
+          goal_unit: "pages",
+          goal_target: startTarget,
+          completed: false,
+          skipped: false,
+        },
       });
       setScreen("home");
       return;
     }
-    const ok = await saveBookToShelf(book.id, "want_to_read");
-    if (ok) setScreen("home");
+    const ok = await saveBookToShelf(book.id, "reading");
+    if (ok) {
+      await handleGoalAction({ book_id: book.id }, "upsert", "pages", startTarget);
+      setScreen("home");
+    }
   }
 
   async function handleAuthSubmit(e) {
@@ -1286,8 +1299,8 @@ export default function SaarApp() {
               </button>
             )}
             {screen === "home" && (
-              <span style={{ fontSize: 14, color: MUTED, fontWeight: 500 }}>
-                Cookie jar: {countCookiesInJar(shelf)}
+              <span style={{ fontSize: 13, color: MUTED, fontWeight: 500 }}>
+                {readerName.trim() ? `Hi, ${readerName.trim()}` : "Daily challenge"}
               </span>
             )}
             {screen !== "profile_intro" && screen !== "results" && screen !== "restart_done" && screen !== "restart" && screen !== "restart_time" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
@@ -1472,48 +1485,86 @@ export default function SaarApp() {
               (() => {
                 const bookTotalPages = totalPagesOverrides[currentBook.book_id] ?? currentBook.page_count ?? 0;
                 const currentPage = Number(currentBook.current_page) || 0;
-                const progress = computeCookieProgress(currentPage, bookTotalPages);
                 const chipCount = totalDaysRead || daysReadThisWeek || 0;
                 const activeGoal = currentBook.todayGoal ?? {
                   goal_unit: currentBook.goalSuggestion?.unit ?? "pages",
-                  goal_target: currentBook.goalSuggestion?.target ?? 2,
+                  goal_target: currentBook.goalSuggestion?.target ?? (Number(dailyGoalPages) || 2),
                   completed: false,
                   skipped: false,
                 };
                 const estPages = estimatePagesFromMinutes(activeGoal.goal_target);
-                const goalLabel = activeGoal.skipped
+                const challengeLine = activeGoal.skipped
                   ? "Resting today"
                   : activeGoal.goal_unit === "chapter"
-                  ? "Today: 1 chapter"
+                  ? "Read 1 chapter today"
                   : activeGoal.goal_unit === "minutes"
-                  ? `Today: ${activeGoal.goal_target} min (~${estPages} pages)`
-                  : `Today: ${activeGoal.goal_target} ${activeGoal.goal_unit}`;
+                  ? `Read ${activeGoal.goal_target} min (~${estPages} pages) today`
+                  : `Read ${activeGoal.goal_target} ${activeGoal.goal_target === 1 ? "page" : "pages"} today`;
 
                 return (
-                  <div style={{ width: "100%", display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 10 }}>
-                    <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
-                      {currentBook.title}
-                    </h1>
-                    <p style={{ margin: "4px 0 22px", fontSize: 15, color: MUTED }}>
-                      Your cookie is baking
-                    </p>
+                  <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14, textAlign: "left", paddingTop: 6 }}>
+                    {justAddedTitle && (
+                      <div
+                        style={{
+                          padding: "10px 14px",
+                          borderRadius: 12,
+                          background: "#eef6ee",
+                          border: "1px solid #b9d7bc",
+                          color: "#2f5737",
+                          fontSize: 13,
+                          fontWeight: 600,
+                        }}
+                      >
+                        Added to your shelf — {justAddedTitle} is now part of your daily challenge.
+                      </div>
+                    )}
 
-                    <RoundCookieSvg
-                      progress={progress}
-                      chipCount={chipCount}
-                      celebrating={false}
-                      size={224}
-                    />
+                    {/* Book card */}
+                    <div style={{ ...s.heroCard, padding: 16 }}>
+                      <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+                        <BookCover book={currentBook} width={68} height={100} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                            {currentBook.title}
+                          </h1>
+                          {isDisplayableAuthor(currentBook.author) && (
+                            <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
+                              {currentBook.author}
+                              {bookTotalPages > 0 ? ` · ${bookTotalPages}p` : ""}
+                            </p>
+                          )}
+                          <p style={{ margin: "8px 0 0", fontSize: 13, color: MUTED }}>
+                            {currentPage > 0
+                              ? bookTotalPages > 0
+                                ? `Page ${currentPage} of ${bookTotalPages}`
+                                : `Page ${currentPage}`
+                              : "Start from page 1"}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
 
-                    <p style={{ margin: "22px 0 0", fontSize: 15, color: MUTED }}>
-                      {bookTotalPages > 0 ? `Page ${currentPage} of ${bookTotalPages}` : `Page ${currentPage}`}
-                      {" · "}
-                      {chipCount} {chipCount === 1 ? "chip" : "chips"}
-                    </p>
-
-                    <p style={{ margin: "14px 0 18px", fontSize: 21, fontWeight: 700, color: INK }}>
-                      {goalLabel}
-                    </p>
+                    {/* Today's challenge card */}
+                    <div
+                      style={{
+                        padding: 18,
+                        borderRadius: 18,
+                        background: MARIGOLD_SOFT,
+                        border: "1.5px solid rgba(154, 91, 14, 0.28)",
+                      }}
+                    >
+                      <p style={{ margin: 0, fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: MARIGOLD }}>
+                        Today&apos;s challenge
+                      </p>
+                      <p style={{ margin: "6px 0 0", fontSize: 22, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                        {challengeLine}
+                      </p>
+                      {activeGoal.completed && (
+                        <p style={{ margin: "6px 0 0", fontSize: 13, fontWeight: 600, color: "#2f5737" }}>
+                          Done for today!
+                        </p>
+                      )}
+                    </div>
 
                     {pagePromptOpen ? (
                       <div style={{ width: "100%", textAlign: "left", padding: 14, borderRadius: 16, background: CARD, border: `1px solid ${BORDER}` }}>
