@@ -2053,7 +2053,7 @@ export default function SaarApp() {
                         }}
                       >
                         <div style={{ fontSize: 14, fontWeight: 700, color: INK }}>{jarCount} / 5</div>
-                        <div style={{ fontSize: 10, color: MUTED }}>books</div>
+                        <div style={{ fontSize: 11, color: MUTED }}>books</div>
                       </div>
                     </div>
 
@@ -2916,7 +2916,7 @@ export default function SaarApp() {
                           color: MARIGOLD,
                           display: "grid",
                           placeItems: "center",
-                          fontFamily: "Georgia, serif",
+                          fontFamily: "var(--font-serif), Georgia, serif",
                           fontSize: 22,
                           fontWeight: 700,
                           lineHeight: 1,
@@ -4024,7 +4024,7 @@ const s = {
     background: "#eee6d4",
     display: "flex",
     justifyContent: "center",
-    fontFamily: "system-ui, -apple-system, sans-serif",
+    fontFamily: "var(--font-sans), system-ui, -apple-system, sans-serif",
     color: INK,
   },
   page: {
