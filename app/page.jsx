@@ -2690,17 +2690,84 @@ export default function SaarApp() {
                   </p>
                 )}
 
-                <div style={{ ...s.heroCard, padding: 16 }}>
-                  <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: INK }}>
+                <div style={{ ...s.heroCard, padding: 14, display: "flex", gap: 14, alignItems: "center" }}>
+                  <BookCover
+                    book={{
+                      title: restartTitle.trim() || "Your book",
+                      author: restartAuthor || "",
+                      cover_id: restartCoverId ?? null,
+                      coverUrl: restartCoverUrl ?? null,
+                    }}
+                    width={58}
+                    height={86}
+                  />
+                  <div style={{ width: 1, alignSelf: "stretch", background: BORDER, flexShrink: 0 }} />
+                  <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: INK, flex: 1 }}>
                     {coachResult.do_this}
                   </p>
                 </div>
 
+                {/* Today's progress bar card */}
+                <div style={{ ...s.heroCard, padding: "12px 14px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          background: MARIGOLD_SOFT,
+                          display: "grid",
+                          placeItems: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={MARIGOLD} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                          <line x1="6" y1="20" x2="6" y2="14" />
+                          <line x1="12" y1="20" x2="12" y2="8" />
+                          <line x1="18" y1="20" x2="18" y2="4" />
+                        </svg>
+                      </div>
+                      <div>
+                        <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: INK }}>
+                          Today&apos;s progress
+                        </p>
+                        <p style={{ margin: "1px 0 0", fontSize: 12, color: MUTED }}>
+                          {restartDoneToday ? "1 of 1 task completed" : "0 of 1 task completed"}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        padding: "4px 10px",
+                        borderRadius: 999,
+                        background: MARIGOLD_SOFT,
+                        color: MARIGOLD,
+                        fontSize: 12,
+                        fontWeight: 700,
+                      }}
+                    >
+                      {restartDoneToday ? "100%" : "0%"}
+                    </span>
+                  </div>
+                  <div style={{ height: 7, borderRadius: 999, background: "#ece2cf", marginTop: 10, overflow: "hidden" }}>
+                    <div
+                      style={{
+                        height: "100%",
+                        width: restartDoneToday ? "100%" : "0%",
+                        background: MARIGOLD,
+                        borderRadius: 999,
+                        transition: "width 0.3s ease",
+                      }}
+                    />
+                  </div>
+                </div>
+
                 {/* Primary + "I need some help" side-by-side */}
-                <div style={{ display: "grid", gridTemplateColumns: "1.15fr 1fr", gap: 10 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 10 }}>
                   <button
                     type="button"
-                    disabled={restartDoneToday}
                     onClick={async () => {
                       const payload = {
                         existingBookId: restartEditingId,
@@ -2710,6 +2777,20 @@ export default function SaarApp() {
                         pageCount: restartPages,
                         stoppingSpot: restartSpot.trim(),
                       };
+                      const chosenPages = estimatePagesFromMinutes(restartTimeToday || 5);
+                      const totalPages = Number(restartPages) || 0;
+                      const range = computeChallengeRange(0, chosenPages, totalPages);
+                      const nextRange = range.isLastChunk
+                        ? null
+                        : computeChallengeRange(range.endPage, chosenPages, totalPages);
+                      const wasAlreadyReadToday = readToday;
+                      const nextWeekDays = wasAlreadyReadToday
+                        ? Math.max(1, daysReadThisWeek)
+                        : Math.min(7, daysReadThisWeek + 1);
+                      const nextChips = wasAlreadyReadToday
+                        ? Math.max(1, totalDaysRead || daysReadThisWeek || 1)
+                        : (totalDaysRead || daysReadThisWeek || 0) + 1;
+
                       if (!user) {
                         const localId = restartSavedBookId || restartEditingId || `local-${Date.now()}`;
                         upsertLocalBook({
@@ -2720,30 +2801,56 @@ export default function SaarApp() {
                           coverUrl: restartCoverUrl ?? null,
                           page_count: payload.pageCount ?? null,
                           stopping_spot: payload.stoppingSpot || "",
-                          status: "reading",
-                          current_page: 0,
+                          status: range.isLastChunk ? "completed" : "reading",
+                          current_page: range.endPage,
+                          todayGoal: {
+                            goal_day_ist: getIstDateString(),
+                            goal_unit: "pages",
+                            goal_target: chosenPages,
+                            completed: true,
+                            skipped: false,
+                          },
                         });
                         setRestartSavedBookId(localId);
-                        if (!readToday) {
+                        if (!wasAlreadyReadToday) {
                           setReadToday(true);
-                          setDaysReadThisWeek((d) => Math.min(7, d + 1));
-                          setTotalDaysRead((d) => d + 1);
+                          setDaysReadThisWeek(nextWeekDays);
+                          setTotalDaysRead(nextChips);
                         }
                         setRestartDoneToday(true);
-                        setShowReflection(true);
-                        setReflectionSaved(false);
-                        setReflectionText("");
+                        setCelebrationCard({
+                          title: range.isLastChunk ? "You finished a book!" : "Today's reading done!",
+                          subtitle: range.isLastChunk ? "Added to your jar." : "Nice work showing up today.",
+                          page: range.endPage,
+                          totalPages,
+                          nextRange,
+                          chips: nextChips,
+                          daysThisWeek: nextWeekDays,
+                          finished: range.isLastChunk,
+                        });
+                        setScreen("home");
                         return;
                       }
                       const savedId = restartSavedBookId || (await saveRestartToShelf(payload));
                       if (savedId) {
                         setRestartSavedBookId(savedId);
-                        await fetch("/api/read-today", { method: "POST" });
+                        await handleGoalAction({ book_id: savedId }, "complete", "pages", chosenPages, range.endPage);
+                        if (range.isLastChunk) {
+                          await saveBookToShelf(savedId, "completed");
+                        }
                         await refreshShelf();
                         setRestartDoneToday(true);
-                        setShowReflection(true);
-                        setReflectionSaved(false);
-                        setReflectionText("");
+                        setCelebrationCard({
+                          title: range.isLastChunk ? "You finished a book!" : "Today's reading done!",
+                          subtitle: range.isLastChunk ? "Added to your jar." : "Nice work showing up today.",
+                          page: range.endPage,
+                          totalPages,
+                          nextRange,
+                          chips: nextChips,
+                          daysThisWeek: nextWeekDays,
+                          finished: range.isLastChunk,
+                        });
+                        setScreen("home");
                       }
                     }}
                     style={{
@@ -2795,13 +2902,34 @@ export default function SaarApp() {
                       textAlign: "left",
                     }}
                   >
-                    <div>
-                      <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
-                        Add a quote
-                      </p>
-                      <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED }}>
-                        Save a line or thought from this page.
-                      </p>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          width: 38,
+                          height: 38,
+                          borderRadius: 11,
+                          background: MARIGOLD_SOFT,
+                          color: MARIGOLD,
+                          display: "grid",
+                          placeItems: "center",
+                          fontFamily: "Georgia, serif",
+                          fontSize: 22,
+                          fontWeight: 700,
+                          lineHeight: 1,
+                          flexShrink: 0,
+                        }}
+                      >
+                        &ldquo;
+                      </div>
+                      <div>
+                        <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
+                          Add a quote
+                        </p>
+                        <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED }}>
+                          Save a line or thought from this page.
+                        </p>
+                      </div>
                     </div>
                     <span style={{ fontSize: 18, color: MARIGOLD, fontWeight: 600 }}>
                       {showQuoteBox ? "−" : "+"}
@@ -2883,6 +3011,56 @@ export default function SaarApp() {
                     </p>
                   )}
                 </div>
+
+                {/* Need to change your goal? card */}
+                <button
+                  type="button"
+                  onClick={() => setScreen("restart_time")}
+                  style={{
+                    ...s.heroCard,
+                    padding: "13px 15px",
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 11,
+                      background: MARIGOLD_SOFT,
+                      display: "grid",
+                      placeItems: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={MARIGOLD} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="4" y1="21" x2="4" y2="14" />
+                      <line x1="4" y1="10" x2="4" y2="3" />
+                      <line x1="12" y1="21" x2="12" y2="12" />
+                      <line x1="12" y1="8" x2="12" y2="3" />
+                      <line x1="20" y1="21" x2="20" y2="16" />
+                      <line x1="20" y1="12" x2="20" y2="3" />
+                      <line x1="1" y1="14" x2="7" y2="14" />
+                      <line x1="9" y1="8" x2="15" y2="8" />
+                      <line x1="17" y1="16" x2="23" y2="16" />
+                    </svg>
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
+                      Need to change your goal?
+                    </p>
+                    <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED }}>
+                      You can adjust your daily reading target anytime.
+                    </p>
+                  </div>
+                  <span style={{ fontSize: 18, color: MUTED }}>&rsaquo;</span>
+                </button>
 
                 {/* Subtle secondary link to keep Explain a word or line accessible */}
                 <button
