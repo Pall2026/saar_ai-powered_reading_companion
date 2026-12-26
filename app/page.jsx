@@ -1200,7 +1200,7 @@ export default function SaarApp() {
                 Cookie jar: {countCookiesInJar(shelf)}
               </span>
             )}
-            {screen !== "results" && screen !== "restart_done" && screen !== "restart" && screen !== "restart_time" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
+            {screen !== "profile_intro" && screen !== "results" && screen !== "restart_done" && screen !== "restart" && screen !== "restart_time" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
               <button
                 type="button"
                 onClick={() => {
@@ -1221,7 +1221,7 @@ export default function SaarApp() {
         </header>
         )}
 
-        {screen !== "welcome" && screen !== "results" && screen !== "restart_done" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
+        {screen !== "welcome" && screen !== "profile_intro" && screen !== "results" && screen !== "restart_done" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
           <div style={s.progressTrack}>
             <div style={{ ...s.progressFill, width: `${progressPct}%` }} />
           </div>
@@ -1290,39 +1290,50 @@ export default function SaarApp() {
             >
               Finish the books you buy, a few calm pages at a time.
             </p>
-            <div style={{ width: "100%", maxWidth: 260, marginTop: 26, textAlign: "left" }}>
-              <label
-                htmlFor="welcome-reader-name"
-                style={{ display: "block", fontSize: 12, fontWeight: 600, color: MUTED, marginBottom: 6 }}
-              >
-                What should we call you?
-              </label>
-              <input
-                id="welcome-reader-name"
-                type="text"
-                value={readerName}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setReaderName(val);
-                  try {
-                    window.localStorage.setItem("saar_reader_name_v1", val);
-                  } catch {}
-                }}
-                placeholder="Your first name"
-                style={{ ...s.input, minHeight: 46, textAlign: "center", fontSize: 15 }}
-              />
-              <p style={{ margin: "6px 0 0", fontSize: 12, color: MUTED, textAlign: "center" }}>
-                Full login &amp; profile coming later.
-              </p>
-            </div>
             <button
               type="button"
               className="saar-welcome-cta"
-              onClick={() => setScreen("q1")}
-              style={{ ...s.primaryBtn, marginTop: 20, minWidth: 160 }}
+              onClick={() => setScreen("profile_intro")}
+              style={{ ...s.primaryBtn, marginTop: 32, minWidth: 160 }}
             >
               Begin
             </button>
+          </section>
+        )}
+
+        {/* PROFILE INTRO (placeholder before full login is added later) */}
+        {screen === "profile_intro" && (
+          <section style={s.block}>
+            <h1 style={s.heading}>What should we call you?</h1>
+            <p style={{ margin: "-8px 0 18px", fontSize: 14, color: MUTED, lineHeight: 1.5 }}>
+              Add a name for your profile. Full login comes later.
+            </p>
+            <input
+              id="welcome-reader-name"
+              type="text"
+              value={readerName}
+              onChange={(e) => {
+                const val = e.target.value;
+                setReaderName(val);
+                try {
+                  window.localStorage.setItem("saar_reader_name_v1", val);
+                } catch {}
+              }}
+              placeholder="Your first name"
+              style={{ ...s.input, minHeight: 50, fontSize: 16 }}
+            />
+            <div style={s.footerRow}>
+              <button type="button" onClick={() => setScreen("welcome")} style={s.backBtn}>
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={() => setScreen("q1")}
+                style={{ ...s.primaryBtn, flex: 1 }}
+              >
+                Continue
+              </button>
+            </div>
           </section>
         )}
 
