@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import pg from "pg";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { callSarvam } from "../../../phase-3/sarvam_client.mjs";
@@ -31,7 +33,16 @@ function getAnonKey(req) {
  * - Enforces daily IST spend cap for BOTH anonymous callers and global ceiling.
  */
 export async function POST(req) {
-  const { userId = null, bookId, chapterOrPage = null, userText, lang = "en" } = (await req.json()) ?? {};
+  const { userId: bodyUserId = null, bookId, chapterOrPage = null, userText, lang = "en", saveOnly = false } = (await req.json()) ?? {};
+  let sessionUserId = bodyUserId;
+  try {
+    const store = await cookies();
+    const session = verifySessionToken(store.get(SESSION_COOKIE_NAME)?.value);
+    if (session?.userId) sessionUserId = session.userId;
+  } catch {
+    // Keep null if unauthenticated
+  }
+  const userId = sessionUserId;
 
   if (!bookId || !userText || typeof userText !== "string") {
     return NextResponse.json({ error: "bookId and userText are required." }, { status: 400 });
@@ -59,6 +70,38 @@ export async function POST(req) {
   let aiFollowup = null;
   let capReached = false;
   let capReason = null;
+
+  // Reflection-only path (after "I did it"): save directly to `reflections`, ZERO AI call
+  if (saveOnly) {
+    if (userId && process.env.DATABASE_URL) {
+      const client = getClient();
+      try {
+        await client.connect();
+        await client.query(
+          `INSERT INTO reflections (user_id, book_id, chapter_or_page, user_text, ai_followup)
+           VALUES ($1, $2, $3, $4, NULL)`,
+          [userId, bookId, chapterOrPage, pii.sanitized]
+        );
+      } catch (err) {
+        return NextResponse.json({ error: err?.message || "Could not save reflection." }, { status: 500 });
+      } finally {
+        await client.end().catch(() => {});
+      }
+    }
+    return NextResponse.json({
+      accepted: true,
+      saved: Boolean(userId),
+      distress: false,
+      piiRedacted: !pii.safe,
+      redactedTypes: pii.found,
+      bookId,
+      chapterOrPage,
+      sanitizedText: pii.sanitized,
+      aiFollowup: null,
+      capReached: false,
+      capReason: null,
+    });
+  }
 
   if (process.env.SARVAM_API_KEY) {
     let client;

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { filterPii } from "../phase-2/pii_filter.mjs";
 import { detectDistress } from "../phase-2/distress_filter.mjs";
+import { DROP_REASONS, FINISH_FEELINGS, getReflectionQuestion } from "../phase-2/lib/goals.mjs";
 
 const PAPER = "#f8f3e8";
 const CARD = "#fffdf8";
@@ -143,6 +144,7 @@ export default function SaarApp() {
   const [user, setUser] = useState(null);
   const [shelf, setShelf] = useState([]);
   const [readToday, setReadToday] = useState(false);
+  const [daysReadThisWeek, setDaysReadThisWeek] = useState(0);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState("signup");
   const [username, setUsername] = useState("");
@@ -151,7 +153,19 @@ export default function SaarApp() {
   const [authError, setAuthError] = useState(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [pendingBook, setPendingBook] = useState(null);
+  const [pendingRestart, setPendingRestart] = useState(null);
   const [savingId, setSavingId] = useState(null);
+
+  // Home daily goal, reflection, finish & drop state
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalUnitDraft, setGoalUnitDraft] = useState("pages");
+  const [goalTargetDraft, setGoalTargetDraft] = useState(2);
+  const [reflectionPromptIdx, setReflectionPromptIdx] = useState(0);
+  const [showReflection, setShowReflection] = useState(false);
+  const [reflectionText, setReflectionText] = useState("");
+  const [reflectionSaved, setReflectionSaved] = useState(false);
+  const [finishModalBook, setFinishModalBook] = useState(null);
+  const [dropModalBook, setDropModalBook] = useState(null);
 
   // Restart path state
   const [restartTitle, setRestartTitle] = useState("");
@@ -188,6 +202,7 @@ export default function SaarApp() {
     const data = await res.json();
     setShelf(data.books ?? []);
     setReadToday(Boolean(data.readToday));
+    setDaysReadThisWeek(data.daysReadThisWeek ?? 0);
   }
 
   useEffect(() => {
@@ -212,19 +227,107 @@ export default function SaarApp() {
     };
   }, []);
 
-  async function saveBookToShelf(bookId, status = "want_to_read") {
+  async function saveBookToShelf(bookId, status = "want_to_read", extra = {}) {
     setSavingId(bookId);
     try {
       const res = await fetch("/api/shelf", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookId, status }),
+        body: JSON.stringify({ bookId, status, ...extra }),
       });
       if (!res.ok) return false;
       await refreshShelf();
       return true;
     } finally {
       setSavingId(null);
+    }
+  }
+
+  async function saveRestartToShelf(payload) {
+    const res = await fetch("/api/restart-book", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.distress) {
+      setDistress({
+        emergency: data.emergency || "112",
+        helpline: data.helpline || "14416",
+        message: data.supportMessage,
+      });
+      setScreen("results");
+      return false;
+    }
+    if (!res.ok) return false;
+    await refreshShelf();
+    return true;
+  }
+
+  async function handleAddRestartToShelf() {
+    const payload = { title: restartTitle.trim() || "Untitled book", stoppingSpot: restartSpot.trim() };
+    if (!user) {
+      setPendingRestart(payload);
+      setPendingBook(null);
+      setAuthError(null);
+      setAuthMode("signup");
+      setIsAdult(false);
+      setAuthModalOpen(true);
+      return;
+    }
+    const ok = await saveRestartToShelf(payload);
+    if (ok) setScreen("home");
+  }
+
+  async function handleGoalAction(book, action, unit = goalUnitDraft, target = goalTargetDraft) {
+    const res = await fetch("/api/goals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action,
+        bookId: book.book_id,
+        goalUnit: unit,
+        goalTarget: Number(target) || 2,
+      }),
+    });
+    if (!res.ok) return;
+    setEditingGoal(false);
+    await refreshShelf();
+    if (action === "complete") {
+      setReflectionPromptIdx((i) => i + 1);
+      setReflectionText("");
+      setReflectionSaved(false);
+      setShowReflection(true);
+    }
+  }
+
+  async function handleSaveReflection(book) {
+    if (!reflectionText.trim()) return;
+    const res = await fetch("/api/reflections", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bookId: book.book_id,
+        chapterOrPage: book.stopping_spot || (book.current_page ? `Page ${book.current_page}` : null),
+        userText: reflectionText,
+        lang: "en",
+        saveOnly: true,
+      }),
+    });
+    const data = await res.json();
+    if (data.distress) {
+      setShowReflection(false);
+      setDistress({
+        emergency: data.emergency || "112",
+        helpline: data.helpline || "14416",
+        message: data.supportMessage,
+      });
+      setScreen("results");
+      return;
+    }
+    if (res.ok) {
+      setReflectionSaved(true);
+      setReflectionText("");
     }
   }
 
@@ -260,7 +363,11 @@ export default function SaarApp() {
       setUser(data.user);
       setAuthModalOpen(false);
       setPassword("");
-      if (pendingBook) {
+      if (pendingRestart) {
+        const target = pendingRestart;
+        setPendingRestart(null);
+        await saveRestartToShelf(target);
+      } else if (pendingBook) {
         const target = pendingBook;
         setPendingBook(null);
         await saveBookToShelf(target.id, "want_to_read");
@@ -439,7 +546,9 @@ export default function SaarApp() {
           <section style={s.block}>
             {currentBook ? (
               <div style={s.heroCard}>
-                <p style={{ ...s.stepLabel, marginBottom: 10 }}>Your current book</p>
+                <p style={{ ...s.stepLabel, marginBottom: 10 }}>
+                  Your current book · {daysReadThisWeek} {daysReadThisWeek === 1 ? "day" : "days"} read this week
+                </p>
                 <div style={{ display: "flex", gap: 14 }}>
                   <BookCover book={currentBook} width={78} height={114} />
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -447,24 +556,153 @@ export default function SaarApp() {
                     <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
                       {currentBook.author}{currentBook.page_count ? ` · ${currentBook.page_count}p` : ""}
                     </p>
-                    <p style={{ margin: "10px 0 0", fontSize: 14, color: INK }}>
-                      Next step: <strong>Read {dailyGoalPages} pages today.</strong>
+                    <p style={{ margin: "8px 0 0", fontSize: 13, color: MUTED }}>
+                      {currentBook.stopping_spot
+                        ? `Left off: ${currentBook.stopping_spot}`
+                        : currentBook.current_page > 0
+                        ? `Page ${currentBook.current_page}`
+                        : "Starting fresh"}
                     </p>
                   </div>
                 </div>
+
+                {/* Rule-based today's goal (accept / edit / skip) */}
+                {(() => {
+                  const activeGoal = currentBook.todayGoal ?? {
+                    goal_unit: currentBook.goalSuggestion?.unit ?? "pages",
+                    goal_target: currentBook.goalSuggestion?.target ?? 2,
+                    completed: false,
+                    skipped: false,
+                  };
+                  return (
+                    <div style={{ marginTop: 14, padding: 12, borderRadius: 12, background: PAPER, border: `1px solid ${BORDER}` }}>
+                      <p style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>
+                        Today&apos;s goal:{" "}
+                        {activeGoal.skipped
+                          ? "Skipped for today"
+                          : activeGoal.goal_unit === "chapter"
+                          ? "1 chapter"
+                          : `${activeGoal.goal_target} ${activeGoal.goal_unit}`}
+                      </p>
+                      {!activeGoal.completed && !activeGoal.skipped && currentBook.goalSuggestion?.suggestionText && (
+                        <p style={{ margin: "4px 0 0", fontSize: 12, color: MUTED }}>
+                          {currentBook.goalSuggestion.suggestionText}
+                        </p>
+                      )}
+                      {editingGoal ? (
+                        <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                          <input
+                            type="number"
+                            min={1}
+                            max={60}
+                            value={goalTargetDraft}
+                            onChange={(e) => setGoalTargetDraft(Number(e.target.value))}
+                            style={{ ...s.input, width: 70, minHeight: 38, padding: "6px 8px" }}
+                          />
+                          <select
+                            value={goalUnitDraft}
+                            onChange={(e) => setGoalUnitDraft(e.target.value)}
+                            style={{ ...s.input, flex: 1, minHeight: 38, padding: "6px 8px" }}
+                          >
+                            <option value="pages">pages</option>
+                            <option value="minutes">minutes</option>
+                            <option value="chapter">1 chapter</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => handleGoalAction(currentBook, "upsert", goalUnitDraft, goalUnitDraft === "chapter" ? 1 : goalTargetDraft)}
+                            style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD }}
+                          >
+                            Save
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                          <button
+                            type="button"
+                            onClick={() => handleGoalAction(currentBook, "upsert", activeGoal.goal_unit, activeGoal.goal_target)}
+                            style={s.dismissBtn}
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGoalUnitDraft(activeGoal.goal_unit);
+                              setGoalTargetDraft(activeGoal.goal_target);
+                              setEditingGoal(true);
+                            }}
+                            style={s.dismissBtn}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleGoalAction(currentBook, "skip", activeGoal.goal_unit, activeGoal.goal_target)}
+                            style={s.dismissBtn}
+                          >
+                            Skip
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 <button
                   type="button"
-                  onClick={handleReadToday}
-                  disabled={readToday}
+                  onClick={() =>
+                    handleGoalAction(
+                      currentBook,
+                      "complete",
+                      currentBook.todayGoal?.goal_unit ?? currentBook.goalSuggestion?.unit ?? "pages",
+                      currentBook.todayGoal?.goal_target ?? currentBook.goalSuggestion?.target ?? 2
+                    )
+                  }
+                  disabled={readToday || currentBook.todayGoal?.completed}
                   style={{
                     ...s.primaryBtn,
                     width: "100%",
-                    marginTop: 14,
-                    background: readToday ? "#4a6b53" : MARIGOLD,
+                    marginTop: 12,
+                    background: readToday || currentBook.todayGoal?.completed ? "#4a6b53" : MARIGOLD,
                   }}
                 >
-                  {readToday ? "Logged for today" : "I read today"}
+                  {readToday || currentBook.todayGoal?.completed ? "Done for today" : "I did it"}
                 </button>
+
+                {/* Rotating skippable reflection (saves to DB, zero AI call) */}
+                {showReflection && (
+                  <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${BORDER}` }}>
+                    {reflectionSaved ? (
+                      <p style={{ margin: 0, fontSize: 13, color: "#4a6b53" }}>Saved to your reflections.</p>
+                    ) : (
+                      <>
+                        <p style={{ margin: "0 0 6px", fontSize: 14, fontWeight: 600 }}>
+                          {getReflectionQuestion(reflectionPromptIdx)}
+                        </p>
+                        <textarea
+                          rows={2}
+                          value={reflectionText}
+                          onChange={(e) => setReflectionText(e.target.value)}
+                          placeholder="Optional — write a quick line..."
+                          style={{ ...s.input, minHeight: 68 }}
+                        />
+                        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                          <button type="button" onClick={() => setShowReflection(false)} style={s.dismissBtn}>
+                            Skip
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveReflection(currentBook)}
+                            style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD }}
+                          >
+                            Save note
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <div style={s.heroCard}>
@@ -503,7 +741,11 @@ export default function SaarApp() {
                                   <button
                                     key={st.key}
                                     type="button"
-                                    onClick={() => saveBookToShelf(book.book_id, st.key)}
+                                    onClick={() => {
+                                      if (st.key === "completed") setFinishModalBook(book);
+                                      else if (st.key === "abandoned") setDropModalBook(book);
+                                      else saveBookToShelf(book.book_id, st.key);
+                                    }}
                                     style={{
                                       ...s.dismissBtn,
                                       background: book.status === st.key ? MARIGOLD_SOFT : PAPER,
@@ -633,6 +875,9 @@ export default function SaarApp() {
               </p>
             </div>
             <div style={{ display: "grid", gap: 10, marginTop: 20 }}>
+              <button type="button" onClick={handleAddRestartToShelf} style={s.primaryBtn}>
+                Add to my shelf
+              </button>
               <button type="button" onClick={() => setScreen("q2")} style={s.optionBtn}>
                 Also show me a fresh book idea
               </button>
@@ -976,6 +1221,67 @@ export default function SaarApp() {
               </>
             )}
           </section>
+        )}
+
+        {/* Finish modal */}
+        {finishModalBook && (
+          <div style={s.modalBackdrop} onClick={() => setFinishModalBook(null)}>
+            <div style={s.modalCard} onClick={(e) => e.stopPropagation()}>
+              <h2 style={{ margin: "0 0 6px", fontSize: 20 }}>Finished: {finishModalBook.title}</h2>
+              <p style={{ margin: "0 0 12px", fontSize: 13, color: MUTED }}>
+                Days taken: {finishModalBook.daysTaken ?? 1} · How did it feel?
+              </p>
+              <div style={{ display: "grid", gap: 8 }}>
+                {FINISH_FEELINGS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={async () => {
+                      await saveBookToShelf(finishModalBook.book_id, "completed", { finishFeeling: f.label });
+                      setFinishModalBook(null);
+                    }}
+                    style={s.optionBtn}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => { setFinishModalBook(null); resetFlow(); }} style={{ ...s.primaryBtn, width: "100%", marginTop: 12 }}>
+                Find my next book
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Drop modal */}
+        {dropModalBook && (
+          <div style={s.modalBackdrop} onClick={() => setDropModalBook(null)}>
+            <div style={s.modalCard} onClick={(e) => e.stopPropagation()}>
+              <h2 style={{ margin: "0 0 6px", fontSize: 20 }}>Dropping: {dropModalBook.title}</h2>
+              <p style={{ margin: "0 0 12px", fontSize: 13, color: MUTED }}>
+                Totally okay — what made it hard to keep going?
+              </p>
+              <div style={{ display: "grid", gap: 8 }}>
+                {DROP_REASONS.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={async () => {
+                      await saveBookToShelf(dropModalBook.book_id, "abandoned", { abandonReason: r.label });
+                      setDropModalBook(null);
+                      resetFlow();
+                    }}
+                    style={s.optionBtn}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => setDropModalBook(null)} style={{ ...s.skipBtn, width: "100%", marginTop: 8 }}>
+                Cancel
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Username + password modal (NO email, NO phone; required 18+ checkbox on signup) */}
