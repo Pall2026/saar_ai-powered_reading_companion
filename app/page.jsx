@@ -217,8 +217,8 @@ function NavIcon({ name, active }) {
 }
 
 export default function SaarApp() {
-  // screen: "q1" | "restart" | "restart_done" | "q2" | "q3" | "q4" | "q5" | "q6" | "results" | "home"
-  const [screen, setScreen] = useState("q1");
+  // screen: "welcome" | "q1" | "restart" | "restart_done" | "q2" | "q3" | "q4" | "q5" | "q6" | "results" | "home" | "library" | "saved" | "profile"
+  const [screen, setScreen] = useState("welcome");
 
   // Auth & shelf state
   const [user, setUser] = useState(null);
@@ -303,6 +303,13 @@ export default function SaarApp() {
   const [error, setError] = useState(null);
   const [distress, setDistress] = useState(null);
 
+  // Auto-advance the calm animated Welcome screen after 2.4s (unless user already tapped Begin or is logged in)
+  useEffect(() => {
+    if (screen !== "welcome" || user) return;
+    const timer = setTimeout(() => setScreen("q1"), 2400);
+    return () => clearTimeout(timer);
+  }, [screen, user]);
+
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem("saar_habit_cues_v1");
@@ -347,6 +354,13 @@ export default function SaarApp() {
     setReadToday(Boolean(data.readToday));
     setDaysReadThisWeek(data.daysReadThisWeek ?? 0);
   }
+
+  // Auto-advance the calm animated Welcome screen after 2.4s (unless user already tapped Begin or is logged in)
+  useEffect(() => {
+    if (screen !== "welcome" || user) return;
+    const timer = setTimeout(() => setScreen("q1"), 2400);
+    return () => clearTimeout(timer);
+  }, [screen, user]);
 
   useEffect(() => {
     let active = true;
@@ -818,7 +832,8 @@ export default function SaarApp() {
     <div className="saar-shell">
       <main className="saar-page">
         <div className="saar-motif-bar" aria-hidden="true" />
-        {/* Minimal header */}
+        {/* Minimal header (hidden on animated Welcome screen) */}
+        {screen !== "welcome" && (
         <header style={s.header}>
           <span className="saar-brand">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -844,7 +859,7 @@ export default function SaarApp() {
                 {getCalmGreeting(user.username)}
               </span>
             )}
-            {screen !== "results" && screen !== "restart_done" && screen !== "home" && (
+            {screen !== "results" && screen !== "restart_done" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
               <button
                 type="button"
                 onClick={() => {
@@ -862,11 +877,86 @@ export default function SaarApp() {
             )}
           </div>
         </header>
+        )}
 
-        {screen !== "results" && screen !== "restart_done" && screen !== "home" && (
+        {screen !== "welcome" && screen !== "results" && screen !== "restart_done" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
           <div style={s.progressTrack}>
             <div style={{ ...s.progressFill, width: `${progressPct}%` }} />
           </div>
+        )}
+
+        {/* ANIMATED WELCOME SCREEN */}
+        {screen === "welcome" && (
+          <section
+            style={{
+              minHeight: "calc(100vh - 96px)",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              alignItems: "center",
+              textAlign: "center",
+              padding: "24px 12px",
+            }}
+          >
+            <div
+              className="saar-welcome-mark"
+              style={{
+                width: 68,
+                height: 68,
+                borderRadius: 22,
+                background: MARIGOLD_SOFT,
+                border: `1.5px solid rgba(154, 91, 14, 0.25)`,
+                display: "grid",
+                placeItems: "center",
+                boxShadow: "0 12px 28px rgba(154, 91, 14, 0.14)",
+                marginBottom: 22,
+              }}
+            >
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M12 3C7.5 7 5 11.2 5 14.5C5 18.1 8.1 21 12 21C15.9 21 19 18.1 19 14.5C19 11.2 16.5 7 12 3Z"
+                  fill="#fffdf8"
+                  stroke="#9a5b0e"
+                  strokeWidth="1.6"
+                />
+                <path d="M12 8V19" stroke="#3b5946" strokeWidth="1.5" strokeLinecap="round" />
+                <path d="M12 13L8.8 11.2M12 15.6L15.2 13.8" stroke="#3b5946" strokeWidth="1.3" strokeLinecap="round" />
+              </svg>
+            </div>
+            <h1
+              className="saar-welcome-title"
+              style={{
+                margin: 0,
+                fontFamily: "var(--font-serif), Georgia, serif",
+                fontSize: 31,
+                fontWeight: 600,
+                color: INK,
+                letterSpacing: "-0.02em",
+              }}
+            >
+              Welcome to Saar.
+            </h1>
+            <p
+              className="saar-welcome-sub"
+              style={{
+                margin: "12px 0 0",
+                fontSize: 15,
+                lineHeight: 1.5,
+                color: MUTED,
+                maxWidth: 260,
+              }}
+            >
+              Finish the books you buy, a few calm pages at a time.
+            </p>
+            <button
+              type="button"
+              className="saar-welcome-cta"
+              onClick={() => setScreen("q1")}
+              style={{ ...s.primaryBtn, marginTop: 32, minWidth: 160 }}
+            >
+              Begin
+            </button>
+          </section>
         )}
 
         {/* HOME */}
@@ -1279,7 +1369,7 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* Q1 */}
+        {/* Q1 (clean binary choice — no redundant "Something else" box) */}
         {screen === "q1" && (
           <section style={s.block}>
             <p style={s.stepLabel}>1 of 6</p>
@@ -1299,19 +1389,6 @@ export default function SaarApp() {
                 Find something new
               </button>
             </div>
-            <label style={s.otherLabel}>Something else</label>
-            <input
-              type="text"
-              value={restartOther}
-              onChange={(e) => setRestartOther(e.target.value)}
-              placeholder="Write in your own words..."
-              style={s.input}
-            />
-            {restartOther.trim() && (
-              <button type="button" onClick={() => setScreen("q2")} style={{ ...s.primaryBtn, marginTop: 14 }}>
-                Next
-              </button>
-            )}
           </section>
         )}
 

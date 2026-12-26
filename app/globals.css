@@ -260,3 +260,30 @@ select:focus-visible {
   background: var(--marigold-soft);
   box-shadow: inset 0 0 0 1px rgba(154, 91, 14, 0.18);
 }
+
+@keyframes saarBloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.saar-welcome-mark {
+  animation: saarBloom 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.saar-welcome-title {
+  animation: saarFadeUp 0.5s ease 0.16s both;
+}
+
+.saar-welcome-sub {
+  animation: saarFadeUp 0.5s ease 0.3s both;
+}
+
+.saar-welcome-cta {
+  animation: saarFadeUp 0.45s ease 0.46s both;
+}
