@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+function capitalizeFirst(str) {
+  const s = String(str ?? "").trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+}
 import { filterPii } from "../phase-2/pii_filter.mjs";
 import { detectDistress } from "../phase-2/distress_filter.mjs";
 import { DROP_REASONS, FINISH_FEELINGS, getReflectionQuestion } from "../phase-2/lib/goals.mjs";
@@ -293,6 +298,7 @@ export default function SaarApp() {
   const [tasteWhatLiked, setTasteWhatLiked] = useState("");
   const [tasteEditing, setTasteEditing] = useState(false);
   const [tasteDistress, setTasteDistress] = useState(null);
+  const tasteLastCheckedRef = useRef("");
   const [dailyMinutes, setDailyMinutes] = useState(15);
   const [q5Other, setQ5Other] = useState("");
   const [avoid, setAvoid] = useState([]);
@@ -775,6 +781,7 @@ export default function SaarApp() {
     setTasteWhatLiked("");
     setTasteEditing(false);
     setTasteDistress(null);
+    tasteLastCheckedRef.current = "";
     setDailyMinutes(15);
     setQ5Other("");
     setAvoid([]);
@@ -786,13 +793,19 @@ export default function SaarApp() {
     setError(null);
   }
 
-  async function checkEnjoyedTaste() {
-    const trimmed = enjoyed.trim();
+  async function checkEnjoyedTaste(overrideText) {
+    const trimmed = String(overrideText ?? enjoyed).trim();
     if (!trimmed) {
       setTasteTag(null);
       setTasteDistress(null);
+      tasteLastCheckedRef.current = "";
       return;
     }
+    const normalizedKey = trimmed.toLowerCase();
+    // Don't call the AI for the same text twice
+    if (tasteLastCheckedRef.current === normalizedKey) return;
+    tasteLastCheckedRef.current = normalizedKey;
+
     setTasteLoading(true);
     setTasteDistress(null);
     try {
@@ -816,7 +829,7 @@ export default function SaarApp() {
         title: data.title || trimmed,
         type: data.type || "unknown",
         confidence: data.confidence || "low",
-        qualities: Array.isArray(data.qualities) ? data.qualities : [],
+        qualities: Array.isArray(data.qualities) ? data.qualities.map(capitalizeFirst).filter(Boolean) : [],
         fallback: Boolean(data.fallback),
       });
       setTasteEditing(false);
@@ -833,6 +846,18 @@ export default function SaarApp() {
       setTasteLoading(false);
     }
   }
+
+  // Screen 4: automatically check after a short typing pause
+  useEffect(() => {
+    if (screen !== "q4") return;
+    const trimmed = enjoyed.trim();
+    if (trimmed.length < 2) return;
+    if (tasteLastCheckedRef.current === trimmed.toLowerCase()) return;
+    const timer = setTimeout(() => {
+      checkEnjoyedTaste(trimmed);
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [screen, enjoyed]);
 
   async function loadPicks(extraExcludeIds = dismissedIds) {
     setLoading(true);
@@ -2042,43 +2067,31 @@ export default function SaarApp() {
             <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED }}>
               A show, film, video or book
             </p>
-            <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
-              <input
-                type="text"
-                value={enjoyed}
-                onChange={(e) => {
-                  setEnjoyed(e.target.value);
-                  if (tasteTag) setTasteTag(null);
-                  if (tasteDistress) setTasteDistress(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && enjoyed.trim()) {
-                    e.preventDefault();
-                    checkEnjoyedTaste();
-                  }
-                }}
-                placeholder="e.g. Panchayat, Dark, Atomic Habits"
-                style={{ ...s.input, flex: 1 }}
-              />
-              <button
-                type="button"
-                onClick={checkEnjoyedTaste}
-                disabled={tasteLoading || !enjoyed.trim()}
-                style={{
-                  ...s.dismissBtn,
-                  padding: "0 14px",
-                  whiteSpace: "nowrap",
-                  fontWeight: 600,
-                  borderRadius: 12,
-                  border: `1px solid ${BORDER}`,
-                  background: enjoyed.trim() ? MARIGOLD_SOFT : "#F3EFE8",
-                  color: enjoyed.trim() ? MARIGOLD : MUTED,
-                  cursor: tasteLoading || !enjoyed.trim() ? "default" : "pointer",
-                }}
-              >
-                {tasteLoading ? "Checking..." : "Check"}
-              </button>
-            </div>
+            <input
+              type="text"
+              value={enjoyed}
+              onChange={(e) => {
+                const next = e.target.value;
+                setEnjoyed(next);
+                if (next.trim().toLowerCase() !== tasteLastCheckedRef.current) {
+                  setTasteTag(null);
+                  setTasteDistress(null);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && enjoyed.trim()) {
+                  e.preventDefault();
+                  checkEnjoyedTaste(enjoyed);
+                }
+              }}
+              placeholder="e.g. Panchayat, Dark, Atomic Habits"
+              style={s.input}
+            />
+            {tasteLoading && (
+              <p style={{ margin: "8px 0 0", fontSize: 13, color: MUTED }}>
+                Looking that up...
+              </p>
+            )}
 
             {tasteDistress && (
               <div style={{ ...s.card, marginTop: 14, borderColor: "#B3261E" }}>
@@ -2184,30 +2197,35 @@ export default function SaarApp() {
                 )}
 
                 {tasteTag.qualities.length > 0 && (
-                  <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {tasteTag.qualities.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() =>
-                          setTasteTag({
-                            ...tasteTag,
-                            qualities: tasteTag.qualities.filter((x) => x !== q),
-                          })
-                        }
-                        title="Tap to remove"
-                        style={{
-                          ...s.dismissBtn,
-                          padding: "4px 10px",
-                          fontSize: 12,
-                          background: "#F5F0E6",
-                          border: `1px solid ${BORDER}`,
-                          color: INK,
-                        }}
-                      >
-                        {q} ×
-                      </button>
-                    ))}
+                  <div style={{ marginTop: 12 }}>
+                    <p style={{ margin: "0 0 8px", fontSize: 13, color: MUTED }}>
+                      What did you like? Remove what doesn&apos;t fit.
+                    </p>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {tasteTag.qualities.map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() =>
+                            setTasteTag({
+                              ...tasteTag,
+                              qualities: tasteTag.qualities.filter((x) => x !== q),
+                            })
+                          }
+                          title="Tap to remove"
+                          style={{
+                            ...s.dismissBtn,
+                            padding: "4px 10px",
+                            fontSize: 12,
+                            background: "#F5F0E6",
+                            border: `1px solid ${BORDER}`,
+                            color: INK,
+                          }}
+                        >
+                          {capitalizeFirst(q)} ×
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 
