@@ -16,23 +16,30 @@ import {
 } from "../../../phase-3/usage_guard.mjs";
 export { selectRecommendableBooks } from "../../../phase-2/lib/recommendations.mjs";
 
-function computeDailyGoal({ lastRead, feeling, friction, dailyMinutes }) {
-  if (dailyMinutes <= 5 || ["sleepy", "guilt"].includes(friction) || ["over_year", "cant_remember"].includes(lastRead)) {
+function computeDailyGoal({ friction, dailyMinutes }) {
+  const mins = Number(dailyMinutes) || 10;
+
+  if (mins <= 5 || ["before_begin", "first_pages"].includes(friction)) {
+    return {
+      dailyGoalPages: 2,
+      goalReason: "Tiny start (2 pages) — small enough to get past the hardest first lines.",
+    };
+  }
+  if (friction === "after_break" || friction === "not_sure" || mins <= 10) {
     return {
       dailyGoalPages: 3,
-      goalReason: "Tiny start (3 pages) — small enough to finish even on a tired day.",
+      goalReason: "Light start (3 pages) — easy to finish even when your day changes.",
     };
   }
-  if (dailyMinutes <= 10 || friction === "focus") {
+  if (mins <= 15 || friction === "halfway") {
     return {
-      dailyGoalPages: 6,
-      goalReason: "Gentle pace (6 pages) — a quick win before distractions pull you away.",
+      dailyGoalPages: 5,
+      goalReason: "Steady pace (5 pages) — enough to move the story forward in 15 minutes.",
     };
   }
-  const pages = Math.min(20, Math.max(10, Math.round(dailyMinutes * 1.1)));
   return {
-    dailyGoalPages: pages,
-    goalReason: `Steady pace (${pages} pages) — matched to your easy daily window.`,
+    dailyGoalPages: 10,
+    goalReason: "Daily pace (10 pages) — fitted to your 30-minute reading time.",
   };
 }
 
