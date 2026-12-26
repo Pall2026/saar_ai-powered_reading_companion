@@ -28,8 +28,9 @@ const QUESTIONS = {
     step: 2,
     prompt: "When do you usually put a book down?",
     options: [
-      { value: "before_begin", label: "Before I begin" },
+      { value: "before_begin", label: "I buy it but don't start" },
       { value: "first_pages", label: "In the first few pages" },
+      { value: "slow_hard", label: "At a slow or hard part" },
       { value: "halfway", label: "Halfway" },
       { value: "after_break", label: "After a break" },
       { value: "not_sure", label: "Not sure" },
@@ -984,7 +985,7 @@ export default function SaarApp() {
                 }}
                 style={s.skipBtn}
               >
-                Skip
+                Skip question
               </button>
             )}
           </div>
@@ -2016,7 +2017,7 @@ export default function SaarApp() {
                 </button>
               ))}
             </div>
-            <label style={s.otherLabel}>Something else</label>
+            <label style={s.otherLabel}>Or tell us in your words</label>
             <input
               type="text"
               value={q3Other}
@@ -2258,14 +2259,6 @@ export default function SaarApp() {
                 </button>
               ))}
             </div>
-            <label style={s.otherLabel}>Something else</label>
-            <input
-              type="text"
-              value={q5Other}
-              onChange={(e) => setQ5Other(e.target.value)}
-              placeholder="Write in your own words..."
-              style={s.input}
-            />
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q4")} style={s.backBtn}>Back</button>
               <button type="button" onClick={() => setScreen("q6")} style={{ ...s.primaryBtn, flex: 1 }}>
@@ -2280,6 +2273,7 @@ export default function SaarApp() {
           <section style={s.block}>
             <p style={s.stepLabel}>6 of 6</p>
             <h1 style={s.heading}>Anything you'd rather avoid?</h1>
+            <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED }}>Pick any, or none</p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
               {AVOID_OPTIONS.map((opt) => {
                 const active = avoid.includes(opt.id);
@@ -2299,14 +2293,6 @@ export default function SaarApp() {
                 );
               })}
             </div>
-            <label style={{ ...s.otherLabel, marginTop: 22 }}>Something else</label>
-            <input
-              type="text"
-              value={q6Other}
-              onChange={(e) => setQ6Other(e.target.value)}
-              placeholder="Anything else to skip..."
-              style={s.input}
-            />
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q5")} style={s.backBtn}>Back</button>
               <button type="button" onClick={() => loadPicks([])} style={{ ...s.primaryBtn, flex: 1 }}>
@@ -2356,15 +2342,11 @@ export default function SaarApp() {
               </div>
             ) : (
               <>
-                <p style={s.stepLabel}>Daily goal: {dailyGoalPages} pages</p>
-                <h1 style={s.heading}>{noCloseMatch ? "No close match yet" : "Your top pick"}</h1>
+                <h1 style={s.heading}>{noCloseMatch ? "Closest picks for you" : "Your top pick"}</h1>
                 {noCloseMatch && (
                   <p style={{ margin: "-6px 0 14px", fontSize: 14, color: MUTED }}>
-                    We don't have an exact match in your shelf yet. Here's something different you might enjoy instead.
+                    We don't have an exact match yet. Here are the closest picks we have.
                   </p>
-                )}
-                {!noCloseMatch && goalReason && (
-                  <p style={{ margin: "-6px 0 16px", fontSize: 14, color: MUTED }}>{goalReason}</p>
                 )}
 
                 {visiblePicks[0] && (

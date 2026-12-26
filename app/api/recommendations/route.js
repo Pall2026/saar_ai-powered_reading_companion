@@ -19,7 +19,7 @@ export { selectRecommendableBooks } from "../../../phase-2/lib/recommendations.m
 function computeDailyGoal({ friction, dailyMinutes }) {
   const mins = Number(dailyMinutes) || 10;
 
-  if (mins <= 5 || ["before_begin", "first_pages"].includes(friction)) {
+  if (mins <= 5 || ["before_begin", "first_pages", "slow_hard"].includes(friction)) {
     return {
       dailyGoalPages: 2,
       goalReason: "Tiny start (2 pages) — small enough to get past the hardest first lines.",

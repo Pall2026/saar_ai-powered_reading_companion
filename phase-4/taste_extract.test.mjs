@@ -59,7 +59,7 @@ test("buildRerankPrompt passes enjoyed qualities and asks reason to name what th
       { id: "1", title: "Malgudi Days", author: "R. K. Narayan", page_count: 256, genres: ["short_stories"], summary: "Short stories of everyday lives in Malgudi." },
     ],
   });
-  assert.match(system, /MUST name what they enjoyed/i);
+  assert.match(system, /ONLY if the link to the book's supplied summary is real and clear/i);
   assert.match(system, /something_different/);
   const parsed = JSON.parse(user);
   assert.equal(parsed.reader.enjoyed.title, "Panchayat");

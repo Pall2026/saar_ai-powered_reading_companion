@@ -35,7 +35,7 @@ export function buildRerankPrompt({ lang = "en", profile, note = "", enjoyed = n
       "Pick up to 3 books ONLY from the provided candidate JSON list.",
       "Put your single BEST match first.",
       "Books the reader names as enjoyed (in reader.note or reader.enjoyed.title) show their taste — NEVER recommend those same titles back to them.",
-      "When reader.enjoyed is present, for any 'close' match your reason MUST name what they enjoyed (the title and/or the matching quality from reader.enjoyed.qualities or reader.enjoyed.whatLiked).",
+      "When reader.enjoyed is present, name their title (reader.enjoyed.title) in the reason ONLY if the link to the book's supplied summary is real and clear. Do NOT name their show, film, or book just to force a connection when the link is weak.",
       "If the link is weak or nothing in the candidates shares those qualities, set \"noCloseMatch\": true, return up to 2–3 genuinely worthwhile alternatives labeled \"matchType\": \"something_different\", and be honest — do NOT invent or exaggerate a connection that isn't in the supplied summary.",
       "For genuinely close matches, set \"matchType\": \"close\".",
       "Treat genreMatch as a soft preference, not a strict rule, when reader.note is non-empty.",
