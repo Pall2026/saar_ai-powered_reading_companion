@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { filterPii } from "../phase-2/pii_filter.mjs";
 import { detectDistress } from "../phase-2/distress_filter.mjs";
 import { DROP_REASONS, FINISH_FEELINGS, getReflectionQuestion } from "../phase-2/lib/goals.mjs";
+import { isDisplayableAuthor } from "../phase-2/lib/search_matches.mjs";
 
 const PAPER = "#f8f3e8";
 const CARD = "#fffdf8";
 const INK = "#1e1b16";
 const MUTED = "#655c50";
 const BORDER = "#e3d9c6";
-const MARIGOLD = "#d98218";
+const MARIGOLD = "#9A5B0E";
 const MARIGOLD_SOFT = "#fdf0d5";
 
 const AVOID_OPTIONS = [
@@ -169,8 +170,16 @@ export default function SaarApp() {
 
   // Restart path state
   const [restartTitle, setRestartTitle] = useState("");
+  const [restartAuthor, setRestartAuthor] = useState("");
+  const [restartCoverId, setRestartCoverId] = useState(null);
+  const [restartCoverUrl, setRestartCoverUrl] = useState(null);
+  const [restartPages, setRestartPages] = useState(null);
   const [restartSpot, setRestartSpot] = useState("");
   const [restartOther, setRestartOther] = useState("");
+  const [restartEditingId, setRestartEditingId] = useState(null);
+  const [searchMatches, setSearchMatches] = useState([]);
+  const [searchingBooks, setSearchingBooks] = useState(false);
+  const [searchDone, setSearchDone] = useState(false);
 
   // 6-step discovery answers
   const [putDown, setPutDown] = useState("");
@@ -264,8 +273,59 @@ export default function SaarApp() {
     return true;
   }
 
+  async function handleSearchRestartBook() {
+    if (!restartTitle.trim()) return;
+    setSearchingBooks(true);
+    setSearchDone(false);
+    try {
+      const res = await fetch("/api/search-book", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: restartTitle }),
+      });
+      const data = await res.json();
+      if (data.distress) {
+        setDistress({
+          emergency: data.emergency || "112",
+          helpline: data.helpline || "14416",
+          message: data.supportMessage,
+        });
+        setScreen("results");
+        return;
+      }
+      setSearchMatches(data.matches ?? []);
+      setSearchDone(true);
+    } finally {
+      setSearchingBooks(false);
+    }
+  }
+
+  function applyRestartChoice(choice) {
+    if (choice) {
+      setRestartTitle(choice.title);
+      setRestartAuthor(choice.author || "");
+      setRestartCoverId(choice.cover_id ?? null);
+      setRestartCoverUrl(choice.coverUrl ?? null);
+      setRestartPages(choice.page_count ?? null);
+    } else {
+      setRestartAuthor("");
+      setRestartCoverId(null);
+      setRestartCoverUrl(null);
+      setRestartPages(null);
+    }
+    setSearchMatches([]);
+    setSearchDone(false);
+  }
+
   async function handleAddRestartToShelf() {
-    const payload = { title: restartTitle.trim() || "Untitled book", stoppingSpot: restartSpot.trim() };
+    const payload = {
+      existingBookId: restartEditingId,
+      title: restartTitle.trim() || "Untitled book",
+      author: restartAuthor,
+      coverId: restartCoverId,
+      pageCount: restartPages,
+      stoppingSpot: restartSpot.trim(),
+    };
     if (!user) {
       setPendingRestart(payload);
       setPendingBook(null);
@@ -276,7 +336,10 @@ export default function SaarApp() {
       return;
     }
     const ok = await saveRestartToShelf(payload);
-    if (ok) setScreen("home");
+    if (ok) {
+      setRestartEditingId(null);
+      setScreen("home");
+    }
   }
 
   async function handleGoalAction(book, action, unit = goalUnitDraft, target = goalTargetDraft) {
@@ -546,16 +609,41 @@ export default function SaarApp() {
           <section style={s.block}>
             {currentBook ? (
               <div style={s.heroCard}>
-                <p style={{ ...s.stepLabel, marginBottom: 10 }}>
-                  Your current book · {daysReadThisWeek} {daysReadThisWeek === 1 ? "day" : "days"} read this week
-                </p>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                  <p style={{ ...s.stepLabel, margin: 0 }}>
+                    Current book
+                    {daysReadThisWeek > 0
+                      ? ` · ${daysReadThisWeek} ${daysReadThisWeek === 1 ? "day" : "days"} this week`
+                      : ""}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRestartEditingId(currentBook.book_id);
+                      setRestartTitle(currentBook.title);
+                      setRestartAuthor(isDisplayableAuthor(currentBook.author) ? currentBook.author : "");
+                      setRestartCoverId(currentBook.cover_id ?? null);
+                      setRestartCoverUrl(currentBook.coverUrl ?? null);
+                      setRestartPages(currentBook.page_count ?? null);
+                      setRestartSpot(currentBook.stopping_spot ?? "");
+                      setSearchMatches([]);
+                      setSearchDone(false);
+                      setScreen("restart");
+                    }}
+                    style={{ ...s.skipBtn, padding: "2px 4px", fontSize: 13 }}
+                  >
+                    Edit
+                  </button>
+                </div>
                 <div style={{ display: "flex", gap: 14 }}>
                   <BookCover book={currentBook} width={78} height={114} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <h1 style={{ margin: 0, fontSize: 20, lineHeight: 1.25 }}>{currentBook.title}</h1>
-                    <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
-                      {currentBook.author}{currentBook.page_count ? ` · ${currentBook.page_count}p` : ""}
-                    </p>
+                    {isDisplayableAuthor(currentBook.author) && (
+                      <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
+                        {currentBook.author}{currentBook.page_count ? ` · ${currentBook.page_count}p` : ""}
+                      </p>
+                    )}
                     <p style={{ margin: "8px 0 0", fontSize: 13, color: MUTED }}>
                       {currentBook.stopping_spot
                         ? `Left off: ${currentBook.stopping_spot}`
@@ -566,7 +654,7 @@ export default function SaarApp() {
                   </div>
                 </div>
 
-                {/* Rule-based today's goal (accept / edit / skip) */}
+                {/* Rule-based today's goal (NO Accept button; Change goal / Not today) */}
                 {(() => {
                   const activeGoal = currentBook.todayGoal ?? {
                     goal_unit: currentBook.goalSuggestion?.unit ?? "pages",
@@ -576,10 +664,10 @@ export default function SaarApp() {
                   };
                   return (
                     <div style={{ marginTop: 14, padding: 12, borderRadius: 12, background: PAPER, border: `1px solid ${BORDER}` }}>
-                      <p style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>
+                      <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
                         Today&apos;s goal:{" "}
                         {activeGoal.skipped
-                          ? "Skipped for today"
+                          ? "Resting today"
                           : activeGoal.goal_unit === "chapter"
                           ? "1 chapter"
                           : `${activeGoal.goal_target} ${activeGoal.goal_unit}`}
@@ -617,14 +705,7 @@ export default function SaarApp() {
                           </button>
                         </div>
                       ) : (
-                        <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-                          <button
-                            type="button"
-                            onClick={() => handleGoalAction(currentBook, "upsert", activeGoal.goal_unit, activeGoal.goal_target)}
-                            style={s.dismissBtn}
-                          >
-                            Accept
-                          </button>
+                        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                           <button
                             type="button"
                             onClick={() => {
@@ -634,14 +715,14 @@ export default function SaarApp() {
                             }}
                             style={s.dismissBtn}
                           >
-                            Edit
+                            Change goal
                           </button>
                           <button
                             type="button"
                             onClick={() => handleGoalAction(currentBook, "skip", activeGoal.goal_unit, activeGoal.goal_target)}
                             style={s.dismissBtn}
                           >
-                            Skip
+                            Not today
                           </button>
                         </div>
                       )}
@@ -721,50 +802,45 @@ export default function SaarApp() {
               Find me another book
             </button>
 
-            <div style={{ marginTop: 24, display: "grid", gap: 16 }}>
-              {SHELF_GROUPS.map(({ key, label }) => {
-                const items = shelf.filter((b) => b.status === key);
-                if (items.length === 0) return null;
+            {/* Exclude current book from shelf list; single status dropdown per row */}
+            <div style={{ marginTop: 24, display: "grid", gap: 10 }}>
+              {(() => {
+                const otherShelfBooks = shelf.filter((b) => b.book_id !== currentBook?.book_id);
+                if (otherShelfBooks.length === 0) return null;
                 return (
-                  <div key={key}>
-                    <p style={s.subLabel}>{label} ({items.length})</p>
-                    <div style={{ display: "grid", gap: 10 }}>
-                      {items.map((book) => (
-                        <article key={book.book_id} style={s.otherCard}>
-                          <div style={{ display: "flex", gap: 12 }}>
-                            <BookCover book={book} width={52} height={76} />
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <h3 style={{ margin: 0, fontSize: 15 }}>{book.title}</h3>
+                  <>
+                    <p style={s.subLabel}>On your shelf ({otherShelfBooks.length})</p>
+                    {otherShelfBooks.map((book) => (
+                      <article key={book.book_id} style={s.otherCard}>
+                        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                          <BookCover book={book} width={48} height={70} />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <h3 style={{ margin: 0, fontSize: 15 }}>{book.title}</h3>
+                            {isDisplayableAuthor(book.author) && (
                               <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>{book.author}</p>
-                              <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 8 }}>
-                                {SHELF_GROUPS.map((st) => (
-                                  <button
-                                    key={st.key}
-                                    type="button"
-                                    onClick={() => {
-                                      if (st.key === "completed") setFinishModalBook(book);
-                                      else if (st.key === "abandoned") setDropModalBook(book);
-                                      else saveBookToShelf(book.book_id, st.key);
-                                    }}
-                                    style={{
-                                      ...s.dismissBtn,
-                                      background: book.status === st.key ? MARIGOLD_SOFT : PAPER,
-                                      borderColor: book.status === st.key ? MARIGOLD : BORDER,
-                                      fontWeight: book.status === st.key ? 700 : 400,
-                                    }}
-                                  >
-                                    {st.label}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
+                            )}
+                            <select
+                              aria-label={`Status for ${book.title}`}
+                              value={book.status}
+                              onChange={(e) => {
+                                const next = e.target.value;
+                                if (next === "completed") setFinishModalBook(book);
+                                else if (next === "abandoned") setDropModalBook(book);
+                                else saveBookToShelf(book.book_id, next);
+                              }}
+                              style={{ ...s.input, marginTop: 8, minHeight: 38, padding: "6px 10px", fontSize: 13 }}
+                            >
+                              {SHELF_GROUPS.map((st) => (
+                                <option key={st.key} value={st.key}>{st.label}</option>
+                              ))}
+                            </select>
                           </div>
-                        </article>
-                      ))}
-                    </div>
-                  </div>
+                        </div>
+                      </article>
+                    ))}
+                  </>
                 );
-              })}
+              })()}
             </div>
           </section>
         )}
@@ -798,19 +874,71 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* RESTART PATH */}
+        {/* RESTART PATH (with Open Library search + Keep what I typed) */}
         {screen === "restart" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>Your unfinished book</p>
-            <h1 style={s.heading}>Which book are you picking back up?</h1>
+            <p style={s.stepLabel}>{restartEditingId ? "Edit your book" : "Your unfinished book"}</p>
+            <h1 style={s.heading}>
+              {restartEditingId ? "Update your book details" : "Which book are you picking back up?"}
+            </h1>
             <label style={s.otherLabel}>Book title</label>
-            <input
-              type="text"
-              value={restartTitle}
-              onChange={(e) => setRestartTitle(e.target.value)}
-              placeholder="e.g. The book on your nightstand"
-              style={s.input}
-            />
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                type="text"
+                value={restartTitle}
+                onChange={(e) => {
+                  setRestartTitle(e.target.value);
+                  setSearchDone(false);
+                }}
+                placeholder="e.g. The book on your nightstand"
+                style={{ ...s.input, flex: 1 }}
+              />
+              <button
+                type="button"
+                onClick={handleSearchRestartBook}
+                disabled={searchingBooks || !restartTitle.trim()}
+                style={{ ...s.dismissBtn, padding: "0 12px", minHeight: 48, fontWeight: 600 }}
+              >
+                {searchingBooks ? "..." : "Find"}
+              </button>
+            </div>
+
+            {searchDone && (
+              <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
+                {searchMatches.map((m, idx) => (
+                  <button
+                    key={`${m.title}-${idx}`}
+                    type="button"
+                    onClick={() => applyRestartChoice(m)}
+                    style={{ ...s.optionBtn, display: "flex", alignItems: "center", gap: 10, padding: 10 }}
+                  >
+                    <BookCover book={m} width={40} height={58} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 600 }}>{m.title}</div>
+                      {m.author && <div style={{ fontSize: 12, color: MUTED }}>{m.author}</div>}
+                    </div>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => applyRestartChoice(null)}
+                  style={{ ...s.dismissBtn, textAlign: "center", minHeight: 40, fontWeight: 600 }}
+                >
+                  Keep what I typed
+                </button>
+              </div>
+            )}
+
+            {(restartAuthor || restartCoverUrl) && (
+              <div style={{ marginTop: 12, padding: 10, borderRadius: 12, background: MARIGOLD_SOFT, display: "flex", gap: 10, alignItems: "center" }}>
+                <BookCover book={{ title: restartTitle, author: restartAuthor, coverUrl: restartCoverUrl }} width={36} height={52} />
+                <div style={{ fontSize: 13 }}>
+                  <strong>{restartTitle}</strong>
+                  {isDisplayableAuthor(restartAuthor) && <div style={{ color: MUTED }}>{restartAuthor}</div>}
+                </div>
+              </div>
+            )}
+
             <label style={s.otherLabel}>Where did you leave off? (optional)</label>
             <input
               type="text"
@@ -1389,6 +1517,7 @@ const s = {
     fontSize: 14,
     padding: "8px 4px",
     cursor: "pointer",
+    fontFamily: "inherit",
   },
   progressTrack: {
     height: 5,
@@ -1418,6 +1547,7 @@ const s = {
     fontSize: 16,
     fontWeight: 500,
     cursor: "pointer",
+    fontFamily: "inherit",
   },
   optionSelected: { borderColor: MARIGOLD, background: MARIGOLD_SOFT },
   subLabel: { margin: "0 0 10px", fontSize: 14, fontWeight: 600, color: INK },
@@ -1464,6 +1594,7 @@ const s = {
     fontSize: 16,
     fontWeight: 700,
     cursor: "pointer",
+    fontFamily: "inherit",
   },
   heroCard: {
     background: CARD,
@@ -1516,6 +1647,7 @@ const s = {
     color: INK,
     fontSize: 12,
     cursor: "pointer",
+    fontFamily: "inherit",
   },
   helplineBox: {
     marginTop: 14,
