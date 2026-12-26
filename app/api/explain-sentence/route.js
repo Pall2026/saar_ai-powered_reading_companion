@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import pg from "pg";
 import { cookies } from "next/headers";
+import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress, EMERGENCY_NUMBER, TELE_MANAS_NUMBER } from "../../../phase-2/distress_filter.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
@@ -13,13 +13,6 @@ import {
   SELECT_GLOBAL_DAILY_TOKENS_SQL,
   SELECT_USER_DAILY_TOKENS_SQL,
 } from "../../../phase-3/usage_guard.mjs";
-
-function getClient() {
-  return new pg.Client({
-    connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false },
-  });
-}
 
 function getAnonKey(req) {
   const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
@@ -59,7 +52,6 @@ export async function POST(req) {
     return NextResponse.json({ error: "AI explainer is not configured." }, { status: 503 });
   }
 
-  let client;
   try {
     const isAnonymous = !userId;
     const anonKey = isAnonymous ? getAnonKey(req) : null;
@@ -67,13 +59,11 @@ export async function POST(req) {
     let globalTokensToday = 0;
 
     if (process.env.DATABASE_URL) {
-      client = getClient();
-      await client.connect();
-      const globalRes = await client.query(SELECT_GLOBAL_DAILY_TOKENS_SQL);
+      const globalRes = await queryWithRetry(SELECT_GLOBAL_DAILY_TOKENS_SQL);
       globalTokensToday = globalRes.rows[0]?.total_tokens ?? 0;
       const callerRes = isAnonymous
-        ? await client.query(SELECT_ANON_DAILY_TOKENS_SQL, [anonKey])
-        : await client.query(SELECT_USER_DAILY_TOKENS_SQL, [userId]);
+        ? await queryWithRetry(SELECT_ANON_DAILY_TOKENS_SQL, [anonKey])
+        : await queryWithRetry(SELECT_USER_DAILY_TOKENS_SQL, [userId]);
       callerTokensToday = callerRes.rows[0]?.total_tokens ?? 0;
     }
 
@@ -83,8 +73,8 @@ export async function POST(req) {
     }
 
     const res = await explainSentence({ sentence: check.sentence });
-    if (client) {
-      await client.query(INSERT_AI_USAGE_SQL, [
+    if (process.env.DATABASE_URL) {
+      await queryWithRetry(INSERT_AI_USAGE_SQL, [
         userId,
         anonKey,
         "explain_sentence",
@@ -103,8 +93,7 @@ export async function POST(req) {
       tokensUsed: { prompt: res.promptTokens, completion: res.completionTokens },
     });
   } catch (err) {
-    return NextResponse.json({ error: err?.message || "Explain error." }, { status: 500 });
-  } finally {
-    if (client) await client.end().catch(() => {});
+    console.error("[explain-sentence] error:", err?.message);
+    return NextResponse.json({ error: "Could not explain that sentence right now." }, { status: 500 });
   }
 }

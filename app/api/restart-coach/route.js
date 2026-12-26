@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import pg from "pg";
 import { cookies } from "next/headers";
+import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress, EMERGENCY_NUMBER, TELE_MANAS_NUMBER } from "../../../phase-2/distress_filter.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
@@ -13,13 +13,6 @@ import {
   SELECT_GLOBAL_DAILY_TOKENS_SQL,
   SELECT_USER_DAILY_TOKENS_SQL,
 } from "../../../phase-3/usage_guard.mjs";
-
-function getClient() {
-  return new pg.Client({
-    connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false },
-  });
-}
 
 function getAnonKey(req) {
   const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
@@ -82,21 +75,18 @@ export async function POST(req) {
     return NextResponse.json({ ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime), tokensUsed: { prompt: 0, completion: 0 } });
   }
 
-  let client;
   let dbReady = false;
   let isAnonymous = !userId;
   let anonKey = null;
   try {
     if (process.env.DATABASE_URL && process.env.SESSION_SECRET) {
       anonKey = isAnonymous ? getAnonKey(req) : null;
-      client = getClient();
-      await client.connect();
+      const globalRes = await queryWithRetry(SELECT_GLOBAL_DAILY_TOKENS_SQL);
       dbReady = true;
-      const globalRes = await client.query(SELECT_GLOBAL_DAILY_TOKENS_SQL);
       const globalTokensToday = globalRes.rows[0]?.total_tokens ?? 0;
       const callerRes = isAnonymous
-        ? await client.query(SELECT_ANON_DAILY_TOKENS_SQL, [anonKey])
-        : await client.query(SELECT_USER_DAILY_TOKENS_SQL, [userId]);
+        ? await queryWithRetry(SELECT_ANON_DAILY_TOKENS_SQL, [anonKey])
+        : await queryWithRetry(SELECT_USER_DAILY_TOKENS_SQL, [userId]);
       const callerTokensToday = callerRes.rows[0]?.total_tokens ?? 0;
 
       const capCheck = checkSpendCap({ isAnonymous, callerTokensToday, globalTokensToday });
@@ -121,16 +111,14 @@ export async function POST(req) {
       problem: piiProblem.sanitized,
     });
 
-    if (dbReady && client) {
-      await client
-        .query(INSERT_AI_USAGE_SQL, [
-          userId,
-          anonKey,
-          "restart_coach",
-          coach.promptTokens,
-          coach.completionTokens,
-        ])
-        .catch(() => {});
+    if (dbReady) {
+      await queryWithRetry(INSERT_AI_USAGE_SQL, [
+        userId,
+        anonKey,
+        "restart_coach",
+        coach.promptTokens,
+        coach.completionTokens,
+      ]).catch(() => {});
     }
 
     if (!coach.valid) {
@@ -165,7 +153,5 @@ export async function POST(req) {
       ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
       tokensUsed: { prompt: 0, completion: 0 },
     });
-  } finally {
-    if (client) await client.end().catch(() => {});
   }
 }
