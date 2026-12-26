@@ -1,7 +1,9 @@
 /**
- * Phase G: Free-form AI restart coach (NO categories, keyword matching, or preset answers).
- * Sends the reader's exact (PII-filtered) words to Sarvam with title, stopping place, and time.
- * Clamps goal strictly to 1–5 pages or 3–15 minutes.
+ * Phase H: Ultra-concise free-form AI restart coach (NO categories, keyword matching, or presets).
+ * - Requires explicit `timeToday` (never assumes a default).
+ * - Everyday words, one line on the problem, up to 3 short steps, <= 40 words total.
+ * - Bans "comfort", "window", and "ease back in".
+ * - Clamps goal strictly to 1–5 pages or 3–15 minutes.
  */
 
 const SARVAM_ENDPOINT = "https://api.sarvam.ai/v1/chat/completions";
@@ -22,31 +24,39 @@ export function clampCoachAmount(amount, unit) {
   };
 }
 
+export function countWords(problemLine = "", steps = []) {
+  const combined = [problemLine, ...(Array.isArray(steps) ? steps : [])].join(" ").trim();
+  if (!combined) return 0;
+  return combined.split(/\s+/).length;
+}
+
 export function buildRestartCoachPrompt({
   title = "",
   stoppingSpot = "",
-  dailyMinutes = 10,
+  timeToday,
   problem = "",
   followupReply = "",
   pushbackReply = "",
 }) {
   const system = [
-    "You are Saar, a calm, respectful reading companion helping an adult in India restart an unfinished book.",
+    "You are Saar, a calm reading helper for adults in India restarting an unfinished book.",
+    "Use everyday, plain words. Keep the ENTIRE reply (problem_line + all steps combined) under 40 words total.",
+    'Do NOT use the words or phrases: "comfort", "window", or "ease back in".',
     "Do NOT invent any plot details, characters, or content about the book.",
-    "Do NOT diagnose medical/mental conditions and do NOT guilt or lecture the reader.",
-    "If the reader mentions eye strain, headaches, or health problems, gently suggest seeing a doctor or eye specialist.",
-    "If the reader expresses self-harm, suicidal thoughts, or severe crisis, set distress=true and respond with brief care.",
-    "Keep the reading step tiny: strictly 1–5 pages OR 3–15 minutes.",
-    "If the reader's problem is genuinely unclear AND followupReply is empty, leave step empty and ask ONE short follow_up_question.",
-    "Otherwise, always give ONE concrete, doable step tailored to their exact words (and respect pushbackReply if provided).",
-    'Respond with ONLY valid JSON: {"what_i_understood":"...","step":"...","amount":2,"unit":"pages","why_it_helps":"...","follow_up_question":null,"distress":false}',
+    "Do NOT diagnose medical/mental conditions and do NOT lecture or guilt the reader.",
+    "If the reader mentions eye strain, headaches, or health issues, gently suggest seeing a doctor or eye specialist.",
+    "If the reader expresses self-harm, suicidal thoughts, or severe crisis, set distress=true and respond briefly with care.",
+    "Fit the plan strictly to timeToday minutes (1–5 pages OR 3–15 minutes).",
+    "Return one short problem_line plus up to 3 short action steps.",
+    "If the reader's problem is genuinely unclear AND followupReply is empty, leave steps as [] and ask ONE short follow_up_question.",
+    'Respond with ONLY valid JSON: {"problem_line":"...","steps":["...","..."],"amount":3,"unit":"minutes","follow_up_question":null,"distress":false}',
   ].join(" ");
 
   const user = JSON.stringify({
     bookTitle: title || "(not provided)",
     stoppingPlace: stoppingSpot || "(not provided)",
-    easyMinutes: dailyMinutes,
-    problem: problem || "(reader wants a tiny start)",
+    timeTodayMinutes: timeToday,
+    problem: problem || "(reader wants a small start)",
     followupReply: followupReply || null,
     pushbackReply: pushbackReply || null,
   });
@@ -70,16 +80,21 @@ export function parseCoachJson(rawText) {
 
   const distress = Boolean(parsed?.distress);
   const { unit, amount } = clampCoachAmount(parsed?.amount, parsed?.unit);
+  const steps = Array.isArray(parsed?.steps)
+    ? parsed.steps.map((s) => String(s ?? "").trim()).filter(Boolean).slice(0, 3)
+    : parsed?.step
+    ? [String(parsed.step).trim()]
+    : [];
 
   return {
     valid: true,
     error: null,
     data: {
-      what_i_understood: String(parsed?.what_i_understood ?? "").trim(),
-      step: String(parsed?.step ?? "").trim(),
+      problem_line: String(parsed?.problem_line ?? parsed?.what_i_understood ?? "").trim(),
+      steps,
+      step: steps[0] ?? "",
       amount,
       unit,
-      why_it_helps: String(parsed?.why_it_helps ?? "").trim(),
       follow_up_question: parsed?.follow_up_question ? String(parsed.follow_up_question).trim() : null,
       distress,
     },
@@ -89,36 +104,26 @@ export function parseCoachJson(rawText) {
 export async function callRestartCoach({
   title = "",
   stoppingSpot = "",
-  dailyMinutes = 10,
+  timeToday,
   problem = "",
   followupReply = "",
   pushbackReply = "",
   model = DEFAULT_RESTART_MODEL,
-  reasoningEffort = undefined,
   apiKey = process.env.SARVAM_API_KEY,
 }) {
   if (!apiKey) throw new Error("Missing SARVAM_API_KEY.");
+  if (!timeToday || !Number.isFinite(Number(timeToday))) {
+    throw new Error("timeToday is required before calling the restart coach.");
+  }
+
   const { system, user } = buildRestartCoachPrompt({
     title,
     stoppingSpot,
-    dailyMinutes,
+    timeToday: Number(timeToday),
     problem,
     followupReply,
     pushbackReply,
   });
-
-  const body = {
-    model,
-    max_tokens: 450,
-    temperature: 0.4,
-    messages: [
-      { role: "system", content: system },
-      { role: "user", content: user },
-    ],
-  };
-  if (reasoningEffort) {
-    body.reasoning_effort = reasoningEffort;
-  }
 
   const startMs = Date.now();
   const res = await fetch(SARVAM_ENDPOINT, {
@@ -127,7 +132,15 @@ export async function callRestartCoach({
       "Content-Type": "application/json",
       "api-subscription-key": apiKey,
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      model,
+      max_tokens: 260,
+      temperature: 0.35,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    }),
   });
   const elapsedMs = Date.now() - startMs;
 

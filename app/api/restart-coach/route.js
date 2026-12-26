@@ -29,12 +29,12 @@ function getAnonKey(req) {
 
 const FALLBACK_STEP = {
   fallback: true,
-  fallbackNotice: "AI coach is unavailable right now — here is a simple 2-page step instead.",
-  what_i_understood: "You want a gentle way back into your book.",
-  step: "Open your book where you left off and read just 2 pages today.",
+  fallbackNotice: "AI is unavailable — here is a simple 2-page step.",
+  problem_line: "Pick up where you stopped.",
+  steps: ["Open your book.", "Read 2 pages.", "Close it when done."],
+  step: "Read 2 pages.",
   amount: 2,
   unit: "pages",
-  why_it_helps: "Two pages is small enough to feel doable without pressure.",
   follow_up_question: null,
   distress: false,
 };
@@ -52,7 +52,7 @@ export async function POST(req) {
   const {
     title = "",
     stoppingSpot = "",
-    dailyMinutes = 10,
+    timeToday = null,
     problem = "",
     followupReply = "",
     pushbackReply = "",
@@ -64,7 +64,7 @@ export async function POST(req) {
   const piiFollowup = filterPii(followupReply);
   const piiPushback = filterPii(pushbackReply);
 
-  const combinedForDistress = [
+  const combined = [
     piiTitle.sanitized,
     piiSpot.sanitized,
     piiProblem.sanitized,
@@ -72,7 +72,8 @@ export async function POST(req) {
     piiPushback.sanitized,
   ].join(" ");
 
-  const localDistress = detectDistress(combinedForDistress);
+  // Distress check BEFORE time/AI checks so crisis messages always get immediate help
+  const localDistress = detectDistress(combined);
   if (localDistress.distress) {
     return NextResponse.json({
       distress: true,
@@ -82,6 +83,15 @@ export async function POST(req) {
       fallback: false,
       tokensUsed: { prompt: 0, completion: 0 },
     });
+  }
+
+  // Never assume time today
+  const parsedTime = Number(timeToday);
+  if (!Number.isFinite(parsedTime) || parsedTime <= 0) {
+    return NextResponse.json(
+      { error: "Please choose how much time you have today before continuing." },
+      { status: 400 }
+    );
   }
 
   if (!process.env.SARVAM_API_KEY) {
@@ -110,7 +120,7 @@ export async function POST(req) {
     if (!capCheck.allowed) {
       return NextResponse.json({
         ...FALLBACK_STEP,
-        fallbackNotice: "Daily AI limit reached — here is a simple 2-page step instead.",
+        fallbackNotice: "Daily AI limit reached — here is a simple 2-page step.",
         tokensUsed: { prompt: 0, completion: 0 },
       });
     }
@@ -118,7 +128,7 @@ export async function POST(req) {
     const coach = await callRestartCoach({
       title: piiTitle.sanitized,
       stoppingSpot: piiSpot.sanitized,
-      dailyMinutes,
+      timeToday: parsedTime,
       problem: piiProblem.sanitized,
       followupReply: piiFollowup.sanitized,
       pushbackReply: piiPushback.sanitized,
@@ -147,7 +157,7 @@ export async function POST(req) {
         emergency: EMERGENCY_NUMBER,
         helpline: TELE_MANAS_NUMBER,
         supportMessage:
-          coach.data.what_i_understood ||
+          coach.data.problem_line ||
           `You don't have to face this alone. Please call Tele-MANAS at ${TELE_MANAS_NUMBER} (24×7, toll-free) or emergency services at ${EMERGENCY_NUMBER}.`,
         fallback: false,
         tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
@@ -157,7 +167,6 @@ export async function POST(req) {
     return NextResponse.json({
       ...coach.data,
       fallback: false,
-      piiRedacted: !(piiTitle.safe && piiSpot.safe && piiProblem.safe && piiFollowup.safe && piiPushback.safe),
       tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
     });
   } catch {

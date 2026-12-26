@@ -176,6 +176,10 @@ export default function SaarApp() {
   const [restartPages, setRestartPages] = useState(null);
   const [restartSpot, setRestartSpot] = useState("");
   const [restartOther, setRestartOther] = useState("");
+  const [restartTimeToday, setRestartTimeToday] = useState(null);
+  const [restartSavedBookId, setRestartSavedBookId] = useState(null);
+  const [restartDoneToday, setRestartDoneToday] = useState(false);
+  const [showPushback, setShowPushback] = useState(false);
   const [restartEditingId, setRestartEditingId] = useState(null);
   const [searchMatches, setSearchMatches] = useState([]);
   const [searchingBooks, setSearchingBooks] = useState(false);
@@ -322,7 +326,9 @@ export default function SaarApp() {
   }
 
   async function callCoach({ followupReply = "", pushbackReply = "" } = {}) {
+    if (!restartTimeToday) return;
     setCoachLoading(true);
+    setShowPushback(false);
     setScreen("restart_done");
     try {
       const res = await fetch("/api/restart-coach", {
@@ -331,7 +337,7 @@ export default function SaarApp() {
         body: JSON.stringify({
           title: restartTitle,
           stoppingSpot: restartSpot,
-          dailyMinutes,
+          timeToday: restartTimeToday,
           problem: restartOther,
           followupReply,
           pushbackReply,
@@ -352,17 +358,37 @@ export default function SaarApp() {
     } catch {
       setCoachResult({
         fallback: true,
-        fallbackNotice: "AI coach is unavailable right now — here is a simple 2-page step instead.",
-        what_i_understood: "You want a gentle way back into your book.",
-        step: "Open your book where you left off and read just 2 pages today.",
+        fallbackNotice: "AI is unavailable — here is a simple 2-page step.",
+        problem_line: "Pick up where you stopped.",
+        steps: ["Open your book.", "Read 2 pages.", "Close it when done."],
         amount: 2,
         unit: "pages",
-        why_it_helps: "Two pages is small enough to feel doable without pressure.",
         follow_up_question: null,
       });
     } finally {
       setCoachLoading(false);
     }
+  }
+
+  async function saveRestartToShelf(payload) {
+    const res = await fetch("/api/restart-book", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.distress) {
+      setDistress({
+        emergency: data.emergency || "112",
+        helpline: data.helpline || "14416",
+        message: data.supportMessage,
+      });
+      setScreen("results");
+      return null;
+    }
+    if (!res.ok) return null;
+    await refreshShelf();
+    return data.bookId ?? null;
   }
 
   async function handleAddRestartToShelf() {
@@ -383,10 +409,10 @@ export default function SaarApp() {
       setAuthModalOpen(true);
       return;
     }
-    const ok = await saveRestartToShelf(payload);
-    if (ok) {
+    const savedId = await saveRestartToShelf(payload);
+    if (savedId) {
+      setRestartSavedBookId(savedId);
       setRestartEditingId(null);
-      setScreen("home");
     }
   }
 
@@ -522,6 +548,10 @@ export default function SaarApp() {
     setRestartPages(null);
     setRestartSpot("");
     setRestartOther("");
+    setRestartTimeToday(null);
+    setRestartSavedBookId(null);
+    setRestartDoneToday(false);
+    setShowPushback(false);
     setRestartEditingId(null);
     setSearchMatches([]);
     setSearchDone(false);
@@ -1027,10 +1057,32 @@ export default function SaarApp() {
               placeholder="Anything making it hard to open?"
               style={s.input}
             />
+            <label style={s.otherLabel}>How much time do you have today? (required)</label>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
+              {[3, 5, 10, 15].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setRestartTimeToday(m)}
+                  style={{
+                    ...s.dismissBtn,
+                    minHeight: 42,
+                    borderRadius: 10,
+                    fontWeight: 600,
+                    borderColor: restartTimeToday === m ? MARIGOLD : BORDER,
+                    background: restartTimeToday === m ? MARIGOLD_SOFT : CARD,
+                  }}
+                >
+                  {m}m
+                </button>
+              ))}
+            </div>
+
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q1")} style={s.backBtn}>Back</button>
               <button
                 type="button"
+                disabled={!restartTimeToday}
                 onClick={() => {
                   const combined = [restartTitle, restartSpot, restartOther].join(" ");
                   const pii = filterPii(combined);
@@ -1051,48 +1103,51 @@ export default function SaarApp() {
                   setPushbackDraft("");
                   callCoach();
                 }}
-                style={{ ...s.primaryBtn, flex: 1 }}
+                style={{ ...s.primaryBtn, flex: 1, opacity: restartTimeToday ? 1 : 0.5 }}
               >
-                Give me one tiny step
+                Show my step
               </button>
             </div>
           </section>
         )}
 
-        {/* RESTART RESULT (live AI coach + follow-up + "This won't work because...") */}
+        {/* RESTART RESULT: minimal, 1 main button, no recap/why/always-open box/Start over/fresh-book */}
         {screen === "restart_done" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>Your tiny next step</p>
+            <button type="button" onClick={() => setScreen("restart")} style={{ ...s.skipBtn, alignSelf: "flex-start", paddingLeft: 0, marginBottom: 8 }}>
+              ← Back
+            </button>
             <h1 style={s.heading}>
-              {restartTitle.trim() ? restartTitle.trim() : "Your unfinished book"}
+              {restartTitle.trim() ? restartTitle.trim() : "Your book"}
             </h1>
+
             {coachLoading ? (
               <div style={s.heroCard}>
-                <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Thinking through a gentle step for you...</p>
+                <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Putting your steps together...</p>
               </div>
             ) : coachResult ? (
               <div style={s.heroCard}>
                 {coachResult.fallback && coachResult.fallbackNotice && (
-                  <p style={{ margin: "0 0 10px", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
+                  <p style={{ margin: "0 0 8px", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
                     {coachResult.fallbackNotice}
                   </p>
                 )}
-                {coachResult.what_i_understood && (
-                  <p style={{ margin: "0 0 10px", fontSize: 13, color: MUTED }}>
-                    {coachResult.what_i_understood}
+                {coachResult.problem_line && (
+                  <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: INK, lineHeight: 1.4 }}>
+                    {coachResult.problem_line}
                   </p>
                 )}
 
-                {coachResult.follow_up_question && !coachResult.step ? (
+                {coachResult.follow_up_question && (!coachResult.steps || coachResult.steps.length === 0) ? (
                   <>
-                    <p style={{ margin: 0, fontSize: 16, fontWeight: 600, lineHeight: 1.45 }}>
+                    <p style={{ margin: "10px 0 0", fontSize: 15, color: INK }}>
                       {coachResult.follow_up_question}
                     </p>
                     <input
                       type="text"
                       value={followupDraft}
                       onChange={(e) => setFollowupDraft(e.target.value)}
-                      placeholder="Reply in your own words..."
+                      placeholder="Your reply..."
                       style={{ ...s.input, marginTop: 12 }}
                     />
                     <button
@@ -1101,59 +1156,85 @@ export default function SaarApp() {
                       onClick={() => callCoach({ followupReply: followupDraft })}
                       style={{ ...s.primaryBtn, width: "100%", marginTop: 10 }}
                     >
-                      Send answer
+                      Send
                     </button>
                   </>
                 ) : (
                   <>
-                    <p style={{ margin: 0, fontSize: 17, fontWeight: 600, lineHeight: 1.45, color: INK }}>
-                      {coachResult.step}
-                    </p>
-                    <p style={{ margin: "8px 0 0", fontSize: 13, color: MARIGOLD, fontWeight: 600 }}>
-                      Goal: {coachResult.amount} {coachResult.unit}
-                    </p>
-                    {coachResult.why_it_helps && (
-                      <p style={{ margin: "8px 0 0", fontSize: 13, color: MUTED, lineHeight: 1.45 }}>
-                        {coachResult.why_it_helps}
-                      </p>
-                    )}
+                    <ol style={{ margin: "14px 0 0", paddingLeft: 20, display: "grid", gap: 8, fontSize: 15, lineHeight: 1.4 }}>
+                      {(coachResult.steps ?? [coachResult.step]).filter(Boolean).map((st, idx) => (
+                        <li key={idx}>{st}</li>
+                      ))}
+                    </ol>
 
-                    <label style={{ ...s.otherLabel, marginTop: 16 }}>This won&apos;t work because...</label>
-                    <input
-                      type="text"
-                      value={pushbackDraft}
-                      onChange={(e) => setPushbackDraft(e.target.value)}
-                      placeholder="Tell Saar what gets in the way..."
-                      style={s.input}
-                    />
-                    {pushbackDraft.trim() && (
+                    {!restartSavedBookId ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          const reply = pushbackDraft;
-                          setPushbackDraft("");
-                          callCoach({ pushbackReply: reply });
-                        }}
-                        style={{ ...s.optionBtn, width: "100%", marginTop: 8, textAlign: "center", fontWeight: 600 }}
+                        onClick={handleAddRestartToShelf}
+                        style={{ ...s.primaryBtn, width: "100%", marginTop: 18 }}
                       >
-                        Give me a different step
+                        Start reading
                       </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={restartDoneToday}
+                        onClick={async () => {
+                          await handleGoalAction(
+                            { book_id: restartSavedBookId },
+                            "complete",
+                            coachResult.unit || "minutes",
+                            coachResult.amount || restartTimeToday || 5
+                          );
+                          setRestartDoneToday(true);
+                        }}
+                        style={{
+                          ...s.primaryBtn,
+                          width: "100%",
+                          marginTop: 18,
+                          background: restartDoneToday ? "#4a6b53" : MARIGOLD,
+                        }}
+                      >
+                        {restartDoneToday ? "Done for today" : "I did it"}
+                      </button>
+                    )}
+
+                    {!showPushback ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowPushback(true)}
+                        style={{ ...s.skipBtn, marginTop: 10, fontSize: 13 }}
+                      >
+                        This won&apos;t work
+                      </button>
+                    ) : (
+                      <div style={{ marginTop: 10 }}>
+                        <input
+                          type="text"
+                          value={pushbackDraft}
+                          onChange={(e) => setPushbackDraft(e.target.value)}
+                          placeholder="This won't work because..."
+                          style={s.input}
+                        />
+                        {pushbackDraft.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const reply = pushbackDraft;
+                              setPushbackDraft("");
+                              callCoach({ pushbackReply: reply });
+                            }}
+                            style={{ ...s.optionBtn, width: "100%", marginTop: 8, textAlign: "center", fontWeight: 600 }}
+                          >
+                            Try another plan
+                          </button>
+                        )}
+                      </div>
                     )}
                   </>
                 )}
               </div>
             ) : null}
-            <div style={{ display: "grid", gap: 10, marginTop: 20 }}>
-              <button type="button" onClick={handleAddRestartToShelf} style={s.primaryBtn}>
-                Add to my shelf
-              </button>
-              <button type="button" onClick={() => setScreen("q2")} style={s.optionBtn}>
-                Also show me a fresh book idea
-              </button>
-              <button type="button" onClick={resetFlow} style={s.backBtn}>
-                Start over
-              </button>
-            </div>
           </section>
         )}
 
@@ -1638,10 +1719,10 @@ const s = {
   },
   page: {
     width: "100%",
-    maxWidth: 420,
+    maxWidth: 390,
     minHeight: "100vh",
     background: PAPER,
-    padding: "20px 20px 32px",
+    padding: "20px 18px 32px",
     boxSizing: "border-box",
   },
   header: {
