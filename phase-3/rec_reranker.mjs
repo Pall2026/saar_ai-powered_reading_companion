@@ -10,7 +10,7 @@ const SARVAM_ENDPOINT = "https://api.sarvam.ai/v1/chat/completions";
 const MODEL = "sarvam-105b-conversations";
 const MAX_TOKENS = 320;
 
-export function buildRerankPrompt({ lang = "en", profile, note = "", candidates = [] }) {
+export function buildRerankPrompt({ lang = "en", profile, note = "", enjoyed = null, candidates = [] }) {
   const preferredGenres = Array.isArray(profile.genres) ? profile.genres : [];
   const compact = candidates.map((c) => ({
     id: c.id,
@@ -34,8 +34,9 @@ export function buildRerankPrompt({ lang = "en", profile, note = "", candidates 
       "You are Saar, a gentle, honest books-only reading companion.",
       "Pick up to 3 books ONLY from the provided candidate JSON list.",
       "Put your single BEST match first.",
-      "Books the reader names as enjoyed (in reader.note) show their taste — NEVER recommend those same titles back to them.",
-      "If nothing in the candidates is closely related to what the reader asked for, set \"noCloseMatch\": true, return up to 2–3 genuinely worthwhile alternatives labeled \"matchType\": \"something_different\", and be honest — do NOT invent or exaggerate a connection that isn't in the supplied summary.",
+      "Books the reader names as enjoyed (in reader.note or reader.enjoyed.title) show their taste — NEVER recommend those same titles back to them.",
+      "When reader.enjoyed is present, for any 'close' match your reason MUST name what they enjoyed (the title and/or the matching quality from reader.enjoyed.qualities or reader.enjoyed.whatLiked).",
+      "If the link is weak or nothing in the candidates shares those qualities, set \"noCloseMatch\": true, return up to 2–3 genuinely worthwhile alternatives labeled \"matchType\": \"something_different\", and be honest — do NOT invent or exaggerate a connection that isn't in the supplied summary.",
       "For genuinely close matches, set \"matchType\": \"close\".",
       "Treat genreMatch as a soft preference, not a strict rule, when reader.note is non-empty.",
       "Use ONLY facts from each candidate's supplied summary. Do NOT invent plot details or external facts.",
@@ -51,6 +52,7 @@ export function buildRerankPrompt({ lang = "en", profile, note = "", candidates 
         dailyMinutes: profile.dailyMinutes,
         preferredGenres,
         note: note || "",
+        enjoyed: enjoyed && enjoyed.title ? enjoyed : null,
       },
       candidates: compact,
     }),
@@ -107,11 +109,12 @@ export async function rerankWithSarvam({
   lang = "en",
   profile,
   note = "",
+  enjoyed = null,
   candidates = [],
   apiKey = process.env.SARVAM_API_KEY,
 }) {
   if (!apiKey) throw new Error("Missing SARVAM_API_KEY.");
-  const { system, user } = buildRerankPrompt({ lang, profile, note, candidates });
+  const { system, user } = buildRerankPrompt({ lang, profile, note, enjoyed, candidates });
 
   const res = await fetch(SARVAM_ENDPOINT, {
     method: "POST",

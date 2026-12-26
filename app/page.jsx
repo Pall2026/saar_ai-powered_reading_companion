@@ -287,7 +287,11 @@ export default function SaarApp() {
   const [genres, setGenres] = useState([]);
   const [q3Other, setQ3Other] = useState("");
   const [enjoyed, setEnjoyed] = useState("");
-  const [q4Other, setQ4Other] = useState("");
+  const [tasteTag, setTasteTag] = useState(null); // { title, type, confidence, qualities, fallback }
+  const [tasteLoading, setTasteLoading] = useState(false);
+  const [tasteWhatLiked, setTasteWhatLiked] = useState("");
+  const [tasteEditing, setTasteEditing] = useState(false);
+  const [tasteDistress, setTasteDistress] = useState(null);
   const [dailyMinutes, setDailyMinutes] = useState(15);
   const [q5Other, setQ5Other] = useState("");
   const [avoid, setAvoid] = useState([]);
@@ -765,7 +769,11 @@ export default function SaarApp() {
     setGenres([]);
     setQ3Other("");
     setEnjoyed("");
-    setQ4Other("");
+    setTasteTag(null);
+    setTasteLoading(false);
+    setTasteWhatLiked("");
+    setTasteEditing(false);
+    setTasteDistress(null);
     setDailyMinutes(15);
     setQ5Other("");
     setAvoid([]);
@@ -777,13 +785,88 @@ export default function SaarApp() {
     setError(null);
   }
 
+  async function checkEnjoyedTaste() {
+    const trimmed = enjoyed.trim();
+    if (!trimmed) {
+      setTasteTag(null);
+      setTasteDistress(null);
+      return;
+    }
+    setTasteLoading(true);
+    setTasteDistress(null);
+    try {
+      const res = await fetch("/api/taste-extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user?.id ?? null, text: trimmed }),
+      });
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : {};
+      if (data.distress) {
+        setTasteDistress({
+          emergency: data.emergency || "112",
+          helpline: data.helpline || "14416",
+          message: data.supportMessage,
+        });
+        setTasteTag(null);
+        return;
+      }
+      setTasteTag({
+        title: data.title || trimmed,
+        type: data.type || "unknown",
+        confidence: data.confidence || "low",
+        qualities: Array.isArray(data.qualities) ? data.qualities : [],
+        fallback: Boolean(data.fallback),
+      });
+      setTasteEditing(false);
+    } catch {
+      // Graceful fallback: continue with what the reader typed
+      setTasteTag({
+        title: trimmed,
+        type: "unknown",
+        confidence: "low",
+        qualities: [],
+        fallback: true,
+      });
+    } finally {
+      setTasteLoading(false);
+    }
+  }
+
   async function loadPicks(extraExcludeIds = dismissedIds) {
     setLoading(true);
     setError(null);
     setDistress(null);
     setScreen("results");
 
-    const combinedNote = [q2Other, q3Other, enjoyed, q4Other, q5Other, q6Other]
+    const enjoyedMeta =
+      tasteTag && tasteTag.title
+        ? {
+            title: tasteTag.title,
+            type: tasteTag.type,
+            confidence: tasteTag.confidence,
+            qualities: tasteTag.qualities,
+            whatLiked: tasteWhatLiked.trim(),
+          }
+        : enjoyed.trim()
+          ? {
+              title: enjoyed.trim(),
+              type: "unknown",
+              confidence: "low",
+              qualities: [],
+              whatLiked: tasteWhatLiked.trim(),
+            }
+          : null;
+
+    const combinedNote = [
+      q2Other,
+      q3Other,
+      enjoyedMeta?.qualities?.length ? enjoyedMeta.qualities.join(", ") : "",
+      enjoyedMeta?.whatLiked || "",
+      enjoyed.trim(),
+      q5Other,
+      q6Other,
+    ]
       .map((s) => String(s || "").trim())
       .filter(Boolean)
       .join(". ");
@@ -802,6 +885,7 @@ export default function SaarApp() {
           avoid,
           excludeIds: extraExcludeIds,
           note: combinedNote,
+          enjoyedMeta,
         }),
       });
       const text = await res.text();
@@ -1949,7 +2033,7 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* Q4 */}
+        {/* Q4 — clean taste lookup without "Something else" */}
         {screen === "q4" && (
           <section style={s.block}>
             <p style={s.stepLabel}>4 of 6</p>
@@ -1957,21 +2041,194 @@ export default function SaarApp() {
             <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED }}>
               A show, film, video or book
             </p>
-            <textarea
-              rows={3}
-              value={enjoyed}
-              onChange={(e) => setEnjoyed(e.target.value)}
-              placeholder="Write whatever came to mind..."
-              style={{ ...s.input, minHeight: 92 }}
-            />
-            <label style={s.otherLabel}>Something else</label>
-            <input
-              type="text"
-              value={q4Other}
-              onChange={(e) => setQ4Other(e.target.value)}
-              placeholder="Anything else you'd like to mention..."
-              style={s.input}
-            />
+            <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
+              <input
+                type="text"
+                value={enjoyed}
+                onChange={(e) => {
+                  setEnjoyed(e.target.value);
+                  if (tasteTag) setTasteTag(null);
+                  if (tasteDistress) setTasteDistress(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && enjoyed.trim()) {
+                    e.preventDefault();
+                    checkEnjoyedTaste();
+                  }
+                }}
+                placeholder="e.g. Panchayat, Dark, Atomic Habits"
+                style={{ ...s.input, flex: 1 }}
+              />
+              <button
+                type="button"
+                onClick={checkEnjoyedTaste}
+                disabled={tasteLoading || !enjoyed.trim()}
+                style={{
+                  ...s.dismissBtn,
+                  padding: "0 14px",
+                  whiteSpace: "nowrap",
+                  fontWeight: 600,
+                  borderRadius: 12,
+                  border: `1px solid ${BORDER}`,
+                  background: enjoyed.trim() ? MARIGOLD_SOFT : "#F3EFE8",
+                  color: enjoyed.trim() ? MARIGOLD : MUTED,
+                  cursor: tasteLoading || !enjoyed.trim() ? "default" : "pointer",
+                }}
+              >
+                {tasteLoading ? "Checking..." : "Check"}
+              </button>
+            </div>
+
+            {tasteDistress && (
+              <div style={{ ...s.card, marginTop: 14, borderColor: "#B3261E" }}>
+                <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>{tasteDistress.message}</p>
+                <p style={{ margin: "10px 0 0", fontSize: 13, fontWeight: 600 }}>
+                  Emergency: {tasteDistress.emergency} · Tele-MANAS: {tasteDistress.helpline}
+                </p>
+              </div>
+            )}
+
+            {tasteTag && (
+              <div style={{ ...s.card, marginTop: 14, padding: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0 }}>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "5px 10px",
+                        borderRadius: 999,
+                        background: MARIGOLD_SOFT,
+                        color: MARIGOLD,
+                        fontSize: 13,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {tasteTag.title} · {tasteTag.type}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTasteEditing((v) => !v)}
+                    style={{ ...s.skipBtn, fontSize: 13, color: MARIGOLD, padding: 0, fontWeight: 600 }}
+                  >
+                    {tasteEditing ? "Done" : "Edit"}
+                  </button>
+                </div>
+
+                {tasteEditing && (
+                  <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
+                    <input
+                      type="text"
+                      value={tasteTag.title}
+                      onChange={(e) => setTasteTag({ ...tasteTag, title: e.target.value })}
+                      placeholder="Title"
+                      style={s.input}
+                    />
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {["book", "series", "film", "video", "unknown"].map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() =>
+                            setTasteTag({
+                              ...tasteTag,
+                              type: t,
+                              confidence: "high",
+                              qualities: t === "unknown" ? [] : tasteTag.qualities,
+                            })
+                          }
+                          style={{
+                            ...s.dismissBtn,
+                            textTransform: "capitalize",
+                            border: `1px solid ${tasteTag.type === t ? MARIGOLD : BORDER}`,
+                            background: tasteTag.type === t ? MARIGOLD_SOFT : CARD,
+                            color: tasteTag.type === t ? MARIGOLD : INK,
+                            fontWeight: tasteTag.type === t ? 600 : 500,
+                          }}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {tasteTag.type !== "unknown" && tasteTag.confidence !== "high" && !tasteEditing && (
+                  <div style={{ marginTop: 12 }}>
+                    <p style={{ margin: "0 0 8px", fontSize: 13, color: MUTED }}>
+                      Not quite sure which kind — which one is it?
+                    </p>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {["book", "series", "film", "video"].map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setTasteTag({ ...tasteTag, type: t, confidence: "high" })}
+                          style={{
+                            ...s.dismissBtn,
+                            textTransform: "capitalize",
+                            border: `1px solid ${tasteTag.type === t ? MARIGOLD : BORDER}`,
+                            background: tasteTag.type === t ? MARIGOLD_SOFT : CARD,
+                            color: tasteTag.type === t ? MARIGOLD : INK,
+                            fontWeight: tasteTag.type === t ? 600 : 500,
+                          }}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {tasteTag.qualities.length > 0 && (
+                  <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {tasteTag.qualities.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() =>
+                          setTasteTag({
+                            ...tasteTag,
+                            qualities: tasteTag.qualities.filter((x) => x !== q),
+                          })
+                        }
+                        title="Tap to remove"
+                        style={{
+                          ...s.dismissBtn,
+                          padding: "4px 10px",
+                          fontSize: 12,
+                          background: "#F5F0E6",
+                          border: `1px solid ${BORDER}`,
+                          color: INK,
+                        }}
+                      >
+                        {q} ×
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {tasteTag.type === "unknown" && (
+                  <div style={{ marginTop: 12 }}>
+                    <label style={{ ...s.otherLabel, marginTop: 0 }}>
+                      {tasteTag.fallback
+                        ? "Couldn't check just now — what did you like about it?"
+                        : "We don't know this one. What did you like about it?"}
+                    </label>
+                    <input
+                      type="text"
+                      value={tasteWhatLiked}
+                      onChange={(e) => setTasteWhatLiked(e.target.value)}
+                      placeholder="e.g. warm humor, fast mystery, short stories"
+                      style={s.input}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q3")} style={s.backBtn}>Back</button>
               <button type="button" onClick={() => setScreen("q5")} style={{ ...s.primaryBtn, flex: 1 }}>

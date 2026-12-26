@@ -77,11 +77,31 @@ export async function POST(req) {
     avoid = [],
     excludeIds = [],
     note = "",
+    enjoyedMeta = null,
   } = (await req.json()) ?? {};
 
   const normalizedLang = lang === "hi" ? "hi" : "en";
-  const pii = filterPii(note);
+  const rawEnjoyedTitle = enjoyedMeta?.title ? String(enjoyedMeta.title).trim() : "";
+  const rawWhatLiked = enjoyedMeta?.whatLiked ? String(enjoyedMeta.whatLiked).trim() : "";
+  const rawQualities = Array.isArray(enjoyedMeta?.qualities)
+    ? enjoyedMeta.qualities.map((q) => String(q ?? "").trim()).filter(Boolean).slice(0, 4)
+    : [];
+  const pii = filterPii([note, rawEnjoyedTitle, rawWhatLiked].filter(Boolean).join(". "));
   const cleanNote = pii.sanitized.trim();
+  const cleanEnjoyed = rawEnjoyedTitle
+    ? {
+        title: filterPii(rawEnjoyedTitle).sanitized.trim(),
+        type: String(enjoyedMeta?.type ?? "unknown").trim(),
+        qualities: rawQualities.map((q) => filterPii(q).sanitized.trim()).filter(Boolean),
+        whatLiked: rawWhatLiked ? filterPii(rawWhatLiked).sanitized.trim() : "",
+      }
+    : null;
+  const semanticParts = [
+    ...(cleanEnjoyed?.qualities ?? []),
+    cleanEnjoyed?.whatLiked ?? "",
+    cleanNote,
+  ].filter(Boolean);
+  const semanticQuery = semanticParts.join(". ");
 
   const distressCheck = detectDistress(cleanNote);
   if (distressCheck.distress) {
@@ -156,7 +176,7 @@ export async function POST(req) {
           globalTokensToday: globalRes.rows[0]?.total_tokens ?? 0,
         });
         if (capCheck.allowed) {
-          const emb = await embedTexts([formatQueryForEmbedding(cleanNote)]);
+          const emb = await embedTexts([formatQueryForEmbedding(semanticQuery || cleanNote)]);
           queryVectorLiteral = toPgVectorLiteral(emb.vectors[0]);
           embedTokens = emb.promptTokens;
           await client.query(INSERT_AI_USAGE_SQL, [userId, anonKey, "rec_query_embed", embedTokens, 0]);
@@ -207,7 +227,7 @@ export async function POST(req) {
 
     const cacheKey = crypto
       .createHash("sha256")
-      .update(JSON.stringify({ lang: normalizedLang, profile, cleanNote, ids: candidates.map((c) => c.id) }))
+      .update(JSON.stringify({ lang: normalizedLang, profile, cleanNote, cleanEnjoyed, ids: candidates.map((c) => c.id) }))
       .digest("hex");
 
     const cached = getCachedRec(cacheKey);
@@ -244,6 +264,7 @@ export async function POST(req) {
             lang: normalizedLang,
             profile,
             note: cleanNote,
+            enjoyed: cleanEnjoyed,
             candidates,
           });
           promptTokens += reranked.promptTokens;
