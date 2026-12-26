@@ -514,7 +514,24 @@ export default function SaarApp() {
     setAvoid((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
+  function clearRestartState() {
+    setRestartTitle("");
+    setRestartAuthor("");
+    setRestartCoverId(null);
+    setRestartCoverUrl(null);
+    setRestartPages(null);
+    setRestartSpot("");
+    setRestartOther("");
+    setRestartEditingId(null);
+    setSearchMatches([]);
+    setSearchDone(false);
+    setCoachResult(null);
+    setFollowupDraft("");
+    setPushbackDraft("");
+  }
+
   function resetFlow() {
+    clearRestartState();
     setScreen("q1");
     setPutDown("");
     setQ2Other("");
@@ -899,7 +916,14 @@ export default function SaarApp() {
             <p style={s.stepLabel}>1 of 6</p>
             <h1 style={s.heading}>Where shall we start?</h1>
             <div style={s.options}>
-              <button type="button" onClick={() => setScreen("restart")} style={s.optionBtn}>
+              <button
+                type="button"
+                onClick={() => {
+                  clearRestartState();
+                  setScreen("restart");
+                }}
+                style={s.optionBtn}
+              >
                 Finish a book I left
               </button>
               <button type="button" onClick={() => setScreen("q2")} style={s.optionBtn}>
