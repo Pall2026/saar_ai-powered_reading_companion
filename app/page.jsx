@@ -1700,7 +1700,6 @@ export default function SaarApp() {
                     ? estimatePagesFromMinutes(activeGoal.goal_target)
                     : Math.max(1, Math.round(Number(activeGoal.goal_target) || 3));
                 const range = computeChallengeRange(currentPage, targetPages, bookTotalPages);
-                const estMins = Math.max(3, Math.round(range.count / 0.7));
                 const challengeLabel = activeGoal.completed
                   ? "Tomorrow's challenge"
                   : "Your reading challenge";
@@ -1711,8 +1710,8 @@ export default function SaarApp() {
                       ? `Read page ${range.startPage}`
                       : `Read pages ${range.startPage}–${range.endPage}`;
                 const challengeSub = activeGoal.completed
-                  ? `Next up · ~${estMins} min`
-                  : `~ ${estMins} min · ${range.count} ${range.count === 1 ? "page" : "pages"}`;
+                  ? `Next up · ${range.count} ${range.count === 1 ? "page" : "pages"}`
+                  : `${range.count} ${range.count === 1 ? "page" : "pages"}`;
 
                 return (
                   <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
