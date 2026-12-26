@@ -1,7 +1,9 @@
 /**
- * Phase I: One-sentence English explainer (max 60 words).
- * Explains ONLY the supplied sentence — never guesses chapter or plot context.
- * Returns JSON: { easy_english, hindi, hard_words: [{ word, meaning }] (up to 2) }
+ * One-word or one-line English explainer (max 60 words).
+ * Explains ONLY the supplied text — never guesses chapter or plot context.
+ * - Word: { mode: "word", easy_english (1 simple meaning), example (1 everyday example), hindi }
+ * - Line: { mode: "line", easy_english (2 short sentences in easy English), example: "", hindi }
+ * No extra word list.
  */
 
 const SARVAM_ENDPOINT = "https://api.sarvam.ai/v1/chat/completions";
@@ -14,17 +16,21 @@ export function countSentenceWords(text) {
   return clean.split(/\s+/).length;
 }
 
+export function isSingleWord(text) {
+  return countSentenceWords(text) === 1;
+}
+
 export function validateSentenceInput(sentence) {
   const clean = String(sentence ?? "").trim();
   const words = countSentenceWords(clean);
-  if (!clean) return { ok: false, error: "Please enter one sentence.", words: 0 };
+  if (!clean) return { ok: false, error: "Please enter a word or line.", words: 0 };
   if (words > MAX_SENTENCE_WORDS) {
-    return { ok: false, error: `Please keep it under ${MAX_SENTENCE_WORDS} words (currently ${words}).`, words };
+    return { ok: false, error: `Please keep it under ${MAX_SENTENCE_WORDS} words.`, words };
   }
-  return { ok: true, error: null, words, sentence: clean };
+  return { ok: true, error: null, words, sentence: clean, mode: words === 1 ? "word" : "line" };
 }
 
-export function parseExplanationJson(rawText) {
+export function parseExplanationJson(rawText, inputText = "") {
   const cleaned = String(rawText ?? "")
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
@@ -38,26 +44,28 @@ export function parseExplanationJson(rawText) {
     return { valid: false, error: "invalid_json", data: null };
   }
 
-  const hardWords = Array.isArray(parsed?.hard_words)
-    ? parsed.hard_words
-        .filter((w) => w && w.word && w.meaning)
-        .slice(0, 2)
-        .map((w) => ({
-          word: String(w.word).trim(),
-          meaning: String(w.meaning).trim(),
-        }))
-    : [];
+  const inferredMode =
+    parsed?.mode === "word" || parsed?.mode === "line"
+      ? parsed.mode
+      : isSingleWord(inputText)
+        ? "word"
+        : "line";
 
   const easy_english = String(parsed?.easy_english ?? "").trim();
+  const example = inferredMode === "word" ? String(parsed?.example ?? "").trim() : "";
   const hindi = String(parsed?.hindi ?? "").trim();
+
   if (!easy_english || !hindi) {
     return { valid: false, error: "missing_fields", data: null };
+  }
+  if (inferredMode === "word" && !example) {
+    return { valid: false, error: "missing_example", data: null };
   }
 
   return {
     valid: true,
     error: null,
-    data: { easy_english, hindi, hard_words: hardWords },
+    data: { mode: inferredMode, easy_english, example, hindi },
   };
 }
 
@@ -66,13 +74,26 @@ export async function explainSentence({ sentence, apiKey = process.env.SARVAM_AP
   const check = validateSentenceInput(sentence);
   if (!check.ok) throw new Error(check.error);
 
-  const system = [
-    "You are Saar, a calm reading helper for adults in India.",
-    "Explain ONLY the single sentence provided by the user.",
-    "Do NOT guess what the book, chapter, or surrounding story says.",
-    "Return: (1) easy_english — plain, simple English rewrite of only this sentence, (2) hindi — natural Hindi meaning of only this sentence, (3) hard_words — exactly 2 harder words from this sentence with short plain meanings.",
-    'Respond with ONLY valid JSON: {"easy_english":"...","hindi":"...","hard_words":[{"word":"...","meaning":"..."},{"word":"...","meaning":"..."}]}',
-  ].join(" ");
+  const system =
+    check.mode === "word"
+      ? [
+          "You are Saar, a calm reading helper for adults in India.",
+          "The user typed ONE English word.",
+          "Return: (1) easy_english — ONE simple, everyday meaning (max 1 short sentence),",
+          "(2) example — ONE everyday example sentence using the word,",
+          "(3) hindi — natural Hindi meaning and short Hindi translation of the example.",
+          "Do NOT add any word list or extra commentary.",
+          'Respond with ONLY valid JSON: {"mode":"word","easy_english":"...","example":"...","hindi":"..."}',
+        ].join(" ")
+      : [
+          "You are Saar, a calm reading helper for adults in India.",
+          "Explain ONLY the single line provided by the user. Do NOT guess what the book or chapter says.",
+          "Return: (1) easy_english — exactly TWO short sentences in easy English explaining this line,",
+          "(2) example — empty string \"\",",
+          "(3) hindi — natural Hindi meaning of this line in 1–2 short sentences.",
+          "Do NOT add any word list or extra commentary.",
+          'Respond with ONLY valid JSON: {"mode":"line","easy_english":"...","example":"","hindi":"..."}',
+        ].join(" ");
 
   const startMs = Date.now();
   const res = await fetch(SARVAM_ENDPOINT, {
@@ -83,7 +104,7 @@ export async function explainSentence({ sentence, apiKey = process.env.SARVAM_AP
     },
     body: JSON.stringify({
       model: MODEL,
-      max_tokens: 280,
+      max_tokens: 240,
       temperature: 0.2,
       messages: [
         { role: "system", content: system },
@@ -101,7 +122,7 @@ export async function explainSentence({ sentence, apiKey = process.env.SARVAM_AP
   const data = await res.json();
   const rawContent = data?.choices?.[0]?.message?.content ?? "";
   const usage = data?.usage ?? { prompt_tokens: 0, completion_tokens: 0 };
-  const parsed = parseExplanationJson(rawContent);
+  const parsed = parseExplanationJson(rawContent, check.sentence);
 
   return {
     ...parsed,

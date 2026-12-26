@@ -285,6 +285,9 @@ export default function SaarApp() {
   const [explainLoading, setExplainLoading] = useState(false);
   const [explainError, setExplainError] = useState(null);
   const [explainDone, setExplainDone] = useState(false);
+  const [explainSheetOpen, setExplainSheetOpen] = useState(false);
+  const [showExplainHindi, setShowExplainHindi] = useState(false);
+  const [stillHardLoading, setStillHardLoading] = useState(false);
 
   // 6-step discovery answers
   const [putDown, setPutDown] = useState("");
@@ -567,16 +570,23 @@ export default function SaarApp() {
   }
 
   async function handleExplainSentence() {
-    if (!sentenceInput.trim()) return;
+    const clean = sentenceInput.trim();
+    if (!clean) return;
+    const wordCount = clean.split(/\s+/).length;
+    if (wordCount > 60) {
+      setExplainError("Please keep it under 60 words.");
+      return;
+    }
     setExplainLoading(true);
     setExplainError(null);
     setExplainResult(null);
     setExplainDone(false);
+    setShowExplainHindi(false);
     try {
       const res = await fetch("/api/explain-sentence", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sentence: sentenceInput }),
+        body: JSON.stringify({ sentence: clean }),
       });
       const data = await res.json();
       if (data.distress) {
@@ -585,16 +595,49 @@ export default function SaarApp() {
           helpline: data.helpline || "14416",
           message: data.supportMessage,
         });
+        setExplainSheetOpen(false);
         setScreen("results");
         return;
       }
-      if (!res.ok) throw new Error(data.error || "Could not explain that sentence.");
+      if (!res.ok) throw new Error(data.error || "Could not explain that right now.");
       setExplainResult(data);
     } catch (err) {
       setExplainError(err.message);
     } finally {
       setExplainLoading(false);
     }
+  }
+
+  async function handleStillHard() {
+    setStillHardLoading(true);
+    try {
+      const res = await fetch("/api/restart-coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: restartTitle.trim(),
+          stoppingSpot: restartSpot.trim(),
+          timeToday: 2,
+          problem: `The previous step felt too hard. Give one much smaller step (just 1 paragraph or 2 lines). Original problem: ${restartOther.trim() || "hard to get started"}`,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.do_this) {
+        setCoachResult((prev) => ({
+          ...(prev || {}),
+          ...data,
+        }));
+        return;
+      }
+    } catch {
+      // Fallback below
+    } finally {
+      setStillHardLoading(false);
+    }
+    setCoachResult((prev) => ({
+      ...(prev || {}),
+      do_this: "Open to your page and read just the first 2 lines. Stop whenever you like.",
+    }));
   }
 
   async function handleAddRestartToShelf() {
@@ -765,6 +808,11 @@ export default function SaarApp() {
     setCoachResult(null);
     setFollowupDraft("");
     setPushbackDraft("");
+    setExplainSheetOpen(false);
+    setShowExplainHindi(false);
+    setExplainResult(null);
+    setExplainError(null);
+    setSentenceInput("");
   }
 
   function resetFlow() {
@@ -1814,132 +1862,141 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* RESTART RESULT: exact required order */}
+        {/* RESTART RESULT: compact single-screen layout + bottom explain panel */}
         {screen === "restart_done" && (
-          <section style={s.block}>
-            <button type="button" onClick={() => setScreen("restart")} style={{ ...s.skipBtn, alignSelf: "flex-start", paddingLeft: 0, marginBottom: 8 }}>
+          <section style={{ ...s.block, paddingBottom: 8 }}>
+            <button
+              type="button"
+              onClick={() => setScreen("restart")}
+              style={{ ...s.skipBtn, alignSelf: "flex-start", paddingLeft: 0, marginBottom: 6 }}
+            >
               ← Back
             </button>
 
             {/* 1. Book and chapter */}
-            <h1 style={{ ...s.heading, marginBottom: 4 }}>
+            <h1 style={{ ...s.heading, marginBottom: 2, fontSize: 22 }}>
               {restartTitle.trim() ? restartTitle.trim() : "Your book"}
             </h1>
             {restartSpot.trim() && (
-              <p style={{ margin: "0 0 16px", fontSize: 14, color: MUTED }}>{restartSpot.trim()}</p>
+              <p style={{ margin: "0 0 14px", fontSize: 14, color: MUTED }}>{restartSpot.trim()}</p>
             )}
 
             {coachLoading ? (
               <div style={s.heroCard}>
-                <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Putting your plan together...</p>
+                <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Putting your step together...</p>
               </div>
             ) : coachResult ? (
-              <div style={s.heroCard}>
+              <div style={{ ...s.heroCard, padding: 18 }}>
                 {coachResult.fallback && coachResult.fallbackNotice && (
-                  <p style={{ margin: "0 0 10px", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
+                  <p style={{ margin: "0 0 8px", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
                     {coachResult.fallbackNotice}
                   </p>
                 )}
 
-                {/* 2. problem_line */}
-                <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: INK, lineHeight: 1.4 }}>
-                  {coachResult.problem_line}
+                {/* Today's step (max 2 lines) */}
+                <p style={{ margin: "0 0 6px", fontSize: 12, color: MARIGOLD, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+                  Today&apos;s step
                 </p>
-
-                {/* 3. Do this: */}
-                <p style={{ margin: "14px 0 4px", fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>Do this:</p>
-                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: INK }}>{coachResult.do_this}</p>
-
-                {/* 4. If stuck: */}
-                <p style={{ margin: "14px 0 4px", fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>If stuck:</p>
-                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: INK }}>{coachResult.if_stuck}</p>
-
-                {/* Inline sentence helper ONLY when the problem is hard language */}
-                {coachResult.hard_language && (
-                  <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: PAPER, border: `1px solid ${BORDER}` }}>
-                    <textarea
-                      rows={2}
-                      value={sentenceInput}
-                      onChange={(e) => setSentenceInput(e.target.value)}
-                      placeholder="Type the sentence here"
-                      style={{ ...s.input, minHeight: 68 }}
-                    />
-                    <p style={{ margin: "4px 0 0", fontSize: 11, color: MUTED, textAlign: "right" }}>
-                      {sentenceInput.trim() ? sentenceInput.trim().split(/\s+/).length : 0} / 60 words
-                    </p>
-                    {explainError && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#a12f2f" }}>{explainError}</p>}
-                    <button
-                      type="button"
-                      disabled={explainLoading || !sentenceInput.trim()}
-                      onClick={handleExplainSentence}
-                      style={{ ...s.optionBtn, width: "100%", marginTop: 8, minHeight: 44, padding: "10px 14px", fontSize: 14, textAlign: "center", fontWeight: 600 }}
-                    >
-                      {explainLoading ? "Explaining..." : "Explain it simply"}
-                    </button>
-                    {explainResult && (
-                      <div style={{ marginTop: 12, fontSize: 14, lineHeight: 1.45 }}>
-                        <p style={{ margin: 0 }}><strong>Easy English:</strong> {explainResult.easy_english}</p>
-                        <p style={{ margin: "8px 0 0" }}><strong>Hindi:</strong> {explainResult.hindi}</p>
-                        {Array.isArray(explainResult.hard_words) && explainResult.hard_words.length > 0 && (
-                          <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
-                            {explainResult.hard_words.map((hw, idx) => (
-                              <li key={idx}><strong>{hw.word}:</strong> {hw.meaning}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* 5. Done when: */}
-                <p style={{ margin: "14px 0 4px", fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>Done when:</p>
-                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: INK }}>{coachResult.done_when}</p>
-
-                {/* 6. Button "I did it" */}
-                <button
-                  type="button"
-                  disabled={restartDoneToday}
-                  onClick={async () => {
-                    const payload = {
-                      existingBookId: restartEditingId,
-                      title: restartTitle.trim() || "Untitled book",
-                      author: restartAuthor,
-                      coverId: restartCoverId,
-                      pageCount: restartPages,
-                      stoppingSpot: restartSpot.trim(),
-                    };
-                    if (!user) {
-                      setPendingRestart(payload);
-                      setPendingBook(null);
-                      setAuthError(null);
-                      setAuthMode("signup");
-                      setIsAdult(false);
-                      setAuthModalOpen(true);
-                      return;
-                    }
-                    const savedId = restartSavedBookId || (await saveRestartToShelf(payload));
-                    if (savedId) {
-                      setRestartSavedBookId(savedId);
-                      await fetch("/api/read-today", { method: "POST" });
-                      await refreshShelf();
-                      setRestartDoneToday(true);
-                      setShowReflection(true);
-                      setReflectionSaved(false);
-                      setReflectionText("");
-                    }
-                  }}
+                <p
                   style={{
-                    ...s.primaryBtn,
-                    width: "100%",
-                    marginTop: 18,
-                    background: restartDoneToday ? "#4a6b53" : MARIGOLD,
+                    margin: 0,
+                    fontSize: 16,
+                    lineHeight: 1.45,
+                    color: INK,
+                    display: "-webkit-box",
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: "vertical",
+                    overflow: "hidden",
                   }}
                 >
-                  {restartDoneToday ? "Saved for today" : "I did it"}
+                  {coachResult.do_this}
+                </p>
+
+                {/* Open bottom explain panel */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExplainError(null);
+                    setShowExplainHindi(false);
+                    setExplainSheetOpen(true);
+                  }}
+                  style={{
+                    ...s.optionBtn,
+                    width: "100%",
+                    marginTop: 16,
+                    minHeight: 44,
+                    padding: "10px 14px",
+                    fontSize: 14,
+                    textAlign: "center",
+                    fontWeight: 600,
+                    color: MARIGOLD,
+                    borderColor: MARIGOLD,
+                    background: MARIGOLD_SOFT,
+                  }}
+                >
+                  Explain a word or line
                 </button>
 
-                {/* Skippable reflection after "I did it" */}
+                {/* Primary + Still hard row */}
+                <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+                  <button
+                    type="button"
+                    disabled={restartDoneToday}
+                    onClick={async () => {
+                      const payload = {
+                        existingBookId: restartEditingId,
+                        title: restartTitle.trim() || "Untitled book",
+                        author: restartAuthor,
+                        coverId: restartCoverId,
+                        pageCount: restartPages,
+                        stoppingSpot: restartSpot.trim(),
+                      };
+                      if (!user) {
+                        setPendingRestart(payload);
+                        setPendingBook(null);
+                        setAuthError(null);
+                        setAuthMode("signup");
+                        setIsAdult(false);
+                        setAuthModalOpen(true);
+                        return;
+                      }
+                      const savedId = restartSavedBookId || (await saveRestartToShelf(payload));
+                      if (savedId) {
+                        setRestartSavedBookId(savedId);
+                        await fetch("/api/read-today", { method: "POST" });
+                        await refreshShelf();
+                        setRestartDoneToday(true);
+                        setShowReflection(true);
+                        setReflectionSaved(false);
+                        setReflectionText("");
+                      }
+                    }}
+                    style={{
+                      ...s.primaryBtn,
+                      flex: 1,
+                      minHeight: 46,
+                      background: restartDoneToday ? "#4a6b53" : MARIGOLD,
+                    }}
+                  >
+                    {restartDoneToday ? "Saved" : "I read it"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={stillHardLoading || restartDoneToday}
+                    onClick={handleStillHard}
+                    style={{
+                      ...s.backBtn,
+                      flex: 0.85,
+                      minHeight: 46,
+                      fontWeight: 600,
+                      textAlign: "center",
+                    }}
+                  >
+                    {stillHardLoading ? "Making smaller..." : "Still hard"}
+                  </button>
+                </div>
+
+                {/* Skippable reflection after "I read it" */}
                 {showReflection && restartDoneToday && (
                   <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${BORDER}` }}>
                     {reflectionSaved ? (
@@ -1952,7 +2009,7 @@ export default function SaarApp() {
                           value={reflectionText}
                           onChange={(e) => setReflectionText(e.target.value)}
                           placeholder="Optional — write a quick line..."
-                          style={{ ...s.input, minHeight: 64 }}
+                          style={{ ...s.input, minHeight: 58 }}
                         />
                         <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                           <button type="button" onClick={() => setShowReflection(false)} style={s.dismissBtn}>
@@ -1970,17 +2027,130 @@ export default function SaarApp() {
                     )}
                   </div>
                 )}
-
-                {/* 7. Small link */}
-                <button
-                  type="button"
-                  onClick={() => setScreen("q3")}
-                  style={{ ...s.skipBtn, marginTop: 12, fontSize: 13, paddingLeft: 0 }}
-                >
-                  Still too hard? Try an easier book
-                </button>
               </div>
             ) : null}
+
+            {/* Bottom panel for "Explain a word or line" */}
+            {explainSheetOpen && (
+              <div
+                style={{
+                  position: "fixed",
+                  inset: 0,
+                  background: "rgba(30, 25, 20, 0.4)",
+                  display: "flex",
+                  justifyContent: "center",
+                  alignItems: "flex-end",
+                  zIndex: 60,
+                }}
+                onClick={() => setExplainSheetOpen(false)}
+              >
+                <div
+                  style={{
+                    width: "100%",
+                    maxWidth: 390,
+                    background: CARD,
+                    borderTopLeftRadius: 24,
+                    borderTopRightRadius: 24,
+                    padding: "16px 18px 24px",
+                    boxShadow: "0 -12px 32px rgba(30, 25, 20, 0.18)",
+                    maxHeight: "82dvh",
+                    overflowY: "auto",
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div style={{ width: 36, height: 4, borderRadius: 999, background: BORDER, margin: "0 auto 14px" }} />
+                  <textarea
+                    rows={2}
+                    value={sentenceInput}
+                    onChange={(e) => {
+                      setSentenceInput(e.target.value);
+                      if (explainError) setExplainError(null);
+                    }}
+                    placeholder="Type a word or line"
+                    style={{ ...s.input, minHeight: 68 }}
+                  />
+                  {explainError && (
+                    <p style={{ margin: "6px 0 0", fontSize: 13, color: "#a12f2f" }}>{explainError}</p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={explainLoading || !sentenceInput.trim()}
+                    onClick={handleExplainSentence}
+                    style={{
+                      ...s.primaryBtn,
+                      width: "100%",
+                      marginTop: 10,
+                      minHeight: 46,
+                    }}
+                  >
+                    {explainLoading ? "Explaining..." : "Explain"}
+                  </button>
+
+                  {explainResult && (
+                    <div
+                      style={{
+                        marginTop: 14,
+                        padding: 14,
+                        borderRadius: 14,
+                        background: PAPER,
+                        border: `1px solid ${BORDER}`,
+                        fontSize: 15,
+                        lineHeight: 1.5,
+                        color: INK,
+                      }}
+                    >
+                      <p style={{ margin: 0 }}>{explainResult.easy_english}</p>
+                      {explainResult.mode === "word" && explainResult.example && (
+                        <p style={{ margin: "8px 0 0", fontSize: 14, color: MUTED }}>
+                          <strong>Example:</strong> {explainResult.example}
+                        </p>
+                      )}
+                      {showExplainHindi && explainResult.hindi && (
+                        <p style={{ margin: "10px 0 0", paddingTop: 10, borderTop: `1px solid ${BORDER}`, fontSize: 14 }}>
+                          {explainResult.hindi}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+                    {explainResult?.hindi && (
+                      <button
+                        type="button"
+                        onClick={() => setShowExplainHindi((v) => !v)}
+                        style={{
+                          ...s.optionBtn,
+                          flex: 1,
+                          minHeight: 44,
+                          padding: "10px 12px",
+                          fontSize: 14,
+                          textAlign: "center",
+                          fontWeight: 600,
+                          color: MARIGOLD,
+                          borderColor: MARIGOLD,
+                          background: MARIGOLD_SOFT,
+                        }}
+                      >
+                        {showExplainHindi ? "Hide Hindi" : "Show in Hindi"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setExplainSheetOpen(false)}
+                      style={{
+                        ...s.backBtn,
+                        flex: 1,
+                        minHeight: 44,
+                        fontWeight: 600,
+                        textAlign: "center",
+                      }}
+                    >
+                      Back to reading
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </section>
         )}
 
