@@ -348,13 +348,6 @@ export default function SaarApp() {
     setDaysReadThisWeek(data.daysReadThisWeek ?? 0);
   }
 
-  // Auto-advance the calm animated Welcome screen after 2.4s (unless user already tapped Begin or is logged in)
-  useEffect(() => {
-    if (screen !== "welcome" || user) return;
-    const timer = setTimeout(() => setScreen("q1"), 2400);
-    return () => clearTimeout(timer);
-  }, [screen, user]);
-
   useEffect(() => {
     let active = true;
     async function restore() {
