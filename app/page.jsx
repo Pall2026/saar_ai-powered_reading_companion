@@ -2211,6 +2211,32 @@ export default function SaarApp() {
                 >
                   Restart a book I left
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!window.confirm("Remove all saved books and quotes from this device? Your 79 catalog books stay safe.")) return;
+                    try {
+                      window.localStorage.removeItem("saar_local_shelf_v1");
+                      window.localStorage.removeItem("saar_local_quotes_v1");
+                      window.localStorage.removeItem("saar_total_pages_v1");
+                      window.localStorage.removeItem("saar_challenge_accepted_day_v1");
+                    } catch {}
+                    setShelf([]);
+                    setSavedNotes([]);
+                    setTotalPagesOverrides({});
+                    setChallengeAcceptedDay("");
+                    setReadToday(false);
+                    setDaysReadThisWeek(0);
+                    setTotalDaysRead(0);
+                    setCelebrationCard(null);
+                    setJustAddedBook(null);
+                    setJustAddedTitle("");
+                    setScreen("home");
+                  }}
+                  style={{ ...s.backBtn, color: "#9e2f2f", borderColor: "#e8c4c4", background: "#fff8f6" }}
+                >
+                  Clear library &amp; saved quotes
+                </button>
                 <button type="button" onClick={handleLogout} style={s.backBtn}>
                   Log out
                 </button>
