@@ -104,23 +104,6 @@ select:focus-visible {
   }
 }
 
-/* Subtle Indian block-print inspired border motif at top of app frame */
-.saar-motif-bar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: repeating-linear-gradient(
-    90deg,
-    #9a5b0e 0 14px,
-    #d98218 14px 20px,
-    #3b5946 20px 26px,
-    #fdf0d4 26px 32px
-  );
-  opacity: 0.9;
-}
-
 .saar-brand {
   font-family: var(--font-serif), Georgia, serif;
   font-size: 25px;

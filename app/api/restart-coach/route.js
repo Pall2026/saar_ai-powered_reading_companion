@@ -91,6 +91,7 @@ export async function POST(req) {
 
       const capCheck = checkSpendCap({ isAnonymous, callerTokensToday, globalTokensToday });
       if (!capCheck.allowed) {
+        console.warn("[restart-coach] reason=cap_reached", { scope: capCheck.reason, callerTokensToday, globalTokensToday });
         return NextResponse.json({
           ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
           fallbackNotice: "Daily AI limit reached — here is a simple step instead.",
@@ -122,6 +123,7 @@ export async function POST(req) {
     }
 
     if (!coach.valid) {
+      console.warn("[restart-coach] reason=invalid_reply", { error: coach.error, retried: coach.retried });
       return NextResponse.json({
         ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
         tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
@@ -148,7 +150,8 @@ export async function POST(req) {
       tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
     });
   } catch (aiErr) {
-    console.error("[restart-coach] Sarvam error:", aiErr?.message);
+    const reason = aiErr?.name === "AbortError" ? "timeout" : "sarvam_error";
+    console.error("[restart-coach] reason=" + reason, { status: aiErr?.message?.match(/HTTP (\d+)/)?.[1] ?? null });
     return NextResponse.json({
       ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
       tokensUsed: { prompt: 0, completion: 0 },

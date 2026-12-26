@@ -261,6 +261,7 @@ export default function SaarApp() {
   const [restartSpot, setRestartSpot] = useState("");
   const [restartOther, setRestartOther] = useState("");
   const [restartTimeToday, setRestartTimeToday] = useState(null);
+  const [restartCustomTime, setRestartCustomTime] = useState("");
   const [restartSavedBookId, setRestartSavedBookId] = useState(null);
   const [restartDoneToday, setRestartDoneToday] = useState(false);
   const [showPushback, setShowPushback] = useState(false);
@@ -433,6 +434,43 @@ export default function SaarApp() {
       setSearchingBooks(false);
     }
   }
+
+  // Search-as-you-type for the restart book title (debounced 350ms)
+  useEffect(() => {
+    if (screen !== "restart") return;
+    const q = restartTitle.trim();
+    if (q.length < 3 || restartAuthor) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSearchingBooks(true);
+      try {
+        const res = await fetch("/api/search-book", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: q }),
+        });
+        const data = await res.json();
+        if (cancelled) return;
+        if (data.distress) {
+          setDistress({
+            emergency: data.emergency || "112",
+            helpline: data.helpline || "14416",
+            message: data.supportMessage,
+          });
+          setScreen("results");
+          return;
+        }
+        setSearchMatches(data.matches ?? []);
+        setSearchDone(true);
+      } finally {
+        if (!cancelled) setSearchingBooks(false);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [screen, restartTitle, restartAuthor]);
 
   function applyRestartChoice(choice) {
     if (choice) {
@@ -706,6 +744,7 @@ export default function SaarApp() {
     setRestartSpot("");
     setRestartOther("");
     setRestartTimeToday(null);
+    setRestartCustomTime("");
     setRestartSavedBookId(null);
     setRestartDoneToday(false);
     setShowPushback(false);
@@ -806,18 +845,20 @@ export default function SaarApp() {
     shelf[0] ??
     null;
 
-  const stepNumber =
-    screen === "q1" || screen === "restart" ? 1 :
-    screen === "q2" ? 2 :
-    screen === "q3" ? 3 :
-    screen === "q4" ? 4 :
-    screen === "q5" ? 5 : 6;
-  const progressPct = Math.round((stepNumber / 6) * 100);
+  const isRestartFlow = ["restart", "restart_problem", "restart_time"].includes(screen);
+  const stepNumber = isRestartFlow
+    ? screen === "restart" ? 1 : screen === "restart_problem" ? 2 : 3
+    : screen === "q1" ? 1 :
+      screen === "q2" ? 2 :
+      screen === "q3" ? 3 :
+      screen === "q4" ? 4 :
+      screen === "q5" ? 5 : 6;
+  const totalSteps = isRestartFlow ? 3 : 6;
+  const progressPct = Math.round((stepNumber / totalSteps) * 100);
 
   return (
     <div className="saar-shell">
       <main className="saar-page">
-        <div className="saar-motif-bar" aria-hidden="true" />
         {/* Minimal header (hidden on animated Welcome screen) */}
         {screen !== "welcome" && (
         <header style={s.header}>
@@ -845,11 +886,12 @@ export default function SaarApp() {
                 {getCalmGreeting(user.username)}
               </span>
             )}
-            {screen !== "results" && screen !== "restart_done" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
+            {screen !== "results" && screen !== "restart_done" && screen !== "restart" && screen !== "restart_time" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
               <button
                 type="button"
                 onClick={() => {
-                  if (screen === "q1" || screen === "restart") setScreen("q2");
+                  if (screen === "q1") setScreen("q2");
+                  else if (screen === "restart_problem") setScreen("restart_time");
                   else if (screen === "q2") setScreen("q3");
                   else if (screen === "q3") setScreen("q4");
                   else if (screen === "q4") setScreen("q5");
@@ -1378,45 +1420,41 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* RESTART PATH (with Open Library search + Keep what I typed) */}
+        {/* RESTART STEP 1 of 3: Book (search as you type) and stopping place */}
         {screen === "restart" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>{restartEditingId ? "Edit your book" : "Your unfinished book"}</p>
+            <p style={s.stepLabel}>1 of 3 · {restartEditingId ? "Edit your book" : "Your book"}</p>
             <h1 style={s.heading}>
               {restartEditingId ? "Update your book details" : "Which book are you picking back up?"}
             </h1>
             <label style={s.otherLabel}>Book title</label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                type="text"
-                value={restartTitle}
-                onChange={(e) => {
-                  setRestartTitle(e.target.value);
-                  setSearchDone(false);
-                }}
-                placeholder="e.g. The book on your nightstand"
-                style={{ ...s.input, flex: 1 }}
-              />
-              <button
-                type="button"
-                onClick={handleSearchRestartBook}
-                disabled={searchingBooks || !restartTitle.trim()}
-                style={{ ...s.dismissBtn, padding: "0 12px", minHeight: 48, fontWeight: 600 }}
-              >
-                {searchingBooks ? "..." : "Find"}
-              </button>
-            </div>
+            <input
+              type="text"
+              value={restartTitle}
+              onChange={(e) => {
+                setRestartTitle(e.target.value);
+                setRestartAuthor("");
+                setRestartCoverId(null);
+                setRestartCoverUrl(null);
+                setSearchDone(false);
+              }}
+              placeholder="Start typing a title..."
+              style={s.input}
+            />
+            {searchingBooks && (
+              <p style={{ margin: "6px 0 0", fontSize: 12, color: MUTED }}>Searching Open Library...</p>
+            )}
 
             {searchDone && (
-              <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
+              <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
                 {searchMatches.map((m, idx) => (
                   <button
                     key={`${m.title}-${idx}`}
                     type="button"
                     onClick={() => applyRestartChoice(m)}
-                    style={{ ...s.optionBtn, display: "flex", alignItems: "center", gap: 10, padding: 10 }}
+                    style={{ ...s.optionBtn, display: "flex", alignItems: "center", gap: 10, padding: 10, minHeight: 50 }}
                   >
-                    <BookCover book={m} width={40} height={58} />
+                    <BookCover book={m} width={38} height={54} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 14, fontWeight: 600 }}>{m.title}</div>
                       {m.author && <div style={{ fontSize: 12, color: MUTED }}>{m.author}</div>}
@@ -1451,28 +1489,74 @@ export default function SaarApp() {
               placeholder="e.g. Chapter 3, page 40, or not sure"
               style={s.input}
             />
-            <label style={s.otherLabel}>Something else</label>
-            <input
-              type="text"
+
+            <div style={s.footerRow}>
+              <button type="button" onClick={() => setScreen(restartEditingId ? "home" : "q1")} style={s.backBtn}>Back</button>
+              <button
+                type="button"
+                disabled={!restartTitle.trim()}
+                onClick={() => setScreen("restart_problem")}
+                style={{
+                  ...s.primaryBtn,
+                  flex: 1,
+                  ...(restartTitle.trim()
+                    ? {}
+                    : { background: "#e9dec9", color: "#574c3e", boxShadow: "none", cursor: "not-allowed" }),
+                }}
+              >
+                {restartTitle.trim() ? "Next" : "Enter a book title"}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* RESTART STEP 2 of 3: What made you stop? */}
+        {screen === "restart_problem" && (
+          <section style={s.block}>
+            <p style={s.stepLabel}>2 of 3 · Your snag</p>
+            <h1 style={s.heading}>What made you stop?</h1>
+            <textarea
+              rows={4}
               value={restartOther}
               onChange={(e) => setRestartOther(e.target.value)}
-              placeholder="Anything making it hard to open?"
-              style={s.input}
+              placeholder="Write in your own words — e.g. English felt hard, phone kept buzzing, lost interest..."
+              style={{ ...s.input, minHeight: 112 }}
             />
-            <label style={s.otherLabel}>How much time do you have today? (required)</label>
+            <div style={s.footerRow}>
+              <button type="button" onClick={() => setScreen("restart")} style={s.backBtn}>Back</button>
+              <button
+                type="button"
+                onClick={() => setScreen("restart_time")}
+                style={{ ...s.primaryBtn, flex: 1 }}
+              >
+                Next
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* RESTART STEP 3 of 3: Time today (3, 5, 10, 15 min or own) */}
+        {screen === "restart_time" && (
+          <section style={s.block}>
+            <p style={s.stepLabel}>3 of 3 · Today&apos;s time</p>
+            <h1 style={s.heading}>How much time do you have today?</h1>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
               {[3, 5, 10, 15].map((m) => (
                 <button
                   key={m}
                   type="button"
-                  onClick={() => setRestartTimeToday(m)}
+                  onClick={() => {
+                    setRestartTimeToday(m);
+                    setRestartCustomTime("");
+                  }}
                   style={{
                     ...s.dismissBtn,
-                    minHeight: 42,
-                    borderRadius: 10,
+                    minHeight: 50,
+                    borderRadius: 12,
+                    fontSize: 15,
                     fontWeight: 600,
-                    borderColor: restartTimeToday === m ? MARIGOLD : BORDER,
-                    background: restartTimeToday === m ? MARIGOLD_SOFT : CARD,
+                    borderColor: restartTimeToday === m && !restartCustomTime ? MARIGOLD : BORDER,
+                    background: restartTimeToday === m && !restartCustomTime ? MARIGOLD_SOFT : CARD,
                   }}
                 >
                   {m}m
@@ -1480,8 +1564,23 @@ export default function SaarApp() {
               ))}
             </div>
 
+            <label style={s.otherLabel}>Or enter your own minutes</label>
+            <input
+              type="number"
+              min={1}
+              max={60}
+              value={restartCustomTime}
+              onChange={(e) => {
+                setRestartCustomTime(e.target.value);
+                const val = Number(e.target.value);
+                setRestartTimeToday(Number.isFinite(val) && val > 0 ? Math.min(60, Math.round(val)) : null);
+              }}
+              placeholder="e.g. 7"
+              style={s.input}
+            />
+
             <div style={s.footerRow}>
-              <button type="button" onClick={() => setScreen("q1")} style={s.backBtn}>Back</button>
+              <button type="button" onClick={() => setScreen("restart_problem")} style={s.backBtn}>Back</button>
               <button
                 type="button"
                 disabled={!restartTimeToday}
@@ -1505,9 +1604,15 @@ export default function SaarApp() {
                   setPushbackDraft("");
                   callCoach();
                 }}
-                style={{ ...s.primaryBtn, flex: 1, opacity: restartTimeToday ? 1 : 0.5 }}
+                style={{
+                  ...s.primaryBtn,
+                  flex: 1,
+                  ...(restartTimeToday
+                    ? {}
+                    : { background: "#e9dec9", color: "#574c3e", boxShadow: "none", cursor: "not-allowed" }),
+                }}
               >
-                Show my step
+                {restartTimeToday ? "Show my step" : "Pick a time above"}
               </button>
             </div>
           </section>
