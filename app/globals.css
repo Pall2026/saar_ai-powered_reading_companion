@@ -295,3 +295,36 @@ select:focus-visible {
 .saar-welcome-cta {
   animation: saarFadeUp 0.45s ease 0.46s both;
 }
+
+@keyframes saarCookiePop {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.92);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.saar-celebrate {
+  animation: saarCookiePop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .saar-celebrate,
+  .saar-screen,
+  .saar-welcome-mark,
+  .saar-welcome-title,
+  .saar-welcome-sub,
+  .saar-welcome-cta {
+    animation: none !important;
+  }
+  button {
+    transition: none !important;
+  }
+}

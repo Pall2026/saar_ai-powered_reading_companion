@@ -8,7 +8,50 @@ function capitalizeFirst(str) {
 }
 import { filterPii } from "../phase-2/pii_filter.mjs";
 import { detectDistress } from "../phase-2/distress_filter.mjs";
-import { DROP_REASONS, FINISH_FEELINGS, getReflectionQuestion } from "../phase-2/lib/goals.mjs";
+import {
+  COOKIE_TOTAL_PIECES,
+  DROP_REASONS,
+  FINISH_FEELINGS,
+  computeCookiePieces,
+  countCookiesInJar,
+  getIstDateString,
+  getReflectionQuestion,
+  shouldShowDailyChallenge,
+} from "../phase-2/lib/goals.mjs";
+
+function CookieProgressSvg({ filledPieces = 0, size = 48 }) {
+  const cx = 24;
+  const cy = 24;
+  const r = 20;
+  const slices = Array.from({ length: COOKIE_TOTAL_PIECES }, (_, i) => {
+    const startAngle = (i * 45 - 90) * (Math.PI / 180);
+    const endAngle = ((i + 1) * 45 - 90) * (Math.PI / 180);
+    const x1 = cx + r * Math.cos(startAngle);
+    const y1 = cy + r * Math.sin(startAngle);
+    const x2 = cx + r * Math.cos(endAngle);
+    const y2 = cy + r * Math.sin(endAngle);
+    const filled = i < filledPieces;
+    const chipAngle = ((i + 0.5) * 45 - 90) * (Math.PI / 180);
+    const chipX = cx + 11.5 * Math.cos(chipAngle);
+    const chipY = cy + 11.5 * Math.sin(chipAngle);
+    return (
+      <g key={i}>
+        <path
+          d={`M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`}
+          fill={filled ? "#c9883b" : "#efe6d4"}
+          stroke="#fffdf8"
+          strokeWidth="1.4"
+        />
+        {filled && <circle cx={chipX.toFixed(2)} cy={chipY.toFixed(2)} r="1.7" fill="#5b3719" />}
+      </g>
+    );
+  });
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label={`${filledPieces} of ${COOKIE_TOTAL_PIECES} cookie pieces filled`}>
+      {slices}
+    </svg>
+  );
+}
 import { isDisplayableAuthor } from "../phase-2/lib/search_matches.mjs";
 
 const PAPER = "#f8f3e8";
@@ -288,6 +331,12 @@ export default function SaarApp() {
   const [explainSheetOpen, setExplainSheetOpen] = useState(false);
   const [showExplainHindi, setShowExplainHindi] = useState(false);
   const [stillHardLoading, setStillHardLoading] = useState(false);
+  const [pagePromptOpen, setPagePromptOpen] = useState(false);
+  const [pageInputDraft, setPageInputDraft] = useState("");
+  const [totalPagesDraft, setTotalPagesDraft] = useState("");
+  const [totalPagesOverrides, setTotalPagesOverrides] = useState({});
+  const [challengeAcceptedDay, setChallengeAcceptedDay] = useState("");
+  const [celebrationMsg, setCelebrationMsg] = useState("");
 
   // 6-step discovery answers
   const [putDown, setPutDown] = useState("");
@@ -322,6 +371,10 @@ export default function SaarApp() {
     try {
       const raw = window.localStorage.getItem("saar_habit_cues_v1");
       if (raw) setHabitCues(JSON.parse(raw));
+      const rawPages = window.localStorage.getItem("saar_total_pages_v1");
+      if (rawPages) setTotalPagesOverrides(JSON.parse(rawPages));
+      const rawAccepted = window.localStorage.getItem("saar_challenge_accepted_day_v1");
+      if (rawAccepted) setChallengeAcceptedDay(rawAccepted);
     } catch {
       // Ignore storage errors
     }
@@ -665,7 +718,14 @@ export default function SaarApp() {
     }
   }
 
-  async function handleGoalAction(book, action, unit = goalUnitDraft, target = goalTargetDraft) {
+  function triggerCelebration(message) {
+    setCelebrationMsg(message);
+    window.setTimeout(() => {
+      setCelebrationMsg((cur) => (cur === message ? "" : cur));
+    }, 2600);
+  }
+
+  async function handleGoalAction(book, action, unit = goalUnitDraft, target = goalTargetDraft, currentPage = null) {
     const res = await fetch("/api/goals", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -674,6 +734,7 @@ export default function SaarApp() {
         bookId: book.book_id,
         goalUnit: unit,
         goalTarget: Number(target) || 2,
+        currentPage,
       }),
     });
     if (!res.ok) return;
@@ -1240,102 +1301,296 @@ export default function SaarApp() {
                   </div>
                 </div>
 
-                {/* Rule-based today's goal (NO Accept button; Change goal / Not today) */}
+                {/* 8-piece cookie progress + cookie jar + once-a-day challenge card */}
                 {(() => {
+                  const jarCount = countCookiesInJar(shelf);
+                  const bookTotalPages = totalPagesOverrides[currentBook.book_id] ?? currentBook.page_count ?? 0;
+                  const filledPieces = computeCookiePieces(currentBook.current_page, bookTotalPages);
                   const activeGoal = currentBook.todayGoal ?? {
                     goal_unit: currentBook.goalSuggestion?.unit ?? "pages",
                     goal_target: currentBook.goalSuggestion?.target ?? 2,
                     completed: false,
                     skipped: false,
                   };
+                  const todayKey = getIstDateString();
+                  const showChallenge =
+                    shouldShowDailyChallenge(currentBook.todayGoal) &&
+                    challengeAcceptedDay !== todayKey &&
+                    !readToday;
+
                   return (
-                    <div style={{ marginTop: 14, padding: 12, borderRadius: 12, background: PAPER, border: `1px solid ${BORDER}` }}>
-                      <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
-                        Today&apos;s goal:{" "}
-                        {activeGoal.skipped
-                          ? "Resting today"
-                          : activeGoal.goal_unit === "chapter"
-                          ? "1 chapter"
-                          : `${activeGoal.goal_target} ${activeGoal.goal_unit}`}
-                      </p>
-                      {!activeGoal.completed && !activeGoal.skipped && currentBook.goalSuggestion?.suggestionText && (
-                        <p style={{ margin: "4px 0 0", fontSize: 12, color: MUTED }}>
-                          {currentBook.goalSuggestion.suggestionText}
-                        </p>
+                    <>
+                      <div
+                        style={{
+                          marginTop: 14,
+                          padding: 12,
+                          borderRadius: 14,
+                          background: PAPER,
+                          border: `1px solid ${BORDER}`,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 12,
+                        }}
+                      >
+                        <CookieProgressSvg filledPieces={filledPieces} size={50} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: INK }}>
+                            {filledPieces} / {COOKIE_TOTAL_PIECES} cookie pieces
+                          </p>
+                          <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
+                            {bookTotalPages > 0
+                              ? `Page ${currentBook.current_page || 0} of ${bookTotalPages}`
+                              : `Page ${currentBook.current_page || 0} · tap I did it to set total pages`}
+                          </p>
+                        </div>
+                        <div
+                          style={{
+                            textAlign: "center",
+                            padding: "6px 10px",
+                            borderRadius: 12,
+                            background: MARIGOLD_SOFT,
+                            border: `1px solid rgba(154, 91, 14, 0.2)`,
+                          }}
+                        >
+                          <div style={{ fontSize: 15, fontWeight: 700, color: MARIGOLD, lineHeight: 1 }}>
+                            {jarCount}
+                          </div>
+                          <div style={{ fontSize: 10, color: MUTED, marginTop: 2 }}>
+                            {jarCount === 1 ? "cookie" : "cookies"}
+                          </div>
+                        </div>
+                      </div>
+
+                      {celebrationMsg && (
+                        <div
+                          className="saar-celebrate"
+                          role="status"
+                          style={{
+                            marginTop: 10,
+                            padding: "9px 12px",
+                            borderRadius: 12,
+                            background: "#eef6ee",
+                            border: "1px solid #b9d7bc",
+                            color: "#2f5737",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: "center",
+                          }}
+                        >
+                          {celebrationMsg}
+                        </div>
                       )}
-                      {editingGoal ? (
-                        <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
-                          <input
-                            type="number"
-                            min={1}
-                            max={60}
-                            value={goalTargetDraft}
-                            onChange={(e) => setGoalTargetDraft(Number(e.target.value))}
-                            style={{ ...s.input, width: 70, minHeight: 38, padding: "6px 8px" }}
-                          />
-                          <select
-                            value={goalUnitDraft}
-                            onChange={(e) => setGoalUnitDraft(e.target.value)}
-                            style={{ ...s.input, flex: 1, minHeight: 38, padding: "6px 8px" }}
-                          >
-                            <option value="pages">pages</option>
-                            <option value="minutes">minutes</option>
-                            <option value="chapter">1 chapter</option>
-                          </select>
-                          <button
-                            type="button"
-                            onClick={() => handleGoalAction(currentBook, "upsert", goalUnitDraft, goalUnitDraft === "chapter" ? 1 : goalTargetDraft)}
-                            style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD }}
-                          >
-                            Save
-                          </button>
+
+                      {/* Once-a-day challenge card (Accept / Make it smaller / Not today) */}
+                      {showChallenge && (
+                        <div
+                          style={{
+                            marginTop: 12,
+                            padding: 12,
+                            borderRadius: 14,
+                            background: MARIGOLD_SOFT,
+                            border: `1px solid rgba(154, 91, 14, 0.28)`,
+                          }}
+                        >
+                          <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: INK }}>
+                            Today&apos;s challenge:{" "}
+                            {activeGoal.goal_unit === "chapter"
+                              ? "1 chapter"
+                              : `${activeGoal.goal_target} ${activeGoal.goal_unit}`}
+                          </p>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleGoalAction(currentBook, "upsert", activeGoal.goal_unit, activeGoal.goal_target);
+                                setChallengeAcceptedDay(todayKey);
+                                try {
+                                  window.localStorage.setItem("saar_challenge_accepted_day_v1", todayKey);
+                                } catch {}
+                              }}
+                              style={{
+                                ...s.dismissBtn,
+                                background: MARIGOLD,
+                                color: "#fff",
+                                borderColor: MARIGOLD,
+                                fontWeight: 600,
+                              }}
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const smaller = Math.max(1, (Number(activeGoal.goal_target) || 2) - 1);
+                                handleGoalAction(currentBook, "upsert", activeGoal.goal_unit, smaller);
+                                setChallengeAcceptedDay(todayKey);
+                                try {
+                                  window.localStorage.setItem("saar_challenge_accepted_day_v1", todayKey);
+                                } catch {}
+                              }}
+                              style={s.dismissBtn}
+                            >
+                              Make it smaller
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleGoalAction(currentBook, "skip", activeGoal.goal_unit, activeGoal.goal_target)
+                              }
+                              style={s.dismissBtn}
+                            >
+                              Not today
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Compact current goal line (no repeated goal suggestion text) */}
+                      {!showChallenge && (
+                        <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: PAPER, border: `1px solid ${BORDER}` }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                            <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
+                              {activeGoal.skipped
+                                ? "Resting today"
+                                : activeGoal.goal_unit === "chapter"
+                                ? "1 chapter today"
+                                : `${activeGoal.goal_target} ${activeGoal.goal_unit} today`}
+                            </p>
+                            {!editingGoal && !activeGoal.skipped && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setGoalUnitDraft(activeGoal.goal_unit);
+                                  setGoalTargetDraft(activeGoal.goal_target);
+                                  setEditingGoal(true);
+                                }}
+                                style={{ ...s.skipBtn, fontSize: 12, padding: 0, color: MARIGOLD, fontWeight: 600 }}
+                              >
+                                Edit
+                              </button>
+                            )}
+                          </div>
+                          {editingGoal && (
+                            <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                              <input
+                                type="number"
+                                min={1}
+                                max={60}
+                                value={goalTargetDraft}
+                                onChange={(e) => setGoalTargetDraft(Number(e.target.value))}
+                                style={{ ...s.input, width: 70, minHeight: 38, padding: "6px 8px" }}
+                              />
+                              <select
+                                value={goalUnitDraft}
+                                onChange={(e) => setGoalUnitDraft(e.target.value)}
+                                style={{ ...s.input, flex: 1, minHeight: 38, padding: "6px 8px" }}
+                              >
+                                <option value="pages">pages</option>
+                                <option value="minutes">minutes</option>
+                                <option value="chapter">1 chapter</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => handleGoalAction(currentBook, "upsert", goalUnitDraft, goalUnitDraft === "chapter" ? 1 : goalTargetDraft)}
+                                style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD }}
+                              >
+                                Save
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* "I did it" -> asks "Which page are you on?" + editable total pages */}
+                      {pagePromptOpen ? (
+                        <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: PAPER, border: `1px solid ${BORDER}` }}>
+                          <p style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600 }}>Which page are you on?</p>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                            <div>
+                              <label style={{ display: "block", fontSize: 11, color: MUTED, marginBottom: 4 }}>Current page</label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={pageInputDraft}
+                                onChange={(e) => setPageInputDraft(e.target.value)}
+                                placeholder="e.g. 24"
+                                style={{ ...s.input, minHeight: 40, padding: "6px 10px" }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ display: "block", fontSize: 11, color: MUTED, marginBottom: 4 }}>Total pages</label>
+                              <input
+                                type="number"
+                                min={1}
+                                value={totalPagesDraft}
+                                onChange={(e) => setTotalPagesDraft(e.target.value)}
+                                placeholder="e.g. 200"
+                                style={{ ...s.input, minHeight: 40, padding: "6px 10px" }}
+                              />
+                            </div>
+                          </div>
+                          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                            <button
+                              type="button"
+                              onClick={() => setPagePromptOpen(false)}
+                              style={s.dismissBtn}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const parsedPage = Math.max(0, Math.round(Number(pageInputDraft) || 0));
+                                const parsedTotal = Math.round(Number(totalPagesDraft) || 0);
+                                if (parsedTotal > 0) {
+                                  const nextOverrides = { ...totalPagesOverrides, [currentBook.book_id]: parsedTotal };
+                                  setTotalPagesOverrides(nextOverrides);
+                                  try {
+                                    window.localStorage.setItem("saar_total_pages_v1", JSON.stringify(nextOverrides));
+                                  } catch {}
+                                }
+                                await handleGoalAction(
+                                  currentBook,
+                                  "complete",
+                                  activeGoal.goal_unit,
+                                  activeGoal.goal_target,
+                                  parsedPage
+                                );
+                                setPagePromptOpen(false);
+                                if (parsedTotal > 0 && parsedPage >= parsedTotal) {
+                                  triggerCelebration("You finished the book! A cookie was added to your jar.");
+                                } else {
+                                  triggerCelebration("Nice reading! Your cookie grew a little.");
+                                }
+                              }}
+                              style={{ ...s.dismissBtn, flex: 1, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD, fontWeight: 600 }}
+                            >
+                              Save page
+                            </button>
+                          </div>
                         </div>
                       ) : (
-                        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setGoalUnitDraft(activeGoal.goal_unit);
-                              setGoalTargetDraft(activeGoal.goal_target);
-                              setEditingGoal(true);
-                            }}
-                            style={s.dismissBtn}
-                          >
-                            Change goal
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleGoalAction(currentBook, "skip", activeGoal.goal_unit, activeGoal.goal_target)}
-                            style={s.dismissBtn}
-                          >
-                            Not today
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPageInputDraft(String(currentBook.current_page || ""));
+                            setTotalPagesDraft(String(bookTotalPages || ""));
+                            setPagePromptOpen(true);
+                          }}
+                          disabled={readToday || currentBook.todayGoal?.completed}
+                          style={{
+                            ...s.primaryBtn,
+                            width: "100%",
+                            marginTop: 12,
+                            background: readToday || currentBook.todayGoal?.completed ? "#4a6b53" : MARIGOLD,
+                          }}
+                        >
+                          {readToday || currentBook.todayGoal?.completed ? "Done for today" : "I did it"}
+                        </button>
                       )}
-                    </div>
+                    </>
                   );
                 })()}
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleGoalAction(
-                      currentBook,
-                      "complete",
-                      currentBook.todayGoal?.goal_unit ?? currentBook.goalSuggestion?.unit ?? "pages",
-                      currentBook.todayGoal?.goal_target ?? currentBook.goalSuggestion?.target ?? 2
-                    )
-                  }
-                  disabled={readToday || currentBook.todayGoal?.completed}
-                  style={{
-                    ...s.primaryBtn,
-                    width: "100%",
-                    marginTop: 12,
-                    background: readToday || currentBook.todayGoal?.completed ? "#4a6b53" : MARIGOLD,
-                  }}
-                >
-                  {readToday || currentBook.todayGoal?.completed ? "Done for today" : "I did it"}
-                </button>
 
                 {/* Rotating skippable reflection (saves to DB, zero AI call) */}
                 {showReflection && (

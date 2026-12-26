@@ -1,5 +1,5 @@
 /**
- * Pure rule-based daily goal engine (IST / Asia/Kolkata).
+ * Pure rule-based daily goal & cookie jar engine (IST / Asia/Kolkata).
  * No AI calls, no streaks, no guilt copy.
  */
 
@@ -24,6 +24,8 @@ export const DROP_REASONS = [
   { id: "too_heavy", label: "Too heavy right now" },
 ];
 
+export const COOKIE_TOTAL_PIECES = 8;
+
 export function getIstDateString(date = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
@@ -38,6 +40,13 @@ export function getReflectionQuestion(index = 0) {
   return REFLECTION_QUESTIONS[safe];
 }
 
+/**
+ * Plain-code daily target rule (no AI):
+ * - Starts at 2
+ * - Offers +1 after 3 successful days
+ * - Lowers by 1 after 2 missed days
+ * - Minimum is 1
+ */
 export function suggestDailyGoal({
   currentUnit = "pages",
   currentTarget = 2,
@@ -51,35 +60,34 @@ export function suggestDailyGoal({
       unit: "chapter",
       target: 1,
       suggestionType: "keep",
-      suggestionText: "1 chapter today — change it anytime if you prefer pages or minutes.",
+      suggestionText: "1 chapter today.",
     };
   }
 
-  const floor = unit === "minutes" ? 5 : 2;
+  const floor = 1;
   const ceiling = unit === "minutes" ? 30 : 20;
-  const stepUp = unit === "minutes" ? 5 : 2;
-  const stepDown = unit === "minutes" ? 5 : 1;
-  const target = Math.max(floor, Number(currentTarget) || floor);
+  const rawTarget = Number(currentTarget);
+  const target = Number.isFinite(rawTarget) && rawTarget >= floor ? Math.round(rawTarget) : 2;
 
-  // Missed 2+ days -> gently offer a smaller goal (no guilt text)
+  // Missed 2+ days -> lower by 1 (minimum 1)
   if (Number(daysSinceLastCompletion) >= 2 && target > floor) {
-    const smaller = Math.max(floor, target - stepDown);
+    const smaller = Math.max(floor, target - 1);
     return {
       unit,
       target: smaller,
       suggestionType: "smaller",
-      suggestionText: `Want to try a lighter ${smaller} ${unit} today?`,
+      suggestionText: `Try ${smaller} ${unit} today?`,
     };
   }
 
-  // Done 3+ times -> offer a slightly bigger goal
+  // 3+ successful days -> offer +1
   if (Number(recentCompletedCount) >= 3 && target < ceiling) {
-    const bigger = Math.min(ceiling, target + stepUp);
+    const bigger = Math.min(ceiling, target + 1);
     return {
       unit,
       target: bigger,
       suggestionType: "bigger",
-      suggestionText: `You've finished ${recentCompletedCount} small reads — want to try ${bigger} ${unit}?`,
+      suggestionText: `Ready for ${bigger} ${unit} today?`,
     };
   }
 
@@ -89,6 +97,34 @@ export function suggestDailyGoal({
     suggestionType: "keep",
     suggestionText: `${target} ${unit} today.`,
   };
+}
+
+/**
+ * Fill an 8-piece cookie from currentPage / totalPages.
+ * Returns integer 0..8.
+ */
+export function computeCookiePieces(currentPage, totalPages) {
+  const page = Number(currentPage) || 0;
+  const total = Number(totalPages) || 0;
+  if (page <= 0 || total <= 0) return 0;
+  if (page >= total) return COOKIE_TOTAL_PIECES;
+  return Math.max(1, Math.min(COOKIE_TOTAL_PIECES, Math.round((page / total) * COOKIE_TOTAL_PIECES)));
+}
+
+/**
+ * A finished book adds one cookie to the jar.
+ */
+export function countCookiesInJar(books = []) {
+  if (!Array.isArray(books)) return 0;
+  return books.filter((b) => b?.status === "completed").length;
+}
+
+/**
+ * Show the challenge card once a day when not yet accepted/completed or skipped.
+ */
+export function shouldShowDailyChallenge(todayGoal) {
+  if (!todayGoal) return true;
+  return !todayGoal.completed && !todayGoal.skipped;
 }
 
 export function upsertGoalMap(goals, nextGoal) {
