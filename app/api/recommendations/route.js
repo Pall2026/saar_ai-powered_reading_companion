@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import pg from "pg";
+import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { embedTexts, formatQueryForEmbedding, toPgVectorLiteral } from "../../../phase-3/embeddings.mjs";
@@ -101,9 +101,8 @@ export async function POST(req) {
   const { dailyGoalPages, goalReason } = computeDailyGoal({ lastRead, feeling, friction, dailyMinutes });
   const profile = { lastRead, feeling, friction, dailyMinutes, genres: cleanGenres, avoid: cleanAvoid };
 
-  const client = new pg.Client({ connectionString, ssl: { rejectUnauthorized: false } });
   try {
-    await client.connect();
+    const client = { query: queryWithRetry };
 
     const params = [normalizedLang];
     const where = [
@@ -270,11 +269,10 @@ export async function POST(req) {
       tokensUsed: { prompt: promptTokens, completion: completionTokens },
     });
   } catch (err) {
+    console.error("[recommendations] DB/API error:", err?.message);
     return NextResponse.json(
-      { error: err?.message || "Could not query Neon database." },
+      { error: "Could not reach our book library just now. Please tap Retry." },
       { status: 500 }
     );
-  } finally {
-    await client.end().catch(() => {});
   }
 }
