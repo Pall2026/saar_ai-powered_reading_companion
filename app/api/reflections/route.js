@@ -21,6 +21,42 @@ function getAnonKey(req) {
 }
 
 /**
+ * GET /api/reflections
+ * Returns the authenticated user's own saved reflections/quotes (strictly scoped by user_id).
+ */
+export async function GET() {
+  let userId = null;
+  try {
+    const store = await cookies();
+    const session = verifySessionToken(store.get(SESSION_COOKIE_NAME)?.value);
+    if (session?.userId) userId = session.userId;
+  } catch {
+    userId = null;
+  }
+  if (!userId) {
+    return NextResponse.json({ error: "Not logged in." }, { status: 401 });
+  }
+
+  try {
+    const res = await queryWithRetry(
+      `SELECT r.id, r.book_id, r.chapter_or_page, r.user_text, r.created_at,
+              b.title AS book_title, b.author AS book_author
+       FROM reflections r
+       JOIN books b ON b.id = r.book_id
+       WHERE r.user_id = $1
+         AND (b.owner_id IS NULL OR b.owner_id = $1)
+       ORDER BY r.created_at DESC
+       LIMIT 100`,
+      [userId]
+    );
+    return NextResponse.json({ reflections: res.rows });
+  } catch (err) {
+    console.error("[reflections] GET error:", err?.message);
+    return NextResponse.json({ error: "Could not load saved notes right now." }, { status: 500 });
+  }
+}
+
+/**
  * POST /api/reflections
  * - Strips PII first.
  * - Checks for serious distress (skips Sarvam, returns care message + 112 & Tele-MANAS 14416).

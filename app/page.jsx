@@ -137,6 +137,72 @@ function BookCover({ book, width = 76, height = 112 }) {
   );
 }
 
+function NavIcon({ name, active }) {
+  const stroke = active ? "#9A5B0E" : "#625749";
+  const fill = active ? "#9A5B0E" : "none";
+  if (name === "home") {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M4 10.5L12 4L20 10.5V19C20 19.83 19.33 20.5 18.5 20.5H14.5V14.5H9.5V20.5H5.5C4.67 20.5 4 19.83 4 19V10.5Z"
+          fill={fill}
+          fillOpacity={active ? 0.16 : 0}
+          stroke={stroke}
+          strokeWidth="1.9"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (name === "library") {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M5 4.5H9.5V19.5H5V4.5ZM10.5 4.5H14.5V19.5H10.5V4.5ZM16 6.2L19.8 5.2L22 19L18.2 20L16 6.2Z"
+          fill={fill}
+          fillOpacity={active ? 0.16 : 0}
+          stroke={stroke}
+          strokeWidth="1.75"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (name === "saved") {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M6.5 4.5C6.5 3.95 6.95 3.5 7.5 3.5H16.5C17.05 3.5 17.5 3.95 17.5 4.5V20.5L12 17L6.5 20.5V4.5Z"
+          fill={fill}
+          fillOpacity={active ? 0.2 : 0}
+          stroke={stroke}
+          strokeWidth="1.85"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle
+        cx="12"
+        cy="8.5"
+        r="3.5"
+        fill={fill}
+        fillOpacity={active ? 0.2 : 0}
+        stroke={stroke}
+        strokeWidth="1.85"
+      />
+      <path
+        d="M5 19.5C5.8 16.2 8.6 14.5 12 14.5C15.4 14.5 18.2 16.2 19 19.5"
+        stroke={stroke}
+        strokeWidth="1.85"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export default function SaarApp() {
   // screen: "q1" | "restart" | "restart_done" | "q2" | "q3" | "q4" | "q5" | "q6" | "results" | "home"
   const [screen, setScreen] = useState("q1");
@@ -144,6 +210,8 @@ export default function SaarApp() {
   // Auth & shelf state
   const [user, setUser] = useState(null);
   const [shelf, setShelf] = useState([]);
+  const [savedNotes, setSavedNotes] = useState([]);
+  const [savedLoading, setSavedLoading] = useState(false);
   const [readToday, setReadToday] = useState(false);
   const [daysReadThisWeek, setDaysReadThisWeek] = useState(0);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -218,6 +286,18 @@ export default function SaarApp() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [distress, setDistress] = useState(null);
+
+  async function refreshSavedNotes() {
+    setSavedLoading(true);
+    try {
+      const res = await fetch("/api/reflections");
+      if (!res.ok) return;
+      const data = await res.json();
+      setSavedNotes(data.reflections ?? []);
+    } finally {
+      setSavedLoading(false);
+    }
+  }
 
   async function refreshShelf() {
     const res = await fetch("/api/shelf");
@@ -751,7 +831,7 @@ export default function SaarApp() {
 
         {/* HOME */}
         {screen === "home" && (
-          <section style={s.block}>
+          <section style={{ ...s.block, paddingBottom: 88 }}>
             {currentBook ? (
               <div style={s.heroCard}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
@@ -986,6 +1066,131 @@ export default function SaarApp() {
                   </>
                 );
               })()}
+            </div>
+          </section>
+        )}
+
+        {/* LIBRARY (M3 Tab) */}
+        {screen === "library" && (
+          <section style={{ ...s.block, paddingBottom: 88 }}>
+            <h1 className="saar-heading" style={{ margin: "0 0 14px" }}>Library</h1>
+            {shelf.length === 0 ? (
+              <div style={s.heroCard}>
+                <p style={{ margin: 0, fontSize: 15, color: MUTED, lineHeight: 1.5 }}>
+                  Your library is empty. Save a book to track it here.
+                </p>
+                <button type="button" onClick={resetFlow} style={{ ...s.primaryBtn, width: "100%", marginTop: 14 }}>
+                  Find a book
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: "grid", gap: 16 }}>
+                {SHELF_GROUPS.map(({ key, label }) => {
+                  const items = shelf.filter((b) => b.status === key);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={key}>
+                      <p style={s.subLabel}>{label} ({items.length})</p>
+                      <div style={{ display: "grid", gap: 10 }}>
+                        {items.map((book) => (
+                          <article key={book.book_id} style={s.otherCard}>
+                            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                              <BookCover book={book} width={48} height={70} />
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <h3 style={{ margin: 0, fontSize: 15 }}>{book.title}</h3>
+                                {isDisplayableAuthor(book.author) && (
+                                  <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>{book.author}</p>
+                                )}
+                                <select
+                                  aria-label={`Status for ${book.title}`}
+                                  value={book.status}
+                                  onChange={(e) => {
+                                    const next = e.target.value;
+                                    if (next === "completed") setFinishModalBook(book);
+                                    else if (next === "abandoned") setDropModalBook(book);
+                                    else saveBookToShelf(book.book_id, next);
+                                  }}
+                                  style={{ ...s.input, marginTop: 8, minHeight: 38, padding: "6px 10px", fontSize: 13 }}
+                                >
+                                  {SHELF_GROUPS.map((st) => (
+                                    <option key={st.key} value={st.key}>{st.label}</option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* SAVED NOTES & QUOTES (M3 Tab) */}
+        {screen === "saved" && (
+          <section style={{ ...s.block, paddingBottom: 88 }}>
+            <h1 className="saar-heading" style={{ margin: "0 0 14px" }}>Saved notes</h1>
+            {savedLoading ? (
+              <div style={s.otherCard}>
+                <p style={{ margin: 0, fontSize: 14, color: MUTED }}>Loading your notes...</p>
+              </div>
+            ) : savedNotes.length === 0 ? (
+              <div style={s.heroCard}>
+                <p style={{ margin: 0, fontSize: 15, color: MUTED, lineHeight: 1.5 }}>
+                  No saved notes yet. After you tap &ldquo;I did it&rdquo;, leave a short thought or quote here.
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: "grid", gap: 12 }}>
+                {savedNotes.map((n) => (
+                  <article key={n.id} style={s.otherCard}>
+                    <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: INK }}>
+                      &ldquo;{n.user_text}&rdquo;
+                    </p>
+                    <p style={{ margin: "8px 0 0", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
+                      {n.book_title}
+                      {n.chapter_or_page ? ` · ${n.chapter_or_page}` : ""}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* PROFILE (M3 Tab) */}
+        {screen === "profile" && (
+          <section style={{ ...s.block, paddingBottom: 88 }}>
+            <h1 className="saar-heading" style={{ margin: "0 0 14px" }}>Profile</h1>
+            <div style={s.heroCard}>
+              <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: INK }}>
+                {user?.username ?? "Reader"}
+              </p>
+              <p style={{ margin: "6px 0 0", fontSize: 13, color: MUTED }}>
+                {shelf.length} {shelf.length === 1 ? "book" : "books"} on your shelf
+                {daysReadThisWeek > 0 ? ` · ${daysReadThisWeek} ${daysReadThisWeek === 1 ? "day" : "days"} read this week` : ""}
+              </p>
+              <div style={{ display: "grid", gap: 10, marginTop: 18 }}>
+                <button type="button" onClick={resetFlow} style={s.primaryBtn}>
+                  Find a new book
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearRestartState();
+                    setScreen("restart");
+                  }}
+                  style={s.optionBtn}
+                >
+                  Restart a book I left
+                </button>
+                <button type="button" onClick={handleLogout} style={s.backBtn}>
+                  Log out
+                </button>
+              </div>
             </div>
           </section>
         )}
@@ -1837,6 +2042,38 @@ export default function SaarApp() {
               </button>
             </div>
           </div>
+        )}
+
+        {/* Material Design 3 Expressive Bottom Navigation Bar (logged-in views) */}
+        {user && ["home", "library", "saved", "profile"].includes(screen) && (
+          <nav className="saar-m3-nav" aria-label="Main navigation">
+            {[
+              { id: "home", label: "Home" },
+              { id: "library", label: "Library" },
+              { id: "saved", label: "Saved" },
+              { id: "profile", label: "Profile" },
+            ].map((item) => {
+              const active = screen === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="saar-m3-nav-item"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => {
+                    setScreen(item.id);
+                    if (item.id === "saved") refreshSavedNotes();
+                    if (item.id === "home" || item.id === "library") refreshShelf();
+                  }}
+                >
+                  <span className="saar-m3-nav-pill">
+                    <NavIcon name={item.id} active={active} />
+                  </span>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
         )}
 
         {/* Username + password modal (NO email, NO phone; required 18+ checkbox on signup) */}
