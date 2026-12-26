@@ -2728,10 +2728,12 @@ export default function SaarApp() {
                       {isOnShelf(visiblePicks[0].id) ? "On my shelf — Open Home" : "Add to my shelf"}
                     </button>
                     <div style={s.dismissRow}>
-                      <span style={s.dismissLabel}>Not for me:</span>
-                      <button type="button" onClick={() => markNotForMe(visiblePicks[0].id, "too_long")} style={s.dismissBtn}>Too long</button>
-                      <button type="button" onClick={() => markNotForMe(visiblePicks[0].id, "not_my_mood")} style={s.dismissBtn}>Not my mood</button>
-                      <button type="button" onClick={() => markNotForMe(visiblePicks[0].id, "already_tried")} style={s.dismissBtn}>Already tried</button>
+                      <span style={s.dismissLabel}>Not for me</span>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, width: "100%" }}>
+                        <button type="button" onClick={() => markNotForMe(visiblePicks[0].id, "too_long")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Too long</button>
+                        <button type="button" onClick={() => markNotForMe(visiblePicks[0].id, "not_my_mood")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Not my mood</button>
+                        <button type="button" onClick={() => markNotForMe(visiblePicks[0].id, "already_tried")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Already tried</button>
+                      </div>
                     </div>
                   </article>
                 )}
@@ -2776,10 +2778,12 @@ export default function SaarApp() {
                             {isOnShelf(book.id) ? "On my shelf — Open Home" : "Add to my shelf"}
                           </button>
                           <div style={s.dismissRow}>
-                            <span style={s.dismissLabel}>Not for me:</span>
-                            <button type="button" onClick={() => markNotForMe(book.id, "too_long")} style={s.dismissBtn}>Too long</button>
-                            <button type="button" onClick={() => markNotForMe(book.id, "not_my_mood")} style={s.dismissBtn}>Not my mood</button>
-                            <button type="button" onClick={() => markNotForMe(book.id, "already_tried")} style={s.dismissBtn}>Already tried</button>
+                            <span style={s.dismissLabel}>Not for me</span>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, width: "100%" }}>
+                              <button type="button" onClick={() => markNotForMe(book.id, "too_long")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Too long</button>
+                              <button type="button" onClick={() => markNotForMe(book.id, "not_my_mood")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Not my mood</button>
+                              <button type="button" onClick={() => markNotForMe(book.id, "already_tried")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Already tried</button>
+                            </div>
                           </div>
                         </article>
                       ))}
@@ -3120,14 +3124,14 @@ const s = {
   },
   dismissRow: {
     display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 6,
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: 8,
     marginTop: 12,
     paddingTop: 10,
     borderTop: `1px solid ${BORDER}`,
   },
-  dismissLabel: { fontSize: 12, color: MUTED, marginRight: 2 },
+  dismissLabel: { fontSize: 12, color: MUTED, fontWeight: 500 },
   dismissBtn: {
     minHeight: 34,
     padding: "4px 10px",
