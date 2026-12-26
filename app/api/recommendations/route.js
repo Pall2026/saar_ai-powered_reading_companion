@@ -19,19 +19,19 @@ export { selectRecommendableBooks } from "../../../phase-2/lib/recommendations.m
 function computeDailyGoal({ friction, dailyMinutes }) {
   const mins = Number(dailyMinutes) || 10;
 
-  if (mins <= 5 || ["before_begin", "first_pages", "slow_hard"].includes(friction)) {
+  if (mins <= 5 || ["before_begin", "first_pages", "slow_hard", "find_time", "distracted"].includes(friction)) {
     return {
       dailyGoalPages: 2,
       goalReason: "Tiny start (2 pages) — small enough to get past the hardest first lines.",
     };
   }
-  if (friction === "after_break" || friction === "not_sure" || mins <= 10) {
+  if (["after_break", "not_sure", "routine", "pick_book"].includes(friction) || mins <= 10) {
     return {
       dailyGoalPages: 3,
       goalReason: "Light start (3 pages) — easy to finish even when your day changes.",
     };
   }
-  if (mins <= 15 || friction === "halfway") {
+  if (mins <= 15 || ["halfway", "lose_interest"].includes(friction)) {
     return {
       dailyGoalPages: 5,
       goalReason: "Steady pace (5 pages) — enough to move the story forward in 15 minutes.",

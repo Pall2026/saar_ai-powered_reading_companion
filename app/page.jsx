@@ -161,14 +161,13 @@ const AVOID_OPTIONS = [
 const QUESTIONS = {
   putDown: {
     step: 2,
-    prompt: "When do you usually put a book down?",
+    prompt: "What usually makes it difficult for you to stick with reading?",
     options: [
-      { value: "before_begin", label: "I buy it but don't start" },
-      { value: "first_pages", label: "In the first few pages" },
-      { value: "slow_hard", label: "At a slow or hard part" },
-      { value: "halfway", label: "Halfway" },
-      { value: "after_break", label: "After a break" },
-      { value: "not_sure", label: "Not sure" },
+      { value: "find_time", label: "I struggle to find time" },
+      { value: "distracted", label: "I get distracted easily" },
+      { value: "lose_interest", label: "I lose interest after starting" },
+      { value: "pick_book", label: "I don't know which book to pick" },
+      { value: "routine", label: "I struggle to make reading a routine" },
     ],
   },
   want: {
