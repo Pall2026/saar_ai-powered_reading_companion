@@ -1701,7 +1701,7 @@ export default function SaarApp() {
               </div>
             )}
 
-            <label style={s.otherLabel}>Where did you leave off? (optional)</label>
+            <label style={s.otherLabel}>Where did you leave off?</label>
             <input
               type="text"
               value={restartSpot}
