@@ -1,65 +1,43 @@
 /**
- * Phase H: Ultra-concise free-form AI restart coach (NO categories, keyword matching, or presets).
- * - Requires explicit `timeToday` (never assumes a default).
- * - Everyday words, one line on the problem, up to 3 short steps, <= 40 words total.
- * - Bans "comfort", "window", and "ease back in".
- * - Clamps goal strictly to 1–5 pages or 3–15 minutes.
+ * Phase J: Restart coach with strict 4-field JSON contract.
+ * Required fields: problem_line, do_this, if_stuck, done_when.
+ * Rejects any reply missing a required field and supports 1 retry.
  */
 
 const SARVAM_ENDPOINT = "https://api.sarvam.ai/v1/chat/completions";
 export const DEFAULT_RESTART_MODEL = "sarvam-105b-conversations";
 
-export function clampCoachAmount(amount, unit) {
-  const safeUnit = unit === "minutes" ? "minutes" : "pages";
-  const num = Number(amount);
-  if (safeUnit === "minutes") {
-    return {
-      unit: "minutes",
-      amount: Number.isFinite(num) ? Math.min(15, Math.max(3, Math.round(num))) : 5,
-    };
-  }
-  return {
-    unit: "pages",
-    amount: Number.isFinite(num) ? Math.min(5, Math.max(1, Math.round(num))) : 2,
-  };
-}
-
-export function countWords(problemLine = "", steps = []) {
-  const combined = [problemLine, ...(Array.isArray(steps) ? steps : [])].join(" ").trim();
-  if (!combined) return 0;
-  return combined.split(/\s+/).length;
-}
+const REQUIRED_FIELDS = ["problem_line", "do_this", "if_stuck", "done_when"];
 
 export function buildRestartCoachPrompt({
   title = "",
   stoppingSpot = "",
   timeToday,
   problem = "",
-  followupReply = "",
-  pushbackReply = "",
+  isRetry = false,
 }) {
   const system = [
     "You are Saar, a calm reading helper for adults in India restarting an unfinished book.",
-    "Use everyday, plain words. Keep the ENTIRE reply (problem_line + all steps combined) under 40 words total.",
-    'NEVER use these words/phrases: "continue", "keep reading", "comfort", "window", or "ease back in".',
-    "Do NOT invent any plot details, characters, or content about the book.",
-    "Do NOT diagnose medical/mental conditions and do NOT lecture or guilt the reader.",
+    "Use simple, everyday words. Be concise and specific.",
+    `Use the reader's exact book title, stopping place, problem, and chosen time (${timeToday} minutes).`,
+    "NEVER invent plot details, characters, or content about the book.",
+    "NEVER write the literal label 'stoppingPlace' or 'timeToday'.",
+    'Avoid filler/vague words: "continue", "keep reading", "comfort", "window", "ease back in".',
+    "Do NOT diagnose medical/mental conditions and do NOT guilt or lecture.",
     "If the reader mentions eye strain, headaches, or health issues, gently suggest seeing a doctor or eye specialist.",
-    "If the reader expresses self-harm, suicidal thoughts, or severe crisis, set distress=true and respond briefly with care.",
-    `Use ONLY the reader's chosen time (${timeToday} minutes) — never pick a different number of minutes.`,
-    "Every step MUST state: (1) what to do, (2) which part of the book (e.g. stoppingPlace or page/paragraph), and (3) when to stop.",
-    "Return one short problem_line plus up to 3 short, specific action steps.",
-    "If the reader's problem is too vague (e.g. just 'stuck', 'hard', 'idk', or empty) AND followupReply is empty, leave steps as [] and ask ONE short follow_up_question first.",
-    'Respond with ONLY valid JSON: {"problem_line":"...","steps":["..."],"amount":' + timeToday + ',"unit":"minutes","follow_up_question":null,"distress":false}',
-  ].join(" ");
+    "ONLY set distress=true for explicit self-harm, suicidal thoughts, or severe personal crisis — NEVER for reading frustration such as feeling stupid, slow, or confused by a book.",
+    "Set hard_language=true if the reader says English/language/vocabulary is hard to understand, else false.",
+    "if_stuck MUST give a concrete way to keep going — NEVER just say 'stop'.",
+    "done_when MUST state clearly when to stop using the reader's chosen time or which part of the book.",
+    'Respond with ONLY valid JSON containing ALL 4 non-empty strings: {"problem_line":"...","do_this":"...","if_stuck":"...","done_when":"...","hard_language":false,"distress":false}',
+    isRetry ? "IMPORTANT: Your previous reply was missing a required field. Include non-empty problem_line, do_this, if_stuck, and done_when." : "",
+  ].filter(Boolean).join(" ");
 
   const user = JSON.stringify({
-    bookTitle: title || "(not provided)",
-    stoppingPlace: stoppingSpot || "(not provided)",
-    timeTodayMinutes: timeToday,
-    problem: problem || "(reader wants a small start)",
-    followupReply: followupReply || null,
-    pushbackReply: pushbackReply || null,
+    book: title || "your book",
+    where: stoppingSpot || "where you stopped",
+    minutesToday: timeToday,
+    problem: problem || "hard to get started",
   });
 
   return { system, user };
@@ -76,56 +54,50 @@ export function parseCoachJson(rawText) {
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    return { valid: false, error: "invalid_json", data: null };
+    return { valid: false, missing: ["json"], error: "invalid_json", data: null };
   }
 
   const distress = Boolean(parsed?.distress);
-  const { unit, amount } = clampCoachAmount(parsed?.amount, parsed?.unit);
-  const steps = Array.isArray(parsed?.steps)
-    ? parsed.steps.map((s) => String(s ?? "").trim()).filter(Boolean).slice(0, 3)
-    : parsed?.step
-    ? [String(parsed.step).trim()]
-    : [];
+  if (distress) {
+    return {
+      valid: true,
+      missing: [],
+      error: null,
+      data: {
+        problem_line: String(parsed?.problem_line ?? "").trim(),
+        do_this: "",
+        if_stuck: "",
+        done_when: "",
+        hard_language: false,
+        distress: true,
+      },
+    };
+  }
+
+  const missing = REQUIRED_FIELDS.filter(
+    (f) => typeof parsed?.[f] !== "string" || !parsed[f].trim()
+  );
+  if (missing.length > 0) {
+    return { valid: false, missing, error: `missing_fields:${missing.join(",")}`, data: null };
+  }
 
   return {
     valid: true,
+    missing: [],
     error: null,
     data: {
-      problem_line: String(parsed?.problem_line ?? parsed?.what_i_understood ?? "").trim(),
-      steps,
-      step: steps[0] ?? "",
-      amount,
-      unit,
-      follow_up_question: parsed?.follow_up_question ? String(parsed.follow_up_question).trim() : null,
-      distress,
+      problem_line: parsed.problem_line.trim(),
+      do_this: parsed.do_this.trim(),
+      if_stuck: parsed.if_stuck.trim(),
+      done_when: parsed.done_when.trim(),
+      hard_language: Boolean(parsed?.hard_language),
+      distress: false,
     },
   };
 }
 
-export async function callRestartCoach({
-  title = "",
-  stoppingSpot = "",
-  timeToday,
-  problem = "",
-  followupReply = "",
-  pushbackReply = "",
-  model = DEFAULT_RESTART_MODEL,
-  apiKey = process.env.SARVAM_API_KEY,
-}) {
-  if (!apiKey) throw new Error("Missing SARVAM_API_KEY.");
-  if (!timeToday || !Number.isFinite(Number(timeToday))) {
-    throw new Error("timeToday is required before calling the restart coach.");
-  }
-
-  const { system, user } = buildRestartCoachPrompt({
-    title,
-    stoppingSpot,
-    timeToday: Number(timeToday),
-    problem,
-    followupReply,
-    pushbackReply,
-  });
-
+async function singleAttempt({ title, stoppingSpot, timeToday, problem, isRetry, model, apiKey }) {
+  const { system, user } = buildRestartCoachPrompt({ title, stoppingSpot, timeToday, problem, isRetry });
   const startMs = Date.now();
   const res = await fetch(SARVAM_ENDPOINT, {
     method: "POST",
@@ -135,8 +107,8 @@ export async function callRestartCoach({
     },
     body: JSON.stringify({
       model,
-      max_tokens: 260,
-      temperature: 0.35,
+      max_tokens: 280,
+      temperature: 0.3,
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
@@ -144,23 +116,49 @@ export async function callRestartCoach({
     }),
   });
   const elapsedMs = Date.now() - startMs;
-
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
     throw new Error(`Sarvam coach HTTP ${res.status}: ${errText.slice(0, 160)}`);
   }
-
   const data = await res.json();
   const rawContent = data?.choices?.[0]?.message?.content ?? "";
   const usage = data?.usage ?? { prompt_tokens: 0, completion_tokens: 0 };
   const parsed = parseCoachJson(rawContent);
-
   return {
     ...parsed,
-    model,
     elapsedMs,
     promptTokens: usage.prompt_tokens ?? 0,
     completionTokens: usage.completion_tokens ?? 0,
     rawContent,
+  };
+}
+
+export async function callRestartCoach({
+  title = "",
+  stoppingSpot = "",
+  timeToday,
+  problem = "",
+  model = DEFAULT_RESTART_MODEL,
+  apiKey = process.env.SARVAM_API_KEY,
+}) {
+  if (!apiKey) throw new Error("Missing SARVAM_API_KEY.");
+  if (!timeToday || !Number.isFinite(Number(timeToday))) {
+    throw new Error("timeToday is required before calling the restart coach.");
+  }
+
+  let first = await singleAttempt({ title, stoppingSpot, timeToday: Number(timeToday), problem, isRetry: false, model, apiKey });
+  if (first.valid) {
+    return { ...first, retried: false, model };
+  }
+
+  // Reject missing-field reply and retry ONCE
+  let second = await singleAttempt({ title, stoppingSpot, timeToday: Number(timeToday), problem, isRetry: true, model, apiKey });
+  return {
+    ...second,
+    retried: true,
+    model,
+    promptTokens: first.promptTokens + second.promptTokens,
+    completionTokens: first.completionTokens + second.completionTokens,
+    elapsedMs: first.elapsedMs + second.elapsedMs,
   };
 }

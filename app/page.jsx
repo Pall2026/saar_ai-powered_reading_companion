@@ -1248,128 +1248,171 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* RESTART RESULT: minimal, 1 main button, no recap/why/always-open box/Start over/fresh-book */}
+        {/* RESTART RESULT: exact required order */}
         {screen === "restart_done" && (
           <section style={s.block}>
             <button type="button" onClick={() => setScreen("restart")} style={{ ...s.skipBtn, alignSelf: "flex-start", paddingLeft: 0, marginBottom: 8 }}>
               ← Back
             </button>
-            <h1 style={s.heading}>
+
+            {/* 1. Book and chapter */}
+            <h1 style={{ ...s.heading, marginBottom: 4 }}>
               {restartTitle.trim() ? restartTitle.trim() : "Your book"}
             </h1>
+            {restartSpot.trim() && (
+              <p style={{ margin: "0 0 16px", fontSize: 14, color: MUTED }}>{restartSpot.trim()}</p>
+            )}
 
             {coachLoading ? (
               <div style={s.heroCard}>
-                <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Putting your steps together...</p>
+                <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Putting your plan together...</p>
               </div>
             ) : coachResult ? (
               <div style={s.heroCard}>
                 {coachResult.fallback && coachResult.fallbackNotice && (
-                  <p style={{ margin: "0 0 8px", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
+                  <p style={{ margin: "0 0 10px", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
                     {coachResult.fallbackNotice}
                   </p>
                 )}
-                {coachResult.problem_line && (
-                  <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: INK, lineHeight: 1.4 }}>
-                    {coachResult.problem_line}
-                  </p>
-                )}
 
-                {coachResult.follow_up_question && (!coachResult.steps || coachResult.steps.length === 0) ? (
-                  <>
-                    <p style={{ margin: "10px 0 0", fontSize: 15, color: INK }}>
-                      {coachResult.follow_up_question}
-                    </p>
-                    <input
-                      type="text"
-                      value={followupDraft}
-                      onChange={(e) => setFollowupDraft(e.target.value)}
-                      placeholder="Your reply..."
-                      style={{ ...s.input, marginTop: 12 }}
+                {/* 2. problem_line */}
+                <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: INK, lineHeight: 1.4 }}>
+                  {coachResult.problem_line}
+                </p>
+
+                {/* 3. Do this: */}
+                <p style={{ margin: "14px 0 4px", fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>Do this:</p>
+                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: INK }}>{coachResult.do_this}</p>
+
+                {/* 4. If stuck: */}
+                <p style={{ margin: "14px 0 4px", fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>If stuck:</p>
+                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: INK }}>{coachResult.if_stuck}</p>
+
+                {/* Inline sentence helper ONLY when the problem is hard language */}
+                {coachResult.hard_language && (
+                  <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: PAPER, border: `1px solid ${BORDER}` }}>
+                    <textarea
+                      rows={2}
+                      value={sentenceInput}
+                      onChange={(e) => setSentenceInput(e.target.value)}
+                      placeholder="Type the sentence here"
+                      style={{ ...s.input, minHeight: 68 }}
                     />
+                    <p style={{ margin: "4px 0 0", fontSize: 11, color: MUTED, textAlign: "right" }}>
+                      {sentenceInput.trim() ? sentenceInput.trim().split(/\s+/).length : 0} / 60 words
+                    </p>
+                    {explainError && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#a12f2f" }}>{explainError}</p>}
                     <button
                       type="button"
-                      disabled={!followupDraft.trim()}
-                      onClick={() => callCoach({ followupReply: followupDraft })}
-                      style={{ ...s.primaryBtn, width: "100%", marginTop: 10 }}
+                      disabled={explainLoading || !sentenceInput.trim()}
+                      onClick={handleExplainSentence}
+                      style={{ ...s.optionBtn, width: "100%", marginTop: 8, minHeight: 44, padding: "10px 14px", fontSize: 14, textAlign: "center", fontWeight: 600 }}
                     >
-                      Send
+                      {explainLoading ? "Explaining..." : "Explain it simply"}
                     </button>
-                  </>
-                ) : (
-                  <>
-                    <ol style={{ margin: "14px 0 0", paddingLeft: 20, display: "grid", gap: 8, fontSize: 15, lineHeight: 1.4 }}>
-                      {(coachResult.steps ?? [coachResult.step]).filter(Boolean).map((st, idx) => (
-                        <li key={idx}>{st}</li>
-                      ))}
-                    </ol>
-
-                    {!restartSavedBookId ? (
-                      <button
-                        type="button"
-                        onClick={handleAddRestartToShelf}
-                        style={{ ...s.primaryBtn, width: "100%", marginTop: 18 }}
-                      >
-                        Start reading
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={restartDoneToday}
-                        onClick={async () => {
-                          await handleGoalAction(
-                            { book_id: restartSavedBookId },
-                            "complete",
-                            coachResult.unit || "minutes",
-                            coachResult.amount || restartTimeToday || 5
-                          );
-                          setRestartDoneToday(true);
-                        }}
-                        style={{
-                          ...s.primaryBtn,
-                          width: "100%",
-                          marginTop: 18,
-                          background: restartDoneToday ? "#4a6b53" : MARIGOLD,
-                        }}
-                      >
-                        {restartDoneToday ? "Done for today" : "I did it"}
-                      </button>
-                    )}
-
-                    {!showPushback ? (
-                      <button
-                        type="button"
-                        onClick={() => setShowPushback(true)}
-                        style={{ ...s.skipBtn, marginTop: 10, fontSize: 13 }}
-                      >
-                        This won&apos;t work
-                      </button>
-                    ) : (
-                      <div style={{ marginTop: 10 }}>
-                        <input
-                          type="text"
-                          value={pushbackDraft}
-                          onChange={(e) => setPushbackDraft(e.target.value)}
-                          placeholder="This won't work because..."
-                          style={s.input}
-                        />
-                        {pushbackDraft.trim() && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const reply = pushbackDraft;
-                              setPushbackDraft("");
-                              callCoach({ pushbackReply: reply });
-                            }}
-                            style={{ ...s.optionBtn, width: "100%", marginTop: 8, textAlign: "center", fontWeight: 600 }}
-                          >
-                            Try another plan
-                          </button>
+                    {explainResult && (
+                      <div style={{ marginTop: 12, fontSize: 14, lineHeight: 1.45 }}>
+                        <p style={{ margin: 0 }}><strong>Easy English:</strong> {explainResult.easy_english}</p>
+                        <p style={{ margin: "8px 0 0" }}><strong>Hindi:</strong> {explainResult.hindi}</p>
+                        {Array.isArray(explainResult.hard_words) && explainResult.hard_words.length > 0 && (
+                          <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+                            {explainResult.hard_words.map((hw, idx) => (
+                              <li key={idx}><strong>{hw.word}:</strong> {hw.meaning}</li>
+                            ))}
+                          </ul>
                         )}
                       </div>
                     )}
-                  </>
+                  </div>
                 )}
+
+                {/* 5. Done when: */}
+                <p style={{ margin: "14px 0 4px", fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>Done when:</p>
+                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: INK }}>{coachResult.done_when}</p>
+
+                {/* 6. Button "I did it" */}
+                <button
+                  type="button"
+                  disabled={restartDoneToday}
+                  onClick={async () => {
+                    const payload = {
+                      existingBookId: restartEditingId,
+                      title: restartTitle.trim() || "Untitled book",
+                      author: restartAuthor,
+                      coverId: restartCoverId,
+                      pageCount: restartPages,
+                      stoppingSpot: restartSpot.trim(),
+                    };
+                    if (!user) {
+                      setPendingRestart(payload);
+                      setPendingBook(null);
+                      setAuthError(null);
+                      setAuthMode("signup");
+                      setIsAdult(false);
+                      setAuthModalOpen(true);
+                      return;
+                    }
+                    const savedId = restartSavedBookId || (await saveRestartToShelf(payload));
+                    if (savedId) {
+                      setRestartSavedBookId(savedId);
+                      await fetch("/api/read-today", { method: "POST" });
+                      await refreshShelf();
+                      setRestartDoneToday(true);
+                      setShowReflection(true);
+                      setReflectionSaved(false);
+                      setReflectionText("");
+                    }
+                  }}
+                  style={{
+                    ...s.primaryBtn,
+                    width: "100%",
+                    marginTop: 18,
+                    background: restartDoneToday ? "#4a6b53" : MARIGOLD,
+                  }}
+                >
+                  {restartDoneToday ? "Saved for today" : "I did it"}
+                </button>
+
+                {/* Skippable reflection after "I did it" */}
+                {showReflection && restartDoneToday && (
+                  <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${BORDER}` }}>
+                    {reflectionSaved ? (
+                      <p style={{ margin: 0, fontSize: 13, color: "#4a6b53" }}>Saved to your reflections.</p>
+                    ) : (
+                      <>
+                        <p style={{ margin: "0 0 6px", fontSize: 14, fontWeight: 600 }}>What stayed with you?</p>
+                        <textarea
+                          rows={2}
+                          value={reflectionText}
+                          onChange={(e) => setReflectionText(e.target.value)}
+                          placeholder="Optional — write a quick line..."
+                          style={{ ...s.input, minHeight: 64 }}
+                        />
+                        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                          <button type="button" onClick={() => setShowReflection(false)} style={s.dismissBtn}>
+                            Skip
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveReflection({ book_id: restartSavedBookId, stopping_spot: restartSpot })}
+                            style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD }}
+                          >
+                            Save note
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* 7. Small link */}
+                <button
+                  type="button"
+                  onClick={() => setScreen("q3")}
+                  style={{ ...s.skipBtn, marginTop: 12, fontSize: 13, paddingLeft: 0 }}
+                >
+                  Still too hard? Try an easier book
+                </button>
               </div>
             ) : null}
           </section>

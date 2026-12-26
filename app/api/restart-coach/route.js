@@ -27,17 +27,20 @@ function getAnonKey(req) {
   return hashAnonIdentifier(`${forwarded || "local"}::${ua}`);
 }
 
-const FALLBACK_STEP = {
-  fallback: true,
-  fallbackNotice: "AI is unavailable — here is a simple 2-page step.",
-  problem_line: "Pick up where you stopped.",
-  steps: ["Open your book.", "Read 2 pages.", "Close it when done."],
-  step: "Read 2 pages.",
-  amount: 2,
-  unit: "pages",
-  follow_up_question: null,
-  distress: false,
-};
+function makeFallback(title, stoppingSpot, timeToday) {
+  const place = stoppingSpot || "where you stopped";
+  const mins = Number(timeToday) > 0 ? Number(timeToday) : 5;
+  return {
+    fallback: true,
+    fallbackNotice: "AI is unavailable right now — here is a simple step instead.",
+    problem_line: `Getting started on ${title || "your book"}.`,
+    do_this: `Open ${title || "your book"} to ${place} and read 2 pages.`,
+    if_stuck: "Read one paragraph slowly, then skip ahead to the next one.",
+    done_when: `You finish 2 pages or ${mins} minutes pass.`,
+    hard_language: false,
+    distress: false,
+  };
+}
 
 export async function POST(req) {
   let userId = null;
@@ -49,31 +52,13 @@ export async function POST(req) {
     userId = null;
   }
 
-  const {
-    title = "",
-    stoppingSpot = "",
-    timeToday = null,
-    problem = "",
-    followupReply = "",
-    pushbackReply = "",
-  } = (await req.json()) ?? {};
+  const { title = "", stoppingSpot = "", timeToday = null, problem = "" } = (await req.json()) ?? {};
 
   const piiTitle = filterPii(title);
   const piiSpot = filterPii(stoppingSpot);
   const piiProblem = filterPii(problem);
-  const piiFollowup = filterPii(followupReply);
-  const piiPushback = filterPii(pushbackReply);
 
-  const combined = [
-    piiTitle.sanitized,
-    piiSpot.sanitized,
-    piiProblem.sanitized,
-    piiFollowup.sanitized,
-    piiPushback.sanitized,
-  ].join(" ");
-
-  // Distress check BEFORE time/AI checks so crisis messages always get immediate help
-  const localDistress = detectDistress(combined);
+  const localDistress = detectDistress(`${piiTitle.sanitized} ${piiSpot.sanitized} ${piiProblem.sanitized}`);
   if (localDistress.distress) {
     return NextResponse.json({
       distress: true,
@@ -85,7 +70,6 @@ export async function POST(req) {
     });
   }
 
-  // Never assume time today
   const parsedTime = Number(timeToday);
   if (!Number.isFinite(parsedTime) || parsedTime <= 0) {
     return NextResponse.json(
@@ -95,7 +79,7 @@ export async function POST(req) {
   }
 
   if (!process.env.SARVAM_API_KEY) {
-    return NextResponse.json({ ...FALLBACK_STEP, tokensUsed: { prompt: 0, completion: 0 } });
+    return NextResponse.json({ ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime), tokensUsed: { prompt: 0, completion: 0 } });
   }
 
   let client;
@@ -119,8 +103,8 @@ export async function POST(req) {
     const capCheck = checkSpendCap({ isAnonymous, callerTokensToday, globalTokensToday });
     if (!capCheck.allowed) {
       return NextResponse.json({
-        ...FALLBACK_STEP,
-        fallbackNotice: "Daily AI limit reached — here is a simple 2-page step.",
+        ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
+        fallbackNotice: "Daily AI limit reached — here is a simple step instead.",
         tokensUsed: { prompt: 0, completion: 0 },
       });
     }
@@ -130,8 +114,6 @@ export async function POST(req) {
       stoppingSpot: piiSpot.sanitized,
       timeToday: parsedTime,
       problem: piiProblem.sanitized,
-      followupReply: piiFollowup.sanitized,
-      pushbackReply: piiPushback.sanitized,
     });
 
     if (client) {
@@ -146,7 +128,7 @@ export async function POST(req) {
 
     if (!coach.valid) {
       return NextResponse.json({
-        ...FALLBACK_STEP,
+        ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
         tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
       });
     }
@@ -167,10 +149,14 @@ export async function POST(req) {
     return NextResponse.json({
       ...coach.data,
       fallback: false,
+      retried: coach.retried,
       tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
     });
   } catch {
-    return NextResponse.json({ ...FALLBACK_STEP, tokensUsed: { prompt: 0, completion: 0 } });
+    return NextResponse.json({
+      ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
+      tokensUsed: { prompt: 0, completion: 0 },
+    });
   } finally {
     if (client) await client.end().catch(() => {});
   }
