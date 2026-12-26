@@ -177,6 +177,7 @@ export default function SaarApp() {
   const [dismissFeedback, setDismissFeedback] = useState({});
   const [dailyGoalPages, setDailyGoalPages] = useState(3);
   const [goalReason, setGoalReason] = useState("");
+  const [noCloseMatch, setNoCloseMatch] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [distress, setDistress] = useState(null);
@@ -357,6 +358,7 @@ export default function SaarApp() {
       }
 
       setPicks(data.picks ?? []);
+      setNoCloseMatch(Boolean(data.noCloseMatch));
       if (data.dailyGoalPages) setDailyGoalPages(data.dailyGoalPages);
       if (data.goalReason) setGoalReason(data.goalReason);
     } catch (err) {
@@ -867,15 +869,24 @@ export default function SaarApp() {
             ) : (
               <>
                 <p style={s.stepLabel}>Daily goal: {dailyGoalPages} pages</p>
-                <h1 style={s.heading}>Your top pick</h1>
-                {goalReason && <p style={{ margin: "-6px 0 16px", fontSize: 14, color: MUTED }}>{goalReason}</p>}
+                <h1 style={s.heading}>{noCloseMatch ? "No close match yet" : "Your top pick"}</h1>
+                {noCloseMatch && (
+                  <p style={{ margin: "-6px 0 14px", fontSize: 14, color: MUTED }}>
+                    We don't have an exact match in your shelf yet. Here's something different you might enjoy instead.
+                  </p>
+                )}
+                {!noCloseMatch && goalReason && (
+                  <p style={{ margin: "-6px 0 16px", fontSize: 14, color: MUTED }}>{goalReason}</p>
+                )}
 
                 {visiblePicks[0] && (
                   <article style={s.heroCard}>
                     <div style={{ display: "flex", gap: 14 }}>
                       <BookCover book={visiblePicks[0]} width={84} height={124} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <span style={s.mainTag}>Main pick</span>
+                        <span style={s.mainTag}>
+                          {visiblePicks[0].matchType === "something_different" ? "Something different" : "Main pick"}
+                        </span>
                         <h2 style={{ margin: "6px 0 2px", fontSize: 19, lineHeight: 1.25 }}>
                           {visiblePicks[0].title}
                         </h2>
@@ -918,6 +929,9 @@ export default function SaarApp() {
                             <BookCover book={book} width={60} height={88} />
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <h3 style={{ margin: 0, fontSize: 16 }}>{book.title}</h3>
+                              {book.matchType === "something_different" && (
+                                <span style={{ ...s.mainTag, marginTop: 4 }}>Something different</span>
+                              )}
                               <p style={{ margin: "2px 0 0", fontSize: 13, color: MUTED }}>
                                 {book.author}{book.page_count ? ` · ${book.page_count}p` : ""}
                               </p>

@@ -1,13 +1,14 @@
 /**
- * Phase C: Strict JSON reranker using sarvam-105b-conversations + ID validation + cache.
- * - Genre is treated as a soft preference when free text exists.
- * - Explicitly allows fewer than 3 picks (never forces weak matches).
- * - Uses ONLY supplied summaries. Rejects ANY unknown or duplicate IDs.
+ * Phase E: Strict JSON reranker using sarvam-105b-conversations + ID validation + cache.
+ * - Books named in reader's `note` / `enjoyed` show taste; NEVER recommend those same titles.
+ * - Genre is a soft preference when free text exists.
+ * - If nothing closely matches, return `noCloseMatch: true` and label any pick `"something_different"`.
+ * - Never claim a connection that isn't supported by the supplied summary.
  */
 
 const SARVAM_ENDPOINT = "https://api.sarvam.ai/v1/chat/completions";
 const MODEL = "sarvam-105b-conversations";
-const MAX_TOKENS = 280;
+const MAX_TOKENS = 320;
 
 export function buildRerankPrompt({ lang = "en", profile, note = "", candidates = [] }) {
   const preferredGenres = Array.isArray(profile.genres) ? profile.genres : [];
@@ -30,15 +31,17 @@ export function buildRerankPrompt({ lang = "en", profile, note = "", candidates 
 
   return {
     system: [
-      "You are Saar, a gentle books-only reading companion.",
-      "Pick up to 3 genuinely strong matches ONLY from the provided candidate JSON list.",
+      "You are Saar, a gentle, honest books-only reading companion.",
+      "Pick up to 3 books ONLY from the provided candidate JSON list.",
       "Put your single BEST match first.",
-      "If only 1 or 2 books genuinely fit the reader's note and goals, return ONLY those 1 or 2. Never force a weak match.",
-      "Treat genreMatch as a soft preference, not a strict rule, when the reader wrote a free-text note.",
+      "Books the reader names as enjoyed (in reader.note) show their taste — NEVER recommend those same titles back to them.",
+      "If nothing in the candidates is closely related to what the reader asked for, set \"noCloseMatch\": true, return up to 2–3 genuinely worthwhile alternatives labeled \"matchType\": \"something_different\", and be honest — do NOT invent or exaggerate a connection that isn't in the supplied summary.",
+      "For genuinely close matches, set \"matchType\": \"close\".",
+      "Treat genreMatch as a soft preference, not a strict rule, when reader.note is non-empty.",
       "Use ONLY facts from each candidate's supplied summary. Do NOT invent plot details or external facts.",
       "NEVER invent book IDs. Copy exact `id` strings from the candidates.",
       langInstruction,
-      'Respond with ONLY valid JSON: {"picks":[{"id":"<uuid>","reason":"<one-line reason>"}]}',
+      'Respond with ONLY valid JSON: {"noCloseMatch":false,"picks":[{"id":"<uuid>","matchType":"close","reason":"<one-line honest reason>"}]}',
     ].join(" "),
     user: JSON.stringify({
       maxPicks: Math.min(3, candidates.length),
@@ -65,9 +68,10 @@ export function validateAiPicks(rawText, allowedCandidates, maxPicks = 3) {
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    return { valid: false, picks: [], rejectedIds: [], error: "invalid_json" };
+    return { valid: false, noCloseMatch: false, picks: [], rejectedIds: [], error: "invalid_json" };
   }
 
+  const noCloseMatch = Boolean(parsed?.noCloseMatch);
   const list = Array.isArray(parsed?.picks) ? parsed.picks : [];
   const allowedMap = new Map(allowedCandidates.map((c) => [c.id, c]));
   const seen = new Set();
@@ -77,17 +81,22 @@ export function validateAiPicks(rawText, allowedCandidates, maxPicks = 3) {
   for (const item of list) {
     const id = typeof item?.id === "string" ? item.id.trim() : "";
     const reason = typeof item?.reason === "string" ? item.reason.trim().slice(0, 180) : "";
+    const matchType =
+      item?.matchType === "something_different" || noCloseMatch
+        ? "something_different"
+        : "close";
     if (!id || !allowedMap.has(id) || seen.has(id)) {
       if (id) rejectedIds.push(id);
       continue;
     }
     seen.add(id);
-    picks.push({ book: allowedMap.get(id), reason });
+    picks.push({ book: allowedMap.get(id), reason, matchType });
     if (picks.length >= maxPicks) break;
   }
 
   return {
     valid: picks.length > 0,
+    noCloseMatch,
     picks,
     rejectedIds,
     error: picks.length > 0 ? null : "no_valid_ids",

@@ -68,8 +68,20 @@ test("buildRerankPrompt treats genre as soft preference and allows fewer than 3 
     candidates: [{ id: "1", title: "Wings of Fire", author: "Kalam", page_count: 180, genres: ["biography"], summary: "Journey." }],
   });
   assert.ok(system.includes("soft preference"));
-  assert.ok(system.includes("Never force a weak match"));
+  assert.ok(system.includes("NEVER recommend those same titles"));
+  assert.ok(system.includes("something_different"));
   assert.ok(user.includes("genreMatch"));
+});
+
+test("validateAiPicks propagates noCloseMatch and labels picks something_different", () => {
+  const raw = JSON.stringify({
+    noCloseMatch: true,
+    picks: [{ id: "id-1", matchType: "something_different", reason: "No close business match yet, so here is a short story instead." }],
+  });
+  const res = validateAiPicks(raw, CANDIDATES, 3);
+  assert.equal(res.valid, true);
+  assert.equal(res.noCloseMatch, true);
+  assert.equal(res.picks[0].matchType, "something_different");
 });
 
 test("filterPii strips email and phone from free-text note before AI call", () => {

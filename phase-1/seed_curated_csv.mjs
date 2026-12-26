@@ -94,6 +94,7 @@ export const KNOWN_GENRES = [
   "thriller",
   "short_stories",
   "self_growth",
+  "business",
   "hindi_classics",
   "biography",
 ];

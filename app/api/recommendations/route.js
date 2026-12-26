@@ -42,10 +42,11 @@ function getAnonKey(req) {
   return hashAnonIdentifier(`${forwarded || "local"}::${ua}`);
 }
 
-function attachCover(book, reason = "") {
+function attachCover(book, reason = "", matchType = "close") {
   return {
     ...book,
     reason,
+    matchType,
     coverUrl: buildCoverUrl(book.cover_id),
   };
 }
@@ -213,7 +214,8 @@ export async function POST(req) {
       });
     }
 
-    let picks = candidates.slice(0, Math.min(3, candidates.length)).map((b) => attachCover(b, ""));
+    let picks = candidates.slice(0, Math.min(3, candidates.length)).map((b) => attachCover(b, "", "close"));
+    let noCloseMatch = false;
     let fallback = true;
     let promptTokens = embedTokens;
     let completionTokens = 0;
@@ -248,7 +250,8 @@ export async function POST(req) {
             reranked.completionTokens,
           ]);
           if (reranked.valid) {
-            picks = reranked.picks.map(({ book, reason }) => attachCover(book, reason));
+            picks = reranked.picks.map(({ book, reason, matchType }) => attachCover(book, reason, matchType));
+            noCloseMatch = Boolean(reranked.noCloseMatch);
             fallback = false;
           }
         }
@@ -257,7 +260,7 @@ export async function POST(req) {
       }
     }
 
-    const payload = { distress: false, picks, preferShort, dailyGoalPages, goalReason, fallback };
+    const payload = { distress: false, noCloseMatch, picks, preferShort, dailyGoalPages, goalReason, fallback };
     if (!fallback) setCachedRec(cacheKey, payload);
 
     return NextResponse.json({
