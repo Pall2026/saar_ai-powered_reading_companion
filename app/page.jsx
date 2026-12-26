@@ -2866,8 +2866,11 @@ export default function SaarApp() {
                   </button>
                   <button
                     type="button"
-                    disabled={stillHardLoading || restartDoneToday}
-                    onClick={handleStillHard}
+                    onClick={() => {
+                      setExplainError(null);
+                      setShowExplainHindi(false);
+                      setExplainSheetOpen(true);
+                    }}
                     style={{
                       ...s.optionBtn,
                       minHeight: 50,
@@ -2877,7 +2880,7 @@ export default function SaarApp() {
                       textAlign: "center",
                     }}
                   >
-                    {stillHardLoading ? "Adjusting..." : "I need some help"}
+                    I need some help
                   </button>
                 </div>
 
@@ -3060,19 +3063,6 @@ export default function SaarApp() {
                     </p>
                   </div>
                   <span style={{ fontSize: 18, color: MUTED }}>&rsaquo;</span>
-                </button>
-
-                {/* Subtle secondary link to keep Explain a word or line accessible */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExplainError(null);
-                    setShowExplainHindi(false);
-                    setExplainSheetOpen(true);
-                  }}
-                  style={{ ...s.skipBtn, fontSize: 13, color: MUTED, alignSelf: "center", textDecoration: "underline" }}
-                >
-                  Explain a word or line
                 </button>
 
                 {/* Skippable reflection after "I read it" */}
