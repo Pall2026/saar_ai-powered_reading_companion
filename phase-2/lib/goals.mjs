@@ -25,6 +25,62 @@ export const DROP_REASONS = [
 ];
 
 export const COOKIE_TOTAL_PIECES = 8;
+export const MAX_VISIBLE_CHIPS = 30;
+
+/**
+ * Continuous cookie dough progress from currentPage / totalPages.
+ * Returns a float in [0, 1]. Page 2 of 336 => ~0.00595 (NOT a full eighth).
+ */
+export function computeCookieProgress(currentPage, totalPages) {
+  const page = Number(currentPage) || 0;
+  const total = Number(totalPages) || 0;
+  if (page <= 0 || total <= 0) return 0;
+  return Math.max(0, Math.min(1, page / total));
+}
+
+/**
+ * After 30 chips, show the numeric count instead of adding more chip dots.
+ */
+export function getChipDisplay(chipCount) {
+  const count = Math.max(0, Math.round(Number(chipCount) || 0));
+  return {
+    count,
+    showNumber: count > MAX_VISIBLE_CHIPS,
+    visibleDots: Math.min(count, MAX_VISIBLE_CHIPS),
+  };
+}
+
+/**
+ * Deterministic organic chip coordinates inside a circle of radius `maxR` centered at (cx, cy).
+ * First chip sits softly upper-left, matching the Saar cookie layout.
+ */
+export function getChipPositions(count, cx = 100, cy = 100, maxR = 62) {
+  const n = Math.min(Math.max(0, Math.round(Number(count) || 0)), MAX_VISIBLE_CHIPS);
+  const positions = [];
+  if (n === 0) return positions;
+  // Seeded first two positions match the reference illustration nicely
+  const seeded = [
+    { x: cx - 22, y: cy - 16, rx: 12, ry: 9.5, rot: -8 },
+    { x: cx + 22, y: cy + 18, rx: 11.5, ry: 9, rot: 10 },
+  ];
+  for (let i = 0; i < n; i++) {
+    if (i < seeded.length) {
+      positions.push(seeded[i]);
+      continue;
+    }
+    const idx = i - seeded.length + 3;
+    const angle = idx * 2.399963229728653; // golden angle in radians
+    const dist = Math.min(maxR, 18 + Math.sqrt(idx) * 10.5);
+    positions.push({
+      x: Number((cx + Math.cos(angle) * dist).toFixed(1)),
+      y: Number((cy + Math.sin(angle) * dist).toFixed(1)),
+      rx: i % 3 === 0 ? 8.5 : 7.5,
+      ry: i % 3 === 0 ? 7 : 6.2,
+      rot: (i * 37) % 360,
+    });
+  }
+  return positions;
+}
 
 export function getIstDateString(date = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {

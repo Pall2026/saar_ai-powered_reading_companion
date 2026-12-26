@@ -12,43 +12,127 @@ import {
   COOKIE_TOTAL_PIECES,
   DROP_REASONS,
   FINISH_FEELINGS,
-  computeCookiePieces,
+  computeCookieProgress,
   countCookiesInJar,
+  getChipDisplay,
+  getChipPositions,
   getIstDateString,
   getReflectionQuestion,
   shouldShowDailyChallenge,
 } from "../phase-2/lib/goals.mjs";
 
-function CookieProgressSvg({ filledPieces = 0, size = 48 }) {
-  const cx = 24;
-  const cy = 24;
-  const r = 20;
-  const slices = Array.from({ length: COOKIE_TOTAL_PIECES }, (_, i) => {
-    const startAngle = (i * 45 - 90) * (Math.PI / 180);
-    const endAngle = ((i + 1) * 45 - 90) * (Math.PI / 180);
-    const x1 = cx + r * Math.cos(startAngle);
-    const y1 = cy + r * Math.sin(startAngle);
-    const x2 = cx + r * Math.cos(endAngle);
-    const y2 = cy + r * Math.sin(endAngle);
-    const filled = i < filledPieces;
-    const chipAngle = ((i + 0.5) * 45 - 90) * (Math.PI / 180);
-    const chipX = cx + 11.5 * Math.cos(chipAngle);
-    const chipY = cy + 11.5 * Math.sin(chipAngle);
-    return (
-      <g key={i}>
-        <path
-          d={`M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`}
-          fill={filled ? "#c9883b" : "#efe6d4"}
-          stroke="#fffdf8"
-          strokeWidth="1.4"
-        />
-        {filled && <circle cx={chipX.toFixed(2)} cy={chipY.toFixed(2)} r="1.7" fill="#5b3719" />}
-      </g>
-    );
+function RoundCookieSvg({ progress = 0, chipCount = 0, celebrating = false, size = 224 }) {
+  const cx = 110;
+  const cy = 110;
+  const r = celebrating ? 74 : 88;
+  const clamped = Math.max(0, Math.min(1, Number(progress) || 0));
+  const { count, showNumber, visibleDots } = getChipDisplay(chipCount);
+  const chips = getChipPositions(visibleDots, cx, cy, celebrating ? 50 : 60);
+
+  let wedgePath = "";
+  if (!celebrating && clamped > 0 && clamped < 1) {
+    const angleDeg = clamped * 360;
+    const angleRad = ((angleDeg - 90) * Math.PI) / 180;
+    const x = cx + r * Math.cos(angleRad);
+    const y = cy + r * Math.sin(angleRad);
+    const largeArc = angleDeg > 180 ? 1 : 0;
+    wedgePath = `M ${cx} ${cy} L ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${x.toFixed(2)} ${y.toFixed(2)} Z`;
+  }
+
+  const rays = Array.from({ length: 8 }, (_, i) => {
+    const a = (i * 45 - 90) * (Math.PI / 180);
+    const r1 = 87;
+    const r2 = i % 2 === 0 ? 104 : 99;
+    return {
+      x1: cx + r1 * Math.cos(a),
+      y1: cy + r1 * Math.sin(a),
+      x2: cx + r2 * Math.cos(a),
+      y2: cy + r2 * Math.sin(a),
+    };
   });
+
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label={`${filledPieces} of ${COOKIE_TOTAL_PIECES} cookie pieces filled`}>
-      {slices}
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 220 220"
+      role="img"
+      aria-label={
+        celebrating
+          ? `Cookie celebration with ${count} ${count === 1 ? "chip" : "chips"}`
+          : `Cookie dough ${Math.round(clamped * 100)}% filled with ${count} ${count === 1 ? "chip" : "chips"}`
+      }
+      style={{ display: "block", margin: "0 auto" }}
+    >
+      {celebrating && (
+        <g>
+          {rays.map((ray, idx) => (
+            <line
+              key={idx}
+              x1={ray.x1.toFixed(1)}
+              y1={ray.y1.toFixed(1)}
+              x2={ray.x2.toFixed(1)}
+              y2={ray.y2.toFixed(1)}
+              stroke="#df9e2e"
+              strokeWidth="4.5"
+              strokeLinecap="round"
+            />
+          ))}
+        </g>
+      )}
+
+      {celebrating ? (
+        <circle cx={cx} cy={cy} r={r} fill="#dca25b" stroke="#a66c26" strokeWidth="4" />
+      ) : (
+        <>
+          <circle cx={cx} cy={cy} r={r} fill="#f2e6ca" />
+          {clamped >= 1 ? (
+            <circle cx={cx} cy={cy} r={r} fill="#ca8f46" />
+          ) : (
+            wedgePath && <path d={wedgePath} fill="#ca8f46" />
+          )}
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill="none"
+            stroke="#b57d39"
+            strokeWidth="4"
+            strokeDasharray="6 7"
+          />
+        </>
+      )}
+
+      {showNumber ? (
+        <g>
+          <rect x={cx - 28} y={cy - 18} width="56" height="36" rx="18" fill="#532e16" />
+          <text
+            x={cx}
+            y={cy + 6}
+            textAnchor="middle"
+            fill="#fff8e8"
+            fontSize="18"
+            fontWeight="700"
+          >
+            {count}
+          </text>
+        </g>
+      ) : (
+        chips.map((ch, idx) => {
+          const isNewest = celebrating && idx === chips.length - 1;
+          return (
+            <g
+              key={idx}
+              transform={`translate(${ch.x} ${ch.y}) rotate(${ch.rot})`}
+            >
+              {isNewest && (
+                <ellipse cx="0" cy="0" rx={ch.rx + 4} ry={ch.ry + 4} fill="#fdf3df" />
+              )}
+              <ellipse cx="0" cy="0" rx={ch.rx} ry={ch.ry} fill="#532e16" />
+            </g>
+          );
+        })
+      )}
     </svg>
   );
 }
@@ -276,6 +360,8 @@ export default function SaarApp() {
   const [savedLoading, setSavedLoading] = useState(false);
   const [readToday, setReadToday] = useState(false);
   const [daysReadThisWeek, setDaysReadThisWeek] = useState(0);
+  const [totalDaysRead, setTotalDaysRead] = useState(0);
+  const [celebrationCard, setCelebrationCard] = useState(null); // { title, subtitle, page, totalPages, chips, daysThisWeek, finished }
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState("signup");
   const [username, setUsername] = useState("");
@@ -414,6 +500,7 @@ export default function SaarApp() {
     setShelf(data.books ?? []);
     setReadToday(Boolean(data.readToday));
     setDaysReadThisWeek(data.daysReadThisWeek ?? 0);
+    setTotalDaysRead(data.totalDaysRead ?? data.daysReadThisWeek ?? 0);
   }
 
   useEffect(() => {
@@ -1058,10 +1145,10 @@ export default function SaarApp() {
   }
 
   const visiblePicks = picks.filter((b) => !dismissedIds.includes(b.id));
+  // Active Home book: never show dropped (abandoned) or finished (completed) books on Home
   const currentBook =
     shelf.find((b) => b.status === "reading") ??
     shelf.find((b) => b.status === "want_to_read") ??
-    shelf[0] ??
     null;
 
   const isRestartFlow = ["restart", "restart_problem", "restart_time"].includes(screen);
@@ -1101,8 +1188,8 @@ export default function SaarApp() {
               </button>
             )}
             {user && screen === "home" && (
-              <span style={{ fontSize: 13, color: MUTED, fontWeight: 500 }}>
-                {getCalmGreeting(user.username)}
+              <span style={{ fontSize: 14, color: MUTED, fontWeight: 500 }}>
+                Cookie jar: {countCookiesInJar(shelf)}
               </span>
             )}
             {screen !== "results" && screen !== "restart_done" && screen !== "restart" && screen !== "restart_time" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
@@ -1206,481 +1293,202 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* HOME */}
+        {/* HOME — clean cookie-first layout matching reference screenshot */}
         {screen === "home" && (
-          <section style={{ ...s.block, paddingBottom: 88 }}>
-            {currentBook ? (
-              <div style={s.heroCard}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <p style={{ ...s.stepLabel, margin: 0 }}>
-                    Current book
-                    {daysReadThisWeek > 0
-                      ? ` · ${daysReadThisWeek} ${daysReadThisWeek === 1 ? "day" : "days"} this week`
-                      : ""}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRestartEditingId(currentBook.book_id);
-                      setRestartTitle(currentBook.title);
-                      setRestartAuthor(isDisplayableAuthor(currentBook.author) ? currentBook.author : "");
-                      setRestartCoverId(currentBook.cover_id ?? null);
-                      setRestartCoverUrl(currentBook.coverUrl ?? null);
-                      setRestartPages(currentBook.page_count ?? null);
-                      setRestartSpot(currentBook.stopping_spot ?? "");
-                      setSearchMatches([]);
-                      setSearchDone(false);
-                      setScreen("restart");
-                    }}
-                    style={{ ...s.skipBtn, padding: "2px 4px", fontSize: 13 }}
-                  >
-                    Edit
-                  </button>
-                </div>
-                <div style={{ display: "flex", gap: 14 }}>
-                  <BookCover book={currentBook} width={78} height={114} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <h1 style={{ margin: 0, fontSize: 20, lineHeight: 1.25 }}>{currentBook.title}</h1>
-                    {isDisplayableAuthor(currentBook.author) && (
-                      <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
-                        {currentBook.author}{currentBook.page_count ? ` · ${currentBook.page_count}p` : ""}
-                      </p>
-                    )}
-                    <p style={{ margin: "8px 0 0", fontSize: 13, color: MUTED }}>
-                      {currentBook.stopping_spot
-                        ? `Left off: ${currentBook.stopping_spot}`
-                        : currentBook.current_page > 0
-                        ? `Page ${currentBook.current_page}`
-                        : "Starting fresh"}
+          <section style={{ ...s.block, paddingBottom: 88, alignItems: "center", textAlign: "center" }}>
+            {celebrationCard ? (
+              <div
+                className="saar-celebrate"
+                style={{ width: "100%", display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 18 }}
+              >
+                <h1 className="saar-heading" style={{ margin: 0, fontSize: 30 }}>
+                  {celebrationCard.title}
+                </h1>
+                <p style={{ margin: "6px 0 22px", fontSize: 16, color: MUTED }}>
+                  {celebrationCard.subtitle}
+                </p>
+
+                <RoundCookieSvg
+                  progress={1}
+                  chipCount={celebrationCard.chips}
+                  celebrating={true}
+                  size={236}
+                />
+
+                <p style={{ margin: "22px 0 0", fontSize: 15, color: MUTED }}>
+                  {celebrationCard.totalPages > 0
+                    ? `Page ${celebrationCard.page} of ${celebrationCard.totalPages}`
+                    : `Page ${celebrationCard.page}`}
+                </p>
+                <p style={{ margin: "4px 0 0", fontSize: 15, color: MUTED }}>
+                  {celebrationCard.daysThisWeek}{" "}
+                  {celebrationCard.daysThisWeek === 1 ? "day" : "days"} this week
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => setCelebrationCard(null)}
+                  style={{ ...s.primaryBtn, width: "100%", marginTop: 28, minHeight: 52, fontSize: 17 }}
+                >
+                  Nice
+                </button>
+              </div>
+            ) : currentBook ? (
+              (() => {
+                const bookTotalPages = totalPagesOverrides[currentBook.book_id] ?? currentBook.page_count ?? 0;
+                const currentPage = Number(currentBook.current_page) || 0;
+                const progress = computeCookieProgress(currentPage, bookTotalPages);
+                const chipCount = totalDaysRead || daysReadThisWeek || 0;
+                const activeGoal = currentBook.todayGoal ?? {
+                  goal_unit: currentBook.goalSuggestion?.unit ?? "pages",
+                  goal_target: currentBook.goalSuggestion?.target ?? 2,
+                  completed: false,
+                  skipped: false,
+                };
+                const goalLabel = activeGoal.skipped
+                  ? "Resting today"
+                  : activeGoal.goal_unit === "chapter"
+                  ? "Today: 1 chapter"
+                  : `Today: ${activeGoal.goal_target} ${activeGoal.goal_unit}`;
+
+                return (
+                  <div style={{ width: "100%", display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 10 }}>
+                    <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                      {currentBook.title}
+                    </h1>
+                    <p style={{ margin: "4px 0 22px", fontSize: 15, color: MUTED }}>
+                      Your cookie is baking
                     </p>
-                    {!editingCue ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCueDraft(habitCues[currentBook.book_id] ?? "");
-                          setEditingCue(true);
-                        }}
-                        style={{ ...s.skipBtn, padding: "4px 0 0", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}
-                      >
-                        {habitCues[currentBook.book_id]
-                          ? `When: ${habitCues[currentBook.book_id]}`
-                          : "+ Add a reading cue (e.g. after chai)"}
-                      </button>
-                    ) : (
-                      <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                          {HABIT_CUES.map((c) => (
-                            <button
-                              key={c}
-                              type="button"
-                              onClick={() => saveHabitCue(currentBook.book_id, c)}
-                              style={{ ...s.dismissBtn, fontSize: 11, minHeight: 28 }}
-                            >
-                              {c}
-                            </button>
-                          ))}
+
+                    <RoundCookieSvg
+                      progress={progress}
+                      chipCount={chipCount}
+                      celebrating={false}
+                      size={224}
+                    />
+
+                    <p style={{ margin: "22px 0 0", fontSize: 15, color: MUTED }}>
+                      {bookTotalPages > 0 ? `Page ${currentPage} of ${bookTotalPages}` : `Page ${currentPage}`}
+                      {" · "}
+                      {chipCount} {chipCount === 1 ? "chip" : "chips"}
+                    </p>
+
+                    <p style={{ margin: "14px 0 18px", fontSize: 21, fontWeight: 700, color: INK }}>
+                      {goalLabel}
+                    </p>
+
+                    {pagePromptOpen ? (
+                      <div style={{ width: "100%", textAlign: "left", padding: 14, borderRadius: 16, background: CARD, border: `1px solid ${BORDER}` }}>
+                        <p style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 600 }}>Which page are you on?</p>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                          <div>
+                            <label style={{ display: "block", fontSize: 12, color: MUTED, marginBottom: 4 }}>Current page</label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={pageInputDraft}
+                              onChange={(e) => setPageInputDraft(e.target.value)}
+                              placeholder="e.g. 4"
+                              style={{ ...s.input, minHeight: 42, padding: "6px 10px" }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: "block", fontSize: 12, color: MUTED, marginBottom: 4 }}>Total pages</label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={totalPagesDraft}
+                              onChange={(e) => setTotalPagesDraft(e.target.value)}
+                              placeholder="e.g. 336"
+                              style={{ ...s.input, minHeight: 42, padding: "6px 10px" }}
+                            />
+                          </div>
                         </div>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          <input
-                            type="text"
-                            value={cueDraft}
-                            onChange={(e) => setCueDraft(e.target.value)}
-                            placeholder="Or write your own..."
-                            style={{ ...s.input, flex: 1, minHeight: 34, padding: "4px 8px", fontSize: 12 }}
-                          />
+                        <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                          <button type="button" onClick={() => setPagePromptOpen(false)} style={s.backBtn}>
+                            Cancel
+                          </button>
                           <button
                             type="button"
-                            onClick={() => saveHabitCue(currentBook.book_id, cueDraft)}
-                            style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD, minHeight: 34 }}
+                            onClick={async () => {
+                              const wasAlreadyReadToday = readToday || Boolean(currentBook.todayGoal?.completed);
+                              const parsedPage = Math.max(0, Math.round(Number(pageInputDraft) || 0));
+                              const parsedTotal = Math.round(Number(totalPagesDraft) || 0);
+                              if (parsedTotal > 0) {
+                                const nextOverrides = { ...totalPagesOverrides, [currentBook.book_id]: parsedTotal };
+                                setTotalPagesOverrides(nextOverrides);
+                                try {
+                                  window.localStorage.setItem("saar_total_pages_v1", JSON.stringify(nextOverrides));
+                                } catch {}
+                              }
+                              await handleGoalAction(
+                                currentBook,
+                                "complete",
+                                activeGoal.goal_unit,
+                                activeGoal.goal_target,
+                                parsedPage
+                              );
+                              setPagePromptOpen(false);
+                              const finishedBook = parsedTotal > 0 && parsedPage >= parsedTotal;
+                              if (finishedBook) {
+                                await saveBookToShelf(currentBook.book_id, "completed");
+                              }
+                              const nextChips = wasAlreadyReadToday ? Math.max(1, chipCount) : chipCount + 1;
+                              const nextWeekDays = wasAlreadyReadToday
+                                ? Math.max(1, daysReadThisWeek)
+                                : Math.min(7, daysReadThisWeek + 1);
+                              setCelebrationCard({
+                                title: finishedBook ? "A new cookie!" : "A new chip!",
+                                subtitle: finishedBook ? "Added to your cookie jar." : "You showed up again.",
+                                page: parsedPage,
+                                totalPages: parsedTotal || bookTotalPages,
+                                chips: nextChips,
+                                daysThisWeek: nextWeekDays,
+                                finished: finishedBook,
+                              });
+                            }}
+                            style={{ ...s.primaryBtn, flex: 1, minHeight: 44 }}
                           >
-                            Save
+                            Save page
                           </button>
                         </div>
                       </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* 8-piece cookie progress + cookie jar + once-a-day challenge card */}
-                {(() => {
-                  const jarCount = countCookiesInJar(shelf);
-                  const bookTotalPages = totalPagesOverrides[currentBook.book_id] ?? currentBook.page_count ?? 0;
-                  const filledPieces = computeCookiePieces(currentBook.current_page, bookTotalPages);
-                  const activeGoal = currentBook.todayGoal ?? {
-                    goal_unit: currentBook.goalSuggestion?.unit ?? "pages",
-                    goal_target: currentBook.goalSuggestion?.target ?? 2,
-                    completed: false,
-                    skipped: false,
-                  };
-                  const todayKey = getIstDateString();
-                  const showChallenge =
-                    shouldShowDailyChallenge(currentBook.todayGoal) &&
-                    challengeAcceptedDay !== todayKey &&
-                    !readToday;
-
-                  return (
-                    <>
-                      <div
-                        style={{
-                          marginTop: 14,
-                          padding: 12,
-                          borderRadius: 14,
-                          background: PAPER,
-                          border: `1px solid ${BORDER}`,
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 12,
-                        }}
-                      >
-                        <CookieProgressSvg filledPieces={filledPieces} size={50} />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: INK }}>
-                            {filledPieces} / {COOKIE_TOTAL_PIECES} cookie pieces
-                          </p>
-                          <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
-                            {bookTotalPages > 0
-                              ? `Page ${currentBook.current_page || 0} of ${bookTotalPages}`
-                              : `Page ${currentBook.current_page || 0} · tap I did it to set total pages`}
-                          </p>
-                        </div>
-                        <div
-                          style={{
-                            textAlign: "center",
-                            padding: "6px 10px",
-                            borderRadius: 12,
-                            background: MARIGOLD_SOFT,
-                            border: `1px solid rgba(154, 91, 14, 0.2)`,
-                          }}
-                        >
-                          <div style={{ fontSize: 15, fontWeight: 700, color: MARIGOLD, lineHeight: 1 }}>
-                            {jarCount}
-                          </div>
-                          <div style={{ fontSize: 10, color: MUTED, marginTop: 2 }}>
-                            {jarCount === 1 ? "cookie" : "cookies"}
-                          </div>
-                        </div>
-                      </div>
-
-                      {celebrationMsg && (
-                        <div
-                          className="saar-celebrate"
-                          role="status"
-                          style={{
-                            marginTop: 10,
-                            padding: "9px 12px",
-                            borderRadius: 12,
-                            background: "#eef6ee",
-                            border: "1px solid #b9d7bc",
-                            color: "#2f5737",
-                            fontSize: 13,
-                            fontWeight: 600,
-                            textAlign: "center",
-                          }}
-                        >
-                          {celebrationMsg}
-                        </div>
-                      )}
-
-                      {/* Once-a-day challenge card (Accept / Make it smaller / Not today) */}
-                      {showChallenge && (
-                        <div
-                          style={{
-                            marginTop: 12,
-                            padding: 12,
-                            borderRadius: 14,
-                            background: MARIGOLD_SOFT,
-                            border: `1px solid rgba(154, 91, 14, 0.28)`,
-                          }}
-                        >
-                          <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: INK }}>
-                            Today&apos;s challenge:{" "}
-                            {activeGoal.goal_unit === "chapter"
-                              ? "1 chapter"
-                              : `${activeGoal.goal_target} ${activeGoal.goal_unit}`}
-                          </p>
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                handleGoalAction(currentBook, "upsert", activeGoal.goal_unit, activeGoal.goal_target);
-                                setChallengeAcceptedDay(todayKey);
-                                try {
-                                  window.localStorage.setItem("saar_challenge_accepted_day_v1", todayKey);
-                                } catch {}
-                              }}
-                              style={{
-                                ...s.dismissBtn,
-                                background: MARIGOLD,
-                                color: "#fff",
-                                borderColor: MARIGOLD,
-                                fontWeight: 600,
-                              }}
-                            >
-                              Accept
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const smaller = Math.max(1, (Number(activeGoal.goal_target) || 2) - 1);
-                                handleGoalAction(currentBook, "upsert", activeGoal.goal_unit, smaller);
-                                setChallengeAcceptedDay(todayKey);
-                                try {
-                                  window.localStorage.setItem("saar_challenge_accepted_day_v1", todayKey);
-                                } catch {}
-                              }}
-                              style={s.dismissBtn}
-                            >
-                              Make it smaller
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleGoalAction(currentBook, "skip", activeGoal.goal_unit, activeGoal.goal_target)
-                              }
-                              style={s.dismissBtn}
-                            >
-                              Not today
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Compact current goal line (no repeated goal suggestion text) */}
-                      {!showChallenge && (
-                        <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: PAPER, border: `1px solid ${BORDER}` }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                            <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
-                              {activeGoal.skipped
-                                ? "Resting today"
-                                : activeGoal.goal_unit === "chapter"
-                                ? "1 chapter today"
-                                : `${activeGoal.goal_target} ${activeGoal.goal_unit} today`}
-                            </p>
-                            {!editingGoal && !activeGoal.skipped && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setGoalUnitDraft(activeGoal.goal_unit);
-                                  setGoalTargetDraft(activeGoal.goal_target);
-                                  setEditingGoal(true);
-                                }}
-                                style={{ ...s.skipBtn, fontSize: 12, padding: 0, color: MARIGOLD, fontWeight: 600 }}
-                              >
-                                Edit
-                              </button>
-                            )}
-                          </div>
-                          {editingGoal && (
-                            <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
-                              <input
-                                type="number"
-                                min={1}
-                                max={60}
-                                value={goalTargetDraft}
-                                onChange={(e) => setGoalTargetDraft(Number(e.target.value))}
-                                style={{ ...s.input, width: 70, minHeight: 38, padding: "6px 8px" }}
-                              />
-                              <select
-                                value={goalUnitDraft}
-                                onChange={(e) => setGoalUnitDraft(e.target.value)}
-                                style={{ ...s.input, flex: 1, minHeight: 38, padding: "6px 8px" }}
-                              >
-                                <option value="pages">pages</option>
-                                <option value="minutes">minutes</option>
-                                <option value="chapter">1 chapter</option>
-                              </select>
-                              <button
-                                type="button"
-                                onClick={() => handleGoalAction(currentBook, "upsert", goalUnitDraft, goalUnitDraft === "chapter" ? 1 : goalTargetDraft)}
-                                style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD }}
-                              >
-                                Save
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* "I did it" -> asks "Which page are you on?" + editable total pages */}
-                      {pagePromptOpen ? (
-                        <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: PAPER, border: `1px solid ${BORDER}` }}>
-                          <p style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600 }}>Which page are you on?</p>
-                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                            <div>
-                              <label style={{ display: "block", fontSize: 11, color: MUTED, marginBottom: 4 }}>Current page</label>
-                              <input
-                                type="number"
-                                min={0}
-                                value={pageInputDraft}
-                                onChange={(e) => setPageInputDraft(e.target.value)}
-                                placeholder="e.g. 24"
-                                style={{ ...s.input, minHeight: 40, padding: "6px 10px" }}
-                              />
-                            </div>
-                            <div>
-                              <label style={{ display: "block", fontSize: 11, color: MUTED, marginBottom: 4 }}>Total pages</label>
-                              <input
-                                type="number"
-                                min={1}
-                                value={totalPagesDraft}
-                                onChange={(e) => setTotalPagesDraft(e.target.value)}
-                                placeholder="e.g. 200"
-                                style={{ ...s.input, minHeight: 40, padding: "6px 10px" }}
-                              />
-                            </div>
-                          </div>
-                          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                            <button
-                              type="button"
-                              onClick={() => setPagePromptOpen(false)}
-                              style={s.dismissBtn}
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const parsedPage = Math.max(0, Math.round(Number(pageInputDraft) || 0));
-                                const parsedTotal = Math.round(Number(totalPagesDraft) || 0);
-                                if (parsedTotal > 0) {
-                                  const nextOverrides = { ...totalPagesOverrides, [currentBook.book_id]: parsedTotal };
-                                  setTotalPagesOverrides(nextOverrides);
-                                  try {
-                                    window.localStorage.setItem("saar_total_pages_v1", JSON.stringify(nextOverrides));
-                                  } catch {}
-                                }
-                                await handleGoalAction(
-                                  currentBook,
-                                  "complete",
-                                  activeGoal.goal_unit,
-                                  activeGoal.goal_target,
-                                  parsedPage
-                                );
-                                setPagePromptOpen(false);
-                                if (parsedTotal > 0 && parsedPage >= parsedTotal) {
-                                  triggerCelebration("You finished the book! A cookie was added to your jar.");
-                                } else {
-                                  triggerCelebration("Nice reading! Your cookie grew a little.");
-                                }
-                              }}
-                              style={{ ...s.dismissBtn, flex: 1, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD, fontWeight: 600 }}
-                            >
-                              Save page
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
+                    ) : (
+                      <>
                         <button
                           type="button"
                           onClick={() => {
-                            setPageInputDraft(String(currentBook.current_page || ""));
+                            setPageInputDraft(String(currentPage || ""));
                             setTotalPagesDraft(String(bookTotalPages || ""));
                             setPagePromptOpen(true);
                           }}
-                          style={{
-                            ...s.primaryBtn,
-                            width: "100%",
-                            marginTop: 12,
-                            background: readToday || currentBook.todayGoal?.completed ? "#4a6b53" : MARIGOLD,
-                          }}
+                          style={{ ...s.primaryBtn, width: "100%", minHeight: 52, fontSize: 17 }}
                         >
-                          {readToday || currentBook.todayGoal?.completed ? "Done for today · Update page" : "I did it"}
+                          I read it
                         </button>
-                      )}
-                    </>
-                  );
-                })()}
-
-                {/* Rotating skippable reflection (saves to DB, zero AI call) */}
-                {showReflection && (
-                  <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${BORDER}` }}>
-                    {reflectionSaved ? (
-                      <p style={{ margin: 0, fontSize: 13, color: "#4a6b53" }}>Saved to your reflections.</p>
-                    ) : (
-                      <>
-                        <p style={{ margin: "0 0 6px", fontSize: 14, fontWeight: 600 }}>
-                          {getReflectionQuestion(reflectionPromptIdx)}
-                        </p>
-                        <textarea
-                          rows={2}
-                          value={reflectionText}
-                          onChange={(e) => setReflectionText(e.target.value)}
-                          placeholder="Optional — write a quick line..."
-                          style={{ ...s.input, minHeight: 68 }}
-                        />
-                        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                          <button type="button" onClick={() => setShowReflection(false)} style={s.dismissBtn}>
-                            Skip
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSaveReflection(currentBook)}
-                            style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD }}
-                          >
-                            Save note
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleGoalAction(currentBook, "skip", activeGoal.goal_unit, activeGoal.goal_target)}
+                          style={{ ...s.skipBtn, marginTop: 12, fontSize: 14, color: MUTED }}
+                        >
+                          Not today
+                        </button>
                       </>
                     )}
                   </div>
-                )}
-              </div>
+                );
+              })()
             ) : (
-              <div style={s.heroCard}>
-                <h1 style={{ ...s.heading, fontSize: 22, marginBottom: 8 }}>Your shelf is empty.</h1>
+              <div style={{ ...s.heroCard, marginTop: 28, width: "100%" }}>
+                <h1 style={{ ...s.heading, fontSize: 22, marginBottom: 8 }}>Your cookie jar is ready.</h1>
                 <p style={{ margin: 0, fontSize: 14, color: MUTED, lineHeight: 1.5 }}>
-                  Pick one gentle book to get started — no pressure to finish fast.
+                  Pick one gentle book to start baking your next cookie.
                 </p>
+                <button type="button" onClick={resetFlow} style={{ ...s.primaryBtn, width: "100%", marginTop: 16 }}>
+                  Find a book
+                </button>
               </div>
             )}
-
-            {/* Exclude current book from shelf list; single status dropdown per row */}
-            <div style={{ marginTop: 24, display: "grid", gap: 10 }}>
-              {(() => {
-                const otherShelfBooks = shelf.filter((b) => b.book_id !== currentBook?.book_id);
-                if (otherShelfBooks.length === 0) return null;
-                return (
-                  <>
-                    <p style={s.subLabel}>On your shelf ({otherShelfBooks.length})</p>
-                    {otherShelfBooks.map((book) => (
-                      <article key={book.book_id} style={s.otherCard}>
-                        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                          <BookCover book={book} width={48} height={70} />
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <h3 style={{ margin: 0, fontSize: 15 }}>{book.title}</h3>
-                            {isDisplayableAuthor(book.author) && (
-                              <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>{book.author}</p>
-                            )}
-                            <select
-                              aria-label={`Status for ${book.title}`}
-                              value={book.status}
-                              onChange={(e) => {
-                                const next = e.target.value;
-                                if (next === "completed") setFinishModalBook(book);
-                                else if (next === "abandoned") setDropModalBook(book);
-                                else saveBookToShelf(book.book_id, next);
-                              }}
-                              style={{ ...s.input, marginTop: 8, minHeight: 38, padding: "6px 10px", fontSize: 13 }}
-                            >
-                              {SHELF_GROUPS.map((st) => (
-                                <option key={st.key} value={st.key}>{st.label}</option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-                      </article>
-                    ))}
-                  </>
-                );
-              })()}
-            </div>
-            <button
-              type="button"
-              onClick={resetFlow}
-              style={{ ...s.skipBtn, marginTop: 16, fontSize: 13, alignSelf: "center", color: MUTED, textDecoration: "underline" }}
-            >
-              Find me another book
-            </button>
           </section>
         )}
 

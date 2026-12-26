@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   computeCookiePieces,
+  computeCookieProgress,
   countCookiesInJar,
+  getChipDisplay,
+  getChipPositions,
   getIstDateString,
   getReflectionQuestion,
   isBookVisibleToUser,
@@ -31,6 +34,30 @@ test("goal rules: start at 2, +1 after 3 successful days, -1 after 2 missed days
   const atFloor = suggestDailyGoal({ currentUnit: "pages", currentTarget: 1, daysSinceLastCompletion: 5 });
   assert.equal(atFloor.target, 1);
   assert.equal(atFloor.suggestionType, "keep");
+});
+
+test("smooth cookie progress fills continuously (page 2 of 336 is ~0.6%, not an eighth)", () => {
+  const p = computeCookieProgress(2, 336);
+  assert.ok(p > 0 && p < 0.01, `expected < 1% fill, got ${p}`);
+  assert.equal(computeCookieProgress(0, 336), 0);
+  assert.equal(computeCookieProgress(336, 336), 1);
+  assert.equal(computeCookieProgress(400, 336), 1);
+});
+
+test("chocolate chips cap at 30 visible dots and switch to number after 30", () => {
+  const under = getChipDisplay(12);
+  assert.equal(under.showNumber, false);
+  assert.equal(under.visibleDots, 12);
+  assert.equal(getChipPositions(12).length, 12);
+
+  const exact = getChipDisplay(30);
+  assert.equal(exact.showNumber, false);
+  assert.equal(exact.visibleDots, 30);
+
+  const over = getChipDisplay(37);
+  assert.equal(over.showNumber, true);
+  assert.equal(over.count, 37);
+  assert.equal(getChipPositions(37).length, 30);
 });
 
 test("cookie progress fills 8 pieces from page / total pages", () => {

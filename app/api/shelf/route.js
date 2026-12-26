@@ -48,6 +48,14 @@ export async function GET() {
       [session.userId]
     );
 
+    const totalDaysRes = await client.query(
+      `SELECT count(DISTINCT event_day_ist)::int AS total_days_read
+       FROM activity_events
+       WHERE user_id = $1
+         AND event_type = 'read_log'`,
+      [session.userId]
+    );
+
     const goalsRes = await client.query(
       `SELECT book_id, goal_day_ist::text AS goal_day_ist, goal_unit, goal_target, completed, skipped
        FROM daily_goals
@@ -94,6 +102,7 @@ export async function GET() {
       books,
       readToday: Boolean(weekRes.rows[0]?.read_today),
       daysReadThisWeek: weekRes.rows[0]?.days_this_week ?? 0,
+      totalDaysRead: totalDaysRes.rows[0]?.total_days_read ?? 0,
     });
   } catch (err) {
     console.error("[shelf] GET error:", err?.message);
