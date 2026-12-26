@@ -9,10 +9,13 @@ function capitalizeFirst(str) {
 import { filterPii } from "../phase-2/pii_filter.mjs";
 import { detectDistress } from "../phase-2/distress_filter.mjs";
 import {
+  CHALLENGE_TROUBLE_REASONS,
   COOKIE_TOTAL_PIECES,
   DROP_REASONS,
   FINISH_FEELINGS,
   TIME_PRESETS,
+  adjustPlanForTrouble,
+  computeChallengeRange,
   computeCookieProgress,
   countCookiesInJar,
   estimatePagesFromMinutes,
@@ -502,6 +505,8 @@ export default function SaarApp() {
   const [readerName, setReaderName] = useState("");
   const [justAddedTitle, setJustAddedTitle] = useState("");
   const [justAddedBook, setJustAddedBook] = useState(null);
+  const [troubleOpen, setTroubleOpen] = useState(false);
+  const [troubleMessage, setTroubleMessage] = useState("");
 
   // 6-step discovery answers
   const [bookKind, setBookKind] = useState("");
@@ -1651,6 +1656,11 @@ export default function SaarApp() {
                       <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
                         {celebrationCard.daysThisWeek} {celebrationCard.daysThisWeek === 1 ? "day" : "days"} this week
                       </p>
+                      {!celebrationCard.finished && celebrationCard.nextRange && (
+                        <p style={{ margin: "8px 0 0", fontSize: 13, fontWeight: 600, color: MARIGOLD }}>
+                          Tomorrow: Pages {celebrationCard.nextRange.startPage}–{celebrationCard.nextRange.endPage}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1685,19 +1695,24 @@ export default function SaarApp() {
                   completed: false,
                   skipped: false,
                 };
-                const estPages = estimatePagesFromMinutes(activeGoal.goal_target);
-                const challengeHeadline = activeGoal.skipped
-                  ? "Resting today"
-                  : activeGoal.goal_unit === "chapter"
-                    ? "Read 1 chapter today"
-                    : activeGoal.goal_unit === "minutes"
-                      ? `Read ${activeGoal.goal_target} min today`
-                      : `Read ${activeGoal.goal_target} ${activeGoal.goal_target === 1 ? "page" : "pages"} today`;
-                const challengeSub = activeGoal.skipped
-                  ? "Pick it up again whenever you feel ready."
-                  : activeGoal.goal_unit === "minutes"
-                    ? `~ ${estPages} pages`
-                    : `~ ${Math.max(5, Math.round(activeGoal.goal_target / 0.7))} minutes`;
+                const targetPages =
+                  activeGoal.goal_unit === "minutes"
+                    ? estimatePagesFromMinutes(activeGoal.goal_target)
+                    : Math.max(1, Math.round(Number(activeGoal.goal_target) || 3));
+                const range = computeChallengeRange(currentPage, targetPages, bookTotalPages);
+                const estMins = Math.max(3, Math.round(range.count / 0.7));
+                const challengeLabel = activeGoal.completed
+                  ? "Tomorrow's challenge"
+                  : "Your reading challenge";
+                const challengeHeadline =
+                  bookTotalPages > 0 && currentPage >= bookTotalPages
+                    ? "Book complete!"
+                    : range.startPage === range.endPage
+                      ? `Read page ${range.startPage}`
+                      : `Read pages ${range.startPage}–${range.endPage}`;
+                const challengeSub = activeGoal.completed
+                  ? `Next up · ~${estMins} min`
+                  : `~ ${estMins} min · ${range.count} ${range.count === 1 ? "page" : "pages"}`;
 
                 return (
                   <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -1713,7 +1728,7 @@ export default function SaarApp() {
                     {/* Your reading challenge card */}
                     <div style={{ ...s.heroCard, padding: 16 }}>
                       <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: MARIGOLD }}>
-                        Your reading challenge
+                        {challengeLabel}
                       </p>
                       <p style={{ margin: "6px 0 0", fontSize: 22, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
                         {challengeHeadline}
@@ -1721,6 +1736,23 @@ export default function SaarApp() {
                       <p style={{ margin: "2px 0 12px", fontSize: 13, color: MUTED }}>
                         {challengeSub}
                       </p>
+
+                      {troubleMessage && (
+                        <div
+                          style={{
+                            marginBottom: 12,
+                            padding: "8px 12px",
+                            borderRadius: 10,
+                            background: MARIGOLD_SOFT,
+                            border: "1px solid rgba(154, 91, 14, 0.25)",
+                            color: INK,
+                            fontSize: 13,
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {troubleMessage}
+                        </div>
+                      )}
 
                       <div
                         style={{
@@ -1739,105 +1771,99 @@ export default function SaarApp() {
                             {currentBook.title}
                           </p>
                           <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
-                            {currentPage > 0
-                              ? bookTotalPages > 0
-                                ? `Page ${currentPage} of ${bookTotalPages}`
-                                : `Page ${currentPage}`
-                              : bookTotalPages > 0
-                                ? `${bookTotalPages} pages`
-                                : "Start from page 1"}
+                            {bookTotalPages > 0
+                              ? `Page ${Math.max(1, currentPage || 1)} of ${bookTotalPages}`
+                              : `Page ${Math.max(1, currentPage || 1)}`}
                           </p>
                         </div>
                       </div>
 
-                      {pagePromptOpen ? (
+                      {troubleOpen ? (
                         <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid " + BORDER }}>
-                          <p style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600 }}>Which page are you on?</p>
-                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                            <div>
-                              <label style={{ display: "block", fontSize: 11, color: MUTED, marginBottom: 4 }}>Current page</label>
-                              <input
-                                type="number"
-                                min={0}
-                                value={pageInputDraft}
-                                onChange={(e) => setPageInputDraft(e.target.value)}
-                                placeholder="e.g. 4"
-                                style={{ ...s.input, minHeight: 40, padding: "6px 10px" }}
-                              />
-                            </div>
-                            <div>
-                              <label style={{ display: "block", fontSize: 11, color: MUTED, marginBottom: 4 }}>Total pages</label>
-                              <input
-                                type="number"
-                                min={1}
-                                value={totalPagesDraft}
-                                onChange={(e) => setTotalPagesDraft(e.target.value)}
-                                placeholder="e.g. 336"
-                                style={{ ...s.input, minHeight: 40, padding: "6px 10px" }}
-                              />
-                            </div>
+                          <p style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600, color: INK }}>
+                            What happened today?
+                          </p>
+                          <div style={{ display: "grid", gap: 6 }}>
+                            {CHALLENGE_TROUBLE_REASONS.map((r) => (
+                              <button
+                                key={r.id}
+                                type="button"
+                                onClick={async () => {
+                                  const plan = adjustPlanForTrouble(r.id, targetPages);
+                                  setTroubleMessage(plan.message);
+                                  setTroubleOpen(false);
+                                  await handleGoalAction(currentBook, "upsert", "pages", plan.nextTarget, currentPage);
+                                }}
+                                style={{
+                                  ...s.optionBtn,
+                                  minHeight: 42,
+                                  padding: "8px 12px",
+                                  fontSize: 14,
+                                  textAlign: "left",
+                                }}
+                              >
+                                {r.label}
+                              </button>
+                            ))}
                           </div>
-                          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                            <button type="button" onClick={() => setPagePromptOpen(false)} style={s.backBtn}>
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const wasAlreadyReadToday = readToday || Boolean(currentBook.todayGoal?.completed);
-                                const parsedPage = Math.max(0, Math.round(Number(pageInputDraft) || 0));
-                                const parsedTotal = Math.round(Number(totalPagesDraft) || 0);
-                                if (parsedTotal > 0) {
-                                  const nextOverrides = { ...totalPagesOverrides, [currentBook.book_id]: parsedTotal };
-                                  setTotalPagesOverrides(nextOverrides);
-                                  try {
-                                    window.localStorage.setItem("saar_total_pages_v1", JSON.stringify(nextOverrides));
-                                  } catch {}
-                                }
-                                await handleGoalAction(
-                                  currentBook,
-                                  "complete",
-                                  activeGoal.goal_unit,
-                                  activeGoal.goal_target,
-                                  parsedPage
-                                );
-                                setPagePromptOpen(false);
-                                const finishedBook = parsedTotal > 0 && parsedPage >= parsedTotal;
-                                if (finishedBook) {
-                                  await saveBookToShelf(currentBook.book_id, "completed");
-                                }
-                                const nextChips = wasAlreadyReadToday ? Math.max(1, chipCount) : chipCount + 1;
-                                const nextWeekDays = wasAlreadyReadToday
-                                  ? Math.max(1, daysReadThisWeek)
-                                  : Math.min(7, daysReadThisWeek + 1);
-                                setCelebrationCard({
-                                  title: finishedBook ? "You finished a book!" : "Today's reading done!",
-                                  subtitle: finishedBook ? "Added to your jar." : "You earned ½ a cookie!",
-                                  page: parsedPage,
-                                  totalPages: parsedTotal || bookTotalPages,
-                                  chips: nextChips,
-                                  daysThisWeek: nextWeekDays,
-                                  finished: finishedBook,
-                                });
-                              }}
-                              style={{ ...s.primaryBtn, flex: 1, minHeight: 44 }}
-                            >
-                              Save page
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setTroubleOpen(false)}
+                            style={{ ...s.skipBtn, marginTop: 8, fontSize: 13, color: MUTED, paddingLeft: 0 }}
+                          >
+                            Cancel
+                          </button>
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPageInputDraft(String(currentPage || ""));
-                            setTotalPagesDraft(String(bookTotalPages || ""));
-                            setPagePromptOpen(true);
-                          }}
-                          style={{ ...s.primaryBtn, width: "100%", marginTop: 12, minHeight: 48, fontSize: 16 }}
-                        >
-                          {activeGoal.completed ? "Update today's reading" : "Mark as finished"}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const wasAlreadyReadToday = readToday || Boolean(currentBook.todayGoal?.completed);
+                              const newPage = range.endPage;
+                              const finishedBook = range.isLastChunk;
+                              setTroubleMessage("");
+                              await handleGoalAction(currentBook, "complete", "pages", targetPages, newPage);
+                              if (finishedBook) {
+                                await saveBookToShelf(currentBook.book_id, "completed");
+                              }
+                              const nextRange = finishedBook
+                                ? null
+                                : computeChallengeRange(newPage, targetPages, bookTotalPages);
+                              const nextChips = wasAlreadyReadToday ? Math.max(1, chipCount) : chipCount + 1;
+                              const nextWeekDays = wasAlreadyReadToday
+                                ? Math.max(1, daysReadThisWeek)
+                                : Math.min(7, daysReadThisWeek + 1);
+                              setCelebrationCard({
+                                title: finishedBook ? "You finished a book!" : "Today's reading done!",
+                                subtitle: finishedBook ? "Added to your jar." : "You earned ½ a cookie!",
+                                page: newPage,
+                                totalPages: bookTotalPages,
+                                nextRange,
+                                chips: nextChips,
+                                daysThisWeek: nextWeekDays,
+                                finished: finishedBook,
+                              });
+                            }}
+                            style={{ ...s.primaryBtn, width: "100%", marginTop: 12, minHeight: 48, fontSize: 16 }}
+                          >
+                            {activeGoal.completed ? "Mark next part done" : "Mark as finished"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTroubleOpen(true)}
+                            style={{
+                              ...s.skipBtn,
+                              width: "100%",
+                              marginTop: 8,
+                              fontSize: 13,
+                              color: MUTED,
+                              textAlign: "center",
+                            }}
+                          >
+                            Couldn&apos;t finish today
+                          </button>
+                        </>
                       )}
                     </div>
 

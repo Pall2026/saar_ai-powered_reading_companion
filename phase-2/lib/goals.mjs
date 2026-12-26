@@ -29,6 +29,71 @@ export const MAX_VISIBLE_CHIPS = 30;
 export const TIME_PRESETS = [5, 15, 30];
 export const PAGES_PER_MINUTE = 0.7;
 
+export const CHALLENGE_TROUBLE_REASONS = [
+  { id: "too_busy", label: "Too busy today" },
+  { id: "tired", label: "Felt tired or sleepy" },
+  { id: "distracted", label: "Lost focus / distracted" },
+  { id: "slow_hard", label: "Book felt slow or hard" },
+];
+
+/**
+ * Automatic page range starting from page 1 (or currentPage + 1).
+ * Reader never has to type "Which page are you on?".
+ */
+export function computeChallengeRange(currentPage, targetPages, totalPages = 0) {
+  const safeTarget = Math.max(1, Math.round(Number(targetPages) || 2));
+  const safeTotal = Math.max(0, Math.round(Number(totalPages) || 0));
+  const startPage = Math.max(1, Math.round(Number(currentPage) || 0) + 1);
+  if (safeTotal > 0 && startPage > safeTotal) {
+    return { startPage: safeTotal, endPage: safeTotal, count: 0, isLastChunk: true };
+  }
+  const rawEnd = startPage + safeTarget - 1;
+  const endPage = safeTotal > 0 ? Math.min(safeTotal, rawEnd) : rawEnd;
+  return {
+    startPage,
+    endPage,
+    count: Math.max(1, endPage - startPage + 1),
+    isLastChunk: safeTotal > 0 && endPage >= safeTotal,
+  };
+}
+
+/**
+ * Gently redesign the next challenge when the reader says "Couldn't finish today".
+ */
+export function adjustPlanForTrouble(reasonId, currentTarget = 3) {
+  const safeTarget = Math.max(2, Math.round(Number(currentTarget) || 3));
+  if (reasonId === "too_busy") {
+    return {
+      nextTarget: safeTarget,
+      message: "No worries — we'll keep the same small goal ready for tomorrow.",
+    };
+  }
+  if (reasonId === "tired") {
+    const next = Math.max(2, safeTarget - 1);
+    return {
+      nextTarget: next,
+      message: `Rest up. Tomorrow's plan is lighter: ${next} pages.`,
+    };
+  }
+  if (reasonId === "distracted") {
+    return {
+      nextTarget: 2,
+      message: "Let's make it easy to start — tomorrow's plan is just 2 pages.",
+    };
+  }
+  if (reasonId === "slow_hard") {
+    return {
+      nextTarget: 2,
+      message: "Slow parts happen. Tomorrow's plan is just 2 pages, no pressure.",
+    };
+  }
+  const next = Math.max(2, safeTarget - 1);
+  return {
+    nextTarget: next,
+    message: `Got it — tomorrow's plan is now ${next} pages.`,
+  };
+}
+
 /**
  * Estimate pages from minutes using 0.7 page/min, rounded (minimum 1).
  * Shared by the "today's time" screen and Home target so they never disagree.

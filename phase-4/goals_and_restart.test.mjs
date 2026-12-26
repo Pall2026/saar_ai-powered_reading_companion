@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  adjustPlanForTrouble,
+  computeChallengeRange,
   computeCookiePieces,
   computeCookieProgress,
   countCookiesInJar,
@@ -36,6 +38,24 @@ test("goal rules: start at 2, +1 after 3 successful days, -1 after 2 missed days
   const atFloor = suggestDailyGoal({ currentUnit: "pages", currentTarget: 1, daysSinceLastCompletion: 5 });
   assert.equal(atFloor.target, 1);
   assert.equal(atFloor.suggestionType, "keep");
+});
+
+test("auto challenge ranges progress from page 1 to end without asking page number", () => {
+  const day1 = computeChallengeRange(0, 3, 10);
+  assert.deepEqual(day1, { startPage: 1, endPage: 3, count: 3, isLastChunk: false });
+
+  const day2 = computeChallengeRange(day1.endPage, 3, 10);
+  assert.deepEqual(day2, { startPage: 4, endPage: 6, count: 3, isLastChunk: false });
+
+  const last = computeChallengeRange(9, 3, 10);
+  assert.deepEqual(last, { startPage: 10, endPage: 10, count: 1, isLastChunk: true });
+});
+
+test("adjustPlanForTrouble redesigns next challenge gently based on reason", () => {
+  assert.equal(adjustPlanForTrouble("too_busy", 5).nextTarget, 5);
+  assert.equal(adjustPlanForTrouble("tired", 5).nextTarget, 4);
+  assert.equal(adjustPlanForTrouble("distracted", 6).nextTarget, 2);
+  assert.equal(adjustPlanForTrouble("slow_hard", 8).nextTarget, 2);
 });
 
 test("time options estimate pages at 0.7 page/min rounded and suggest next preset after 3 days", () => {
