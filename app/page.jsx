@@ -24,6 +24,79 @@ import {
   suggestNextTimePreset,
 } from "../phase-2/lib/goals.mjs";
 
+function HalfOrFullCookieSvg({ full = false, size = 68 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 80 80" aria-hidden="true">
+      <defs>
+        <clipPath id="saar-half-cookie">
+          <rect x="0" y="0" width="40" height="80" />
+        </clipPath>
+      </defs>
+      <circle cx="40" cy="40" r="32" fill="#f3e6cb" stroke="#d5b384" strokeWidth="2.5" />
+      <g clipPath={full ? undefined : "url(#saar-half-cookie)"}>
+        <circle cx="40" cy="40" r="32" fill="#d89643" stroke="#9e621c" strokeWidth="2.5" />
+        <circle cx="26" cy="28" r="3.6" fill="#532e16" />
+        <circle cx="23" cy="48" r="3.2" fill="#532e16" />
+        <circle cx="35" cy="56" r="2.8" fill="#532e16" />
+        <circle cx="52" cy="27" r="3.4" fill="#532e16" />
+        <circle cx="55" cy="46" r="3.8" fill="#532e16" />
+        <circle cx="43" cy="39" r="3.1" fill="#532e16" />
+      </g>
+    </svg>
+  );
+}
+
+function ReadingJarSvg({ cookies = 0, halfCookie = false, width = 76, height = 92 }) {
+  const filledCount = Math.min(5, Math.max(0, Math.round(Number(cookies) || 0)));
+  const positions = [
+    { cx: 30, cy: 76, r: 9 },
+    { cx: 48, cy: 76, r: 9 },
+    { cx: 39, cy: 65, r: 9 },
+    { cx: 29, cy: 55, r: 8.5 },
+    { cx: 49, cy: 55, r: 8.5 },
+  ];
+  return (
+    <svg width={width} height={height} viewBox="0 0 80 96" aria-hidden="true">
+      {/* Lid */}
+      <rect x="20" y="6" width="40" height="10" rx="4" fill="#c98e46" stroke="#966122" strokeWidth="1.5" />
+      <rect x="24" y="15" width="32" height="5" rx="2" fill="#e5be82" />
+      {/* Jar glass */}
+      <path
+        d="M22 20 H58 C64 20 68 25 68 33 V78 C68 85 62 90 54 90 H26 C18 90 12 85 12 78 V33 C12 25 16 20 22 20 Z"
+        fill="rgba(255, 253, 248, 0.72)"
+        stroke="#c9bda8"
+        strokeWidth="2"
+      />
+      {/* Highlight */}
+      <path d="M20 30 V76" stroke="rgba(255,255,255,0.85)" strokeWidth="3.5" strokeLinecap="round" />
+      {/* Half cookie preview */}
+      {filledCount === 0 && halfCookie && (
+        <g>
+          <path d="M31 82 A9 9 0 0 1 49 82 Z" fill="#d89643" stroke="#9e621c" strokeWidth="1.4" />
+          <circle cx="37" cy="79" r="1.4" fill="#532e16" />
+          <circle cx="44" cy="79" r="1.3" fill="#532e16" />
+        </g>
+      )}
+      {/* Stacked full cookies */}
+      {positions.slice(0, filledCount).map((p, idx) => (
+        <g key={idx}>
+          <circle cx={p.cx} cy={p.cy} r={p.r} fill="#d89643" stroke="#9e621c" strokeWidth="1.4" />
+          <circle cx={p.cx - 3} cy={p.cy - 2} r="1.3" fill="#532e16" />
+          <circle cx={p.cx + 3} cy={p.cy + 1} r="1.4" fill="#532e16" />
+          <circle cx={p.cx} cy={p.cy + 4} r="1.2" fill="#532e16" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function getTimeGreeting(name = "") {
+  const hour = new Date().getHours();
+  const base = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const clean = String(name ?? "").trim();
+  return clean ? `${base}, ${clean}` : base;
+}
+
 function RoundCookieSvg({ progress = 0, chipCount = 0, celebrating = false, size = 224 }) {
   const cx = 110;
   const cy = 110;
@@ -428,6 +501,7 @@ export default function SaarApp() {
   const [celebrationMsg, setCelebrationMsg] = useState("");
   const [readerName, setReaderName] = useState("");
   const [justAddedTitle, setJustAddedTitle] = useState("");
+  const [justAddedBook, setJustAddedBook] = useState(null);
 
   // 6-step discovery answers
   const [bookKind, setBookKind] = useState("");
@@ -957,6 +1031,14 @@ export default function SaarApp() {
   async function handleAddToShelf(book) {
     const startTarget = Number(dailyGoalPages) || estimatePagesFromMinutes(dailyMinutes || 5);
     setJustAddedTitle(book.title || "Your book");
+    setJustAddedBook({
+      book_id: book.id,
+      title: book.title,
+      author: book.author || "",
+      cover_id: book.cover_id ?? null,
+      coverUrl: book.coverUrl ?? null,
+      page_count: book.page_count ?? null,
+    });
     if (!user) {
       upsertLocalBook({
         book_id: book.id,
@@ -977,13 +1059,13 @@ export default function SaarApp() {
           skipped: false,
         },
       });
-      setScreen("home");
+      setScreen("book_added");
       return;
     }
     const ok = await saveBookToShelf(book.id, "reading");
     if (ok) {
       await handleGoalAction({ book_id: book.id }, "upsert", "pages", startTarget);
-      setScreen("home");
+      setScreen("book_added");
     }
   }
 
@@ -1303,7 +1385,7 @@ export default function SaarApp() {
                 {readerName.trim() ? `Hi, ${readerName.trim()}` : "Daily challenge"}
               </span>
             )}
-            {screen !== "profile_intro" && screen !== "results" && screen !== "restart_done" && screen !== "restart" && screen !== "restart_time" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
+            {screen !== "profile_intro" && screen !== "book_added" && screen !== "results" && screen !== "restart_done" && screen !== "restart" && screen !== "restart_time" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
               <button
                 type="button"
                 onClick={() => {
@@ -1325,7 +1407,7 @@ export default function SaarApp() {
         </header>
         )}
 
-        {screen !== "welcome" && screen !== "profile_intro" && screen !== "results" && screen !== "restart_done" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
+        {screen !== "welcome" && screen !== "profile_intro" && screen !== "book_added" && screen !== "results" && screen !== "restart_done" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
           <div style={s.progressTrack}>
             <div style={{ ...s.progressFill, width: `${progressPct}%` }} />
           </div>
@@ -1441,42 +1523,152 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* HOME — clean cookie-first layout matching reference screenshot */}
-        {screen === "home" && (
-          <section style={{ ...s.block, paddingBottom: 88, alignItems: "center", textAlign: "center" }}>
-            {celebrationCard ? (
-              <div
-                className="saar-celebrate"
-                style={{ width: "100%", display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 18 }}
+        {/* ADDED TO SHELF CONFIRMATION (matches left mockup screen) */}
+        {screen === "book_added" && (() => {
+          const addedBook = justAddedBook ?? currentBook;
+          return (
+            <section style={{ ...s.block, alignItems: "center", textAlign: "center", paddingTop: 18 }}>
+              <div style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 18 }}>
+                {addedBook ? (
+                  <BookCover book={addedBook} width={116} height={170} />
+                ) : (
+                  <div style={{ width: 116, height: 170, borderRadius: 12, background: MARIGOLD_SOFT }} />
+                )}
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    right: -10,
+                    bottom: 8,
+                    width: 34,
+                    height: 34,
+                    borderRadius: "50%",
+                    background: MARIGOLD,
+                    color: "#fff",
+                    border: "3px solid " + PAPER,
+                    display: "grid",
+                    placeItems: "center",
+                    fontSize: 16,
+                    fontWeight: 700,
+                    boxShadow: "0 4px 12px rgba(154,91,14,0.28)",
+                  }}
+                >
+                  ✓
+                </span>
+              </div>
+
+              <h1 className="saar-heading" style={{ margin: 0, fontSize: 28 }}>
+                Added to your shelf!
+              </h1>
+              <p style={{ margin: "6px 0 22px", fontSize: 15, color: MUTED }}>
+                {addedBook?.title || "Your book"} is now in your library.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setScreen("home")}
+                style={{ ...s.primaryBtn, width: "100%", minHeight: 52, fontSize: 16 }}
               >
-                <h1 className="saar-heading" style={{ margin: 0, fontSize: 30 }}>
-                  {celebrationCard.title}
-                </h1>
-                <p style={{ margin: "6px 0 22px", fontSize: 16, color: MUTED }}>
-                  {celebrationCard.subtitle}
-                </p>
+                Start a reading challenge →
+              </button>
+              <button
+                type="button"
+                onClick={() => setScreen("results")}
+                style={{ ...s.optionBtn, width: "100%", marginTop: 10, textAlign: "center", fontWeight: 600 }}
+              >
+                Add another book
+              </button>
 
-                <RoundCookieSvg
-                  progress={1}
-                  chipCount={celebrationCard.chips}
-                  celebrating={true}
-                  size={236}
-                />
+              {shelf.length > 0 && (
+                <div style={{ width: "100%", marginTop: 26, textAlign: "left" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <span style={{ fontSize: 14, fontWeight: 700, color: INK }}>
+                      Your shelf ({shelf.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setScreen("library")}
+                      style={{ ...s.skipBtn, fontSize: 13, color: MARIGOLD, padding: 0, fontWeight: 600 }}
+                    >
+                      View all
+                    </button>
+                  </div>
+                  <div style={{ ...s.heroCard, padding: 12, display: "flex", gap: 12, alignItems: "center" }}>
+                    <BookCover book={addedBook ?? shelf[0]} width={44} height={64} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
+                        {(addedBook ?? shelf[0]).title}
+                      </p>
+                      {isDisplayableAuthor((addedBook ?? shelf[0]).author) && (
+                        <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
+                          {(addedBook ?? shelf[0]).author}
+                        </p>
+                      )}
+                      <span
+                        style={{
+                          display: "inline-block",
+                          marginTop: 5,
+                          padding: "2px 9px",
+                          borderRadius: 999,
+                          background: MARIGOLD_SOFT,
+                          color: MARIGOLD,
+                          fontSize: 11,
+                          fontWeight: 600,
+                        }}
+                      >
+                        To read
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
-                <p style={{ margin: "22px 0 0", fontSize: 15, color: MUTED }}>
-                  {celebrationCard.totalPages > 0
-                    ? `Page ${celebrationCard.page} of ${celebrationCard.totalPages}`
-                    : `Page ${celebrationCard.page}`}
-                </p>
-                <p style={{ margin: "4px 0 0", fontSize: 15, color: MUTED }}>
-                  {celebrationCard.daysThisWeek}{" "}
-                  {celebrationCard.daysThisWeek === 1 ? "day" : "days"} this week
-                </p>
+        {/* HOME — Reading Challenge & Reading Jar dashboard (matches middle & right mockups) */}
+        {screen === "home" && (
+          <section style={{ ...s.block, paddingBottom: 92 }}>
+            {celebrationCard ? (
+              <div className="saar-celebrate" style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
+                <div style={{ ...s.heroCard, padding: 18 }}>
+                  <p style={{ margin: 0, fontSize: 20, fontWeight: 700, color: INK }}>
+                    {celebrationCard.finished ? "You finished a book!" : "Today's reading done!"}
+                  </p>
+                  <p style={{ margin: "4px 0 14px", fontSize: 14, color: MUTED }}>
+                    {celebrationCard.finished
+                      ? `${currentBook?.title || "Your book"} is complete.`
+                      : celebrationCard.totalPages > 0
+                        ? `Page ${celebrationCard.page} of ${celebrationCard.totalPages}`
+                        : `Page ${celebrationCard.page}`}
+                  </p>
+                  <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                    <HalfOrFullCookieSvg full={Boolean(celebrationCard.finished)} size={72} />
+                    <div>
+                      <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: INK }}>
+                        {celebrationCard.finished ? "You earned a full cookie!" : "You earned ½ a cookie!"}
+                      </p>
+                      <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
+                        {celebrationCard.daysThisWeek} {celebrationCard.daysThisWeek === 1 ? "day" : "days"} this week
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ ...s.heroCard, padding: 16, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                  <div>
+                    <p style={{ margin: 0, fontSize: 16, fontWeight: 700, color: INK }}>Your Reading Jar</p>
+                    <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
+                      {countCookiesInJar(shelf)} / 5 books
+                    </p>
+                  </div>
+                  <ReadingJarSvg cookies={countCookiesInJar(shelf)} halfCookie={!celebrationCard.finished} width={72} height={86} />
+                </div>
 
                 <button
                   type="button"
                   onClick={() => setCelebrationCard(null)}
-                  style={{ ...s.primaryBtn, width: "100%", marginTop: 28, minHeight: 52, fontSize: 17 }}
+                  style={{ ...s.primaryBtn, width: "100%", minHeight: 50, fontSize: 16 }}
                 >
                   Nice
                 </button>
@@ -1486,6 +1678,7 @@ export default function SaarApp() {
                 const bookTotalPages = totalPagesOverrides[currentBook.book_id] ?? currentBook.page_count ?? 0;
                 const currentPage = Number(currentBook.current_page) || 0;
                 const chipCount = totalDaysRead || daysReadThisWeek || 0;
+                const jarCount = countCookiesInJar(shelf);
                 const activeGoal = currentBook.todayGoal ?? {
                   goal_unit: currentBook.goalSuggestion?.unit ?? "pages",
                   goal_target: currentBook.goalSuggestion?.target ?? (Number(dailyGoalPages) || 2),
@@ -1493,157 +1686,147 @@ export default function SaarApp() {
                   skipped: false,
                 };
                 const estPages = estimatePagesFromMinutes(activeGoal.goal_target);
-                const challengeLine = activeGoal.skipped
+                const challengeHeadline = activeGoal.skipped
                   ? "Resting today"
                   : activeGoal.goal_unit === "chapter"
-                  ? "Read 1 chapter today"
+                    ? "Read 1 chapter today"
+                    : activeGoal.goal_unit === "minutes"
+                      ? `Read ${activeGoal.goal_target} min today`
+                      : `Read ${activeGoal.goal_target} ${activeGoal.goal_target === 1 ? "page" : "pages"} today`;
+                const challengeSub = activeGoal.skipped
+                  ? "Pick it up again whenever you feel ready."
                   : activeGoal.goal_unit === "minutes"
-                  ? `Read ${activeGoal.goal_target} min (~${estPages} pages) today`
-                  : `Read ${activeGoal.goal_target} ${activeGoal.goal_target === 1 ? "page" : "pages"} today`;
+                    ? `~ ${estPages} pages`
+                    : `~ ${Math.max(5, Math.round(activeGoal.goal_target / 0.7))} minutes`;
 
                 return (
-                  <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14, textAlign: "left", paddingTop: 6 }}>
-                    {justAddedTitle && (
+                  <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
+                    <div>
+                      <h1 className="saar-heading" style={{ margin: 0, fontSize: 25 }}>
+                        {getTimeGreeting(readerName)}
+                      </h1>
+                      <p style={{ margin: "3px 0 0", fontSize: 14, color: MUTED }}>
+                        Ready for today&apos;s reading?
+                      </p>
+                    </div>
+
+                    {/* Your reading challenge card */}
+                    <div style={{ ...s.heroCard, padding: 16 }}>
+                      <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: MARIGOLD }}>
+                        Your reading challenge
+                      </p>
+                      <p style={{ margin: "6px 0 0", fontSize: 22, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                        {challengeHeadline}
+                      </p>
+                      <p style={{ margin: "2px 0 12px", fontSize: 13, color: MUTED }}>
+                        {challengeSub}
+                      </p>
+
                       <div
                         style={{
-                          padding: "10px 14px",
+                          display: "flex",
+                          gap: 12,
+                          alignItems: "center",
+                          padding: 10,
                           borderRadius: 12,
-                          background: "#eef6ee",
-                          border: "1px solid #b9d7bc",
-                          color: "#2f5737",
-                          fontSize: 13,
-                          fontWeight: 600,
+                          background: PAPER,
+                          border: "1px solid " + BORDER,
                         }}
                       >
-                        Added to your shelf — {justAddedTitle} is now part of your daily challenge.
-                      </div>
-                    )}
-
-                    {/* Book card */}
-                    <div style={{ ...s.heroCard, padding: 16 }}>
-                      <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-                        <BookCover book={currentBook} width={68} height={100} />
+                        <BookCover book={currentBook} width={44} height={64} />
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                          <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
                             {currentBook.title}
-                          </h1>
-                          {isDisplayableAuthor(currentBook.author) && (
-                            <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
-                              {currentBook.author}
-                              {bookTotalPages > 0 ? ` · ${bookTotalPages}p` : ""}
-                            </p>
-                          )}
-                          <p style={{ margin: "8px 0 0", fontSize: 13, color: MUTED }}>
+                          </p>
+                          <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
                             {currentPage > 0
                               ? bookTotalPages > 0
                                 ? `Page ${currentPage} of ${bookTotalPages}`
                                 : `Page ${currentPage}`
-                              : "Start from page 1"}
+                              : bookTotalPages > 0
+                                ? `${bookTotalPages} pages`
+                                : "Start from page 1"}
                           </p>
                         </div>
                       </div>
-                    </div>
 
-                    {/* Today's challenge card */}
-                    <div
-                      style={{
-                        padding: 18,
-                        borderRadius: 18,
-                        background: MARIGOLD_SOFT,
-                        border: "1.5px solid rgba(154, 91, 14, 0.28)",
-                      }}
-                    >
-                      <p style={{ margin: 0, fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: MARIGOLD }}>
-                        Today&apos;s challenge
-                      </p>
-                      <p style={{ margin: "6px 0 0", fontSize: 22, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
-                        {challengeLine}
-                      </p>
-                      {activeGoal.completed && (
-                        <p style={{ margin: "6px 0 0", fontSize: 13, fontWeight: 600, color: "#2f5737" }}>
-                          Done for today!
-                        </p>
-                      )}
-                    </div>
-
-                    {pagePromptOpen ? (
-                      <div style={{ width: "100%", textAlign: "left", padding: 14, borderRadius: 16, background: CARD, border: `1px solid ${BORDER}` }}>
-                        <p style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 600 }}>Which page are you on?</p>
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                          <div>
-                            <label style={{ display: "block", fontSize: 12, color: MUTED, marginBottom: 4 }}>Current page</label>
-                            <input
-                              type="number"
-                              min={0}
-                              value={pageInputDraft}
-                              onChange={(e) => setPageInputDraft(e.target.value)}
-                              placeholder="e.g. 4"
-                              style={{ ...s.input, minHeight: 42, padding: "6px 10px" }}
-                            />
+                      {pagePromptOpen ? (
+                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid " + BORDER }}>
+                          <p style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600 }}>Which page are you on?</p>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                            <div>
+                              <label style={{ display: "block", fontSize: 11, color: MUTED, marginBottom: 4 }}>Current page</label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={pageInputDraft}
+                                onChange={(e) => setPageInputDraft(e.target.value)}
+                                placeholder="e.g. 4"
+                                style={{ ...s.input, minHeight: 40, padding: "6px 10px" }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ display: "block", fontSize: 11, color: MUTED, marginBottom: 4 }}>Total pages</label>
+                              <input
+                                type="number"
+                                min={1}
+                                value={totalPagesDraft}
+                                onChange={(e) => setTotalPagesDraft(e.target.value)}
+                                placeholder="e.g. 336"
+                                style={{ ...s.input, minHeight: 40, padding: "6px 10px" }}
+                              />
+                            </div>
                           </div>
-                          <div>
-                            <label style={{ display: "block", fontSize: 12, color: MUTED, marginBottom: 4 }}>Total pages</label>
-                            <input
-                              type="number"
-                              min={1}
-                              value={totalPagesDraft}
-                              onChange={(e) => setTotalPagesDraft(e.target.value)}
-                              placeholder="e.g. 336"
-                              style={{ ...s.input, minHeight: 42, padding: "6px 10px" }}
-                            />
+                          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                            <button type="button" onClick={() => setPagePromptOpen(false)} style={s.backBtn}>
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const wasAlreadyReadToday = readToday || Boolean(currentBook.todayGoal?.completed);
+                                const parsedPage = Math.max(0, Math.round(Number(pageInputDraft) || 0));
+                                const parsedTotal = Math.round(Number(totalPagesDraft) || 0);
+                                if (parsedTotal > 0) {
+                                  const nextOverrides = { ...totalPagesOverrides, [currentBook.book_id]: parsedTotal };
+                                  setTotalPagesOverrides(nextOverrides);
+                                  try {
+                                    window.localStorage.setItem("saar_total_pages_v1", JSON.stringify(nextOverrides));
+                                  } catch {}
+                                }
+                                await handleGoalAction(
+                                  currentBook,
+                                  "complete",
+                                  activeGoal.goal_unit,
+                                  activeGoal.goal_target,
+                                  parsedPage
+                                );
+                                setPagePromptOpen(false);
+                                const finishedBook = parsedTotal > 0 && parsedPage >= parsedTotal;
+                                if (finishedBook) {
+                                  await saveBookToShelf(currentBook.book_id, "completed");
+                                }
+                                const nextChips = wasAlreadyReadToday ? Math.max(1, chipCount) : chipCount + 1;
+                                const nextWeekDays = wasAlreadyReadToday
+                                  ? Math.max(1, daysReadThisWeek)
+                                  : Math.min(7, daysReadThisWeek + 1);
+                                setCelebrationCard({
+                                  title: finishedBook ? "You finished a book!" : "Today's reading done!",
+                                  subtitle: finishedBook ? "Added to your jar." : "You earned ½ a cookie!",
+                                  page: parsedPage,
+                                  totalPages: parsedTotal || bookTotalPages,
+                                  chips: nextChips,
+                                  daysThisWeek: nextWeekDays,
+                                  finished: finishedBook,
+                                });
+                              }}
+                              style={{ ...s.primaryBtn, flex: 1, minHeight: 44 }}
+                            >
+                              Save page
+                            </button>
                           </div>
                         </div>
-                        <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-                          <button type="button" onClick={() => setPagePromptOpen(false)} style={s.backBtn}>
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const wasAlreadyReadToday = readToday || Boolean(currentBook.todayGoal?.completed);
-                              const parsedPage = Math.max(0, Math.round(Number(pageInputDraft) || 0));
-                              const parsedTotal = Math.round(Number(totalPagesDraft) || 0);
-                              if (parsedTotal > 0) {
-                                const nextOverrides = { ...totalPagesOverrides, [currentBook.book_id]: parsedTotal };
-                                setTotalPagesOverrides(nextOverrides);
-                                try {
-                                  window.localStorage.setItem("saar_total_pages_v1", JSON.stringify(nextOverrides));
-                                } catch {}
-                              }
-                              await handleGoalAction(
-                                currentBook,
-                                "complete",
-                                activeGoal.goal_unit,
-                                activeGoal.goal_target,
-                                parsedPage
-                              );
-                              setPagePromptOpen(false);
-                              const finishedBook = parsedTotal > 0 && parsedPage >= parsedTotal;
-                              if (finishedBook) {
-                                await saveBookToShelf(currentBook.book_id, "completed");
-                              }
-                              const nextChips = wasAlreadyReadToday ? Math.max(1, chipCount) : chipCount + 1;
-                              const nextWeekDays = wasAlreadyReadToday
-                                ? Math.max(1, daysReadThisWeek)
-                                : Math.min(7, daysReadThisWeek + 1);
-                              setCelebrationCard({
-                                title: finishedBook ? "A new cookie!" : "A new chip!",
-                                subtitle: finishedBook ? "Added to your cookie jar." : "You showed up again.",
-                                page: parsedPage,
-                                totalPages: parsedTotal || bookTotalPages,
-                                chips: nextChips,
-                                daysThisWeek: nextWeekDays,
-                                finished: finishedBook,
-                              });
-                            }}
-                            style={{ ...s.primaryBtn, flex: 1, minHeight: 44 }}
-                          >
-                            Save page
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => {
@@ -1651,27 +1834,77 @@ export default function SaarApp() {
                             setTotalPagesDraft(String(bookTotalPages || ""));
                             setPagePromptOpen(true);
                           }}
-                          style={{ ...s.primaryBtn, width: "100%", minHeight: 52, fontSize: 17 }}
+                          style={{ ...s.primaryBtn, width: "100%", marginTop: 12, minHeight: 48, fontSize: 16 }}
                         >
-                          I read it
+                          {activeGoal.completed ? "Update today's reading" : "Mark as finished"}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleGoalAction(currentBook, "skip", activeGoal.goal_unit, activeGoal.goal_target)}
-                          style={{ ...s.skipBtn, marginTop: 12, fontSize: 14, color: MUTED }}
-                        >
-                          Not today
-                        </button>
-                      </>
-                    )}
+                      )}
+                    </div>
+
+                    {/* Your Reading Jar card */}
+                    <div
+                      style={{
+                        padding: 16,
+                        borderRadius: 18,
+                        background: "#f8eed9",
+                        border: "1px solid " + BORDER,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 12,
+                      }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <p style={{ margin: 0, fontSize: 17, fontWeight: 700, color: INK }}>
+                          Your Reading Jar
+                        </p>
+                        <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED, lineHeight: 1.4 }}>
+                          Complete books to fill it with cookies!
+                        </p>
+                      </div>
+                      <ReadingJarSvg cookies={jarCount} halfCookie={Boolean(activeGoal.completed) && jarCount === 0} width={68} height={82} />
+                      <div
+                        style={{
+                          padding: "8px 10px",
+                          borderRadius: 12,
+                          background: CARD,
+                          border: "1px solid " + BORDER,
+                          textAlign: "center",
+                          minWidth: 52,
+                        }}
+                      >
+                        <div style={{ fontSize: 14, fontWeight: 700, color: INK }}>{jarCount} / 5</div>
+                        <div style={{ fontSize: 10, color: MUTED }}>books</div>
+                      </div>
+                    </div>
+
+                    {/* Your progress 3-stat row */}
+                    <div>
+                      <p style={{ margin: "2px 0 8px", fontSize: 15, fontWeight: 700, color: INK }}>
+                        Your progress
+                      </p>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+                        <div style={{ ...s.heroCard, padding: 12, textAlign: "center" }}>
+                          <div style={{ fontSize: 20, fontWeight: 700, color: INK }}>{jarCount}</div>
+                          <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>Books read</div>
+                        </div>
+                        <div style={{ ...s.heroCard, padding: 12, textAlign: "center" }}>
+                          <div style={{ fontSize: 20, fontWeight: 700, color: INK }}>{jarCount}</div>
+                          <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>Cookies</div>
+                        </div>
+                        <div style={{ ...s.heroCard, padding: 12, textAlign: "center" }}>
+                          <div style={{ fontSize: 20, fontWeight: 700, color: INK }}>5</div>
+                          <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>Book goal</div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 );
               })()
             ) : (
-              <div style={{ ...s.heroCard, marginTop: 28, width: "100%" }}>
-                <h1 style={{ ...s.heading, fontSize: 22, marginBottom: 8 }}>Your cookie jar is ready.</h1>
+              <div style={{ ...s.heroCard, marginTop: 24, width: "100%", textAlign: "center" }}>
+                <h1 style={{ ...s.heading, fontSize: 22, marginBottom: 8 }}>Your shelf is ready.</h1>
                 <p style={{ margin: 0, fontSize: 14, color: MUTED, lineHeight: 1.5 }}>
-                  Pick one gentle book to start baking your next cookie.
+                  Add one gentle book to start your daily reading challenge.
                 </p>
                 <button type="button" onClick={resetFlow} style={{ ...s.primaryBtn, width: "100%", marginTop: 16 }}>
                   Find a book
