@@ -137,6 +137,19 @@ function BookCover({ book, width = 76, height = 112 }) {
   );
 }
 
+const HABIT_CUES = [
+  "After morning chai",
+  "On my commute",
+  "After dinner",
+  "Before bed",
+];
+
+function getCalmGreeting(username) {
+  const hour = new Date().getHours();
+  const part = hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
+  return username ? `${part}, ${username}` : part;
+}
+
 function NavIcon({ name, active }) {
   const stroke = active ? "#9A5B0E" : "#625749";
   const fill = active ? "#9A5B0E" : "none";
@@ -233,6 +246,9 @@ export default function SaarApp() {
   const [showReflection, setShowReflection] = useState(false);
   const [reflectionText, setReflectionText] = useState("");
   const [reflectionSaved, setReflectionSaved] = useState(false);
+  const [editingCue, setEditingCue] = useState(false);
+  const [habitCues, setHabitCues] = useState({});
+  const [cueDraft, setCueDraft] = useState("");
   const [finishModalBook, setFinishModalBook] = useState(null);
   const [dropModalBook, setDropModalBook] = useState(null);
 
@@ -286,6 +302,30 @@ export default function SaarApp() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [distress, setDistress] = useState(null);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("saar_habit_cues_v1");
+      if (raw) setHabitCues(JSON.parse(raw));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  function saveHabitCue(bookId, cueText) {
+    const clean = String(cueText ?? "").trim();
+    setHabitCues((prev) => {
+      const next = { ...prev, [bookId]: clean };
+      try {
+        window.localStorage.setItem("saar_habit_cues_v1", JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+    setEditingCue(false);
+    setCueDraft("");
+  }
 
   async function refreshSavedNotes() {
     setSavedLoading(true);
@@ -800,9 +840,9 @@ export default function SaarApp() {
               </button>
             )}
             {user && screen === "home" && (
-              <button type="button" onClick={handleLogout} style={s.skipBtn}>
-                Log out ({user.username})
-              </button>
+              <span style={{ fontSize: 13, color: MUTED, fontWeight: 500 }}>
+                {getCalmGreeting(user.username)}
+              </span>
             )}
             {screen !== "results" && screen !== "restart_done" && screen !== "home" && (
               <button
@@ -876,6 +916,51 @@ export default function SaarApp() {
                         ? `Page ${currentBook.current_page}`
                         : "Starting fresh"}
                     </p>
+                    {!editingCue ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCueDraft(habitCues[currentBook.book_id] ?? "");
+                          setEditingCue(true);
+                        }}
+                        style={{ ...s.skipBtn, padding: "4px 0 0", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}
+                      >
+                        {habitCues[currentBook.book_id]
+                          ? `When: ${habitCues[currentBook.book_id]}`
+                          : "+ Add a reading cue (e.g. after chai)"}
+                      </button>
+                    ) : (
+                      <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                          {HABIT_CUES.map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              onClick={() => saveHabitCue(currentBook.book_id, c)}
+                              style={{ ...s.dismissBtn, fontSize: 11, minHeight: 28 }}
+                            >
+                              {c}
+                            </button>
+                          ))}
+                        </div>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <input
+                            type="text"
+                            value={cueDraft}
+                            onChange={(e) => setCueDraft(e.target.value)}
+                            placeholder="Or write your own..."
+                            style={{ ...s.input, flex: 1, minHeight: 34, padding: "4px 8px", fontSize: 12 }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => saveHabitCue(currentBook.book_id, cueDraft)}
+                            style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD, minHeight: 34 }}
+                          >
+                            Save
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1019,14 +1104,6 @@ export default function SaarApp() {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={resetFlow}
-              style={{ ...s.optionBtn, marginTop: 14, textAlign: "center", fontWeight: 600 }}
-            >
-              Find me another book
-            </button>
-
             {/* Exclude current book from shelf list; single status dropdown per row */}
             <div style={{ marginTop: 24, display: "grid", gap: 10 }}>
               {(() => {
@@ -1067,6 +1144,13 @@ export default function SaarApp() {
                 );
               })()}
             </div>
+            <button
+              type="button"
+              onClick={resetFlow}
+              style={{ ...s.skipBtn, marginTop: 16, fontSize: 13, alignSelf: "center", color: MUTED, textDecoration: "underline" }}
+            >
+              Find me another book
+            </button>
           </section>
         )}
 
