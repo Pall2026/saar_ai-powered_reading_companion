@@ -83,32 +83,37 @@ export async function POST(req) {
   }
 
   let client;
+  let dbReady = false;
+  let isAnonymous = !userId;
+  let anonKey = null;
   try {
-    const isAnonymous = !userId;
-    const anonKey = isAnonymous ? getAnonKey(req) : null;
-    let callerTokensToday = 0;
-    let globalTokensToday = 0;
-
-    if (process.env.DATABASE_URL) {
+    if (process.env.DATABASE_URL && process.env.SESSION_SECRET) {
+      anonKey = isAnonymous ? getAnonKey(req) : null;
       client = getClient();
       await client.connect();
+      dbReady = true;
       const globalRes = await client.query(SELECT_GLOBAL_DAILY_TOKENS_SQL);
-      globalTokensToday = globalRes.rows[0]?.total_tokens ?? 0;
+      const globalTokensToday = globalRes.rows[0]?.total_tokens ?? 0;
       const callerRes = isAnonymous
         ? await client.query(SELECT_ANON_DAILY_TOKENS_SQL, [anonKey])
         : await client.query(SELECT_USER_DAILY_TOKENS_SQL, [userId]);
-      callerTokensToday = callerRes.rows[0]?.total_tokens ?? 0;
-    }
+      const callerTokensToday = callerRes.rows[0]?.total_tokens ?? 0;
 
-    const capCheck = checkSpendCap({ isAnonymous, callerTokensToday, globalTokensToday });
-    if (!capCheck.allowed) {
-      return NextResponse.json({
-        ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
-        fallbackNotice: "Daily AI limit reached — here is a simple step instead.",
-        tokensUsed: { prompt: 0, completion: 0 },
-      });
+      const capCheck = checkSpendCap({ isAnonymous, callerTokensToday, globalTokensToday });
+      if (!capCheck.allowed) {
+        return NextResponse.json({
+          ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
+          fallbackNotice: "Daily AI limit reached — here is a simple step instead.",
+          tokensUsed: { prompt: 0, completion: 0 },
+        });
+      }
     }
+  } catch (dbErr) {
+    console.error("[restart-coach] DB cap check skipped:", dbErr?.message);
+    dbReady = false;
+  }
 
+  try {
     const coach = await callRestartCoach({
       title: piiTitle.sanitized,
       stoppingSpot: piiSpot.sanitized,
@@ -116,14 +121,16 @@ export async function POST(req) {
       problem: piiProblem.sanitized,
     });
 
-    if (client) {
-      await client.query(INSERT_AI_USAGE_SQL, [
-        userId,
-        anonKey,
-        "restart_coach",
-        coach.promptTokens,
-        coach.completionTokens,
-      ]);
+    if (dbReady && client) {
+      await client
+        .query(INSERT_AI_USAGE_SQL, [
+          userId,
+          anonKey,
+          "restart_coach",
+          coach.promptTokens,
+          coach.completionTokens,
+        ])
+        .catch(() => {});
     }
 
     if (!coach.valid) {
@@ -152,7 +159,8 @@ export async function POST(req) {
       retried: coach.retried,
       tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
     });
-  } catch {
+  } catch (aiErr) {
+    console.error("[restart-coach] Sarvam error:", aiErr?.message);
     return NextResponse.json({
       ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
       tokensUsed: { prompt: 0, completion: 0 },
