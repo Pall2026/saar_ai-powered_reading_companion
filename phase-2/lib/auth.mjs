@@ -22,6 +22,22 @@ export function isValidUsername(username) {
   return /^[a-z0-9_.-]{3,24}$/.test(normalizeUsername(username));
 }
 
+export const ALLOWED_SHELF_STATUSES = [
+  "want_to_read",
+  "reading",
+  "paused",
+  "completed",
+  "abandoned",
+];
+
+export function isValidShelfStatus(status) {
+  return ALLOWED_SHELF_STATUSES.includes(status);
+}
+
+export function isAdultConfirmed(value) {
+  return value === true;
+}
+
 export function isValidPassword(password) {
   return typeof password === "string" && password.length >= 6 && password.length <= 128;
 }

@@ -4,8 +4,10 @@ import {
   buildCoverUrl,
   filterUserShelf,
   hashPassword,
+  isAdultConfirmed,
   isRateLimited,
   isValidPassword,
+  isValidShelfStatus,
   isValidUsername,
   signSessionToken,
   verifyPassword,
@@ -53,6 +55,22 @@ test("users only see their own shelf rows", () => {
   assert.deepEqual(filterUserShelf(rows, "user-a").map((r) => r.book_id), ["b1", "b3"]);
   assert.deepEqual(filterUserShelf(rows, "user-b").map((r) => r.book_id), ["b2"]);
   assert.deepEqual(filterUserShelf(rows, null), []);
+});
+
+test("shelf status accepts want_to_read alongside reading, paused, completed, abandoned", () => {
+  assert.equal(isValidShelfStatus("want_to_read"), true);
+  assert.equal(isValidShelfStatus("reading"), true);
+  assert.equal(isValidShelfStatus("paused"), true);
+  assert.equal(isValidShelfStatus("completed"), true);
+  assert.equal(isValidShelfStatus("abandoned"), true);
+  assert.equal(isValidShelfStatus("unknown_status"), false);
+});
+
+test("signup requires explicit 18+ confirmation on the server", () => {
+  assert.equal(isAdultConfirmed(true), true);
+  assert.equal(isAdultConfirmed(false), false);
+  assert.equal(isAdultConfirmed("true"), false);
+  assert.equal(isAdultConfirmed(undefined), false);
 });
 
 test("buildCoverUrl builds Open Library cover URL or returns null for fallback", () => {

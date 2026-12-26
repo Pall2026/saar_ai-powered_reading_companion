@@ -3,6 +3,7 @@ import pg from "pg";
 import { cookies } from "next/headers";
 import {
   hashPassword,
+  isAdultConfirmed,
   isRateLimited,
   isValidPassword,
   isValidUsername,
@@ -50,7 +51,7 @@ export async function GET() {
 }
 
 export async function POST(req) {
-  const { action, username: rawUsername, password } = (await req.json()) ?? {};
+  const { action, username: rawUsername, password, isAdult } = (await req.json()) ?? {};
 
   if (action === "logout") {
     const res = NextResponse.json({ ok: true, user: null });
@@ -91,6 +92,12 @@ export async function POST(req) {
     }
 
     if (action === "signup") {
+      if (!isAdultConfirmed(isAdult)) {
+        return NextResponse.json(
+          { error: "Please confirm that you are 18 or older to create a shelf." },
+          { status: 400 }
+        );
+      }
       const existing = await client.query(
         `SELECT id FROM users WHERE lower(username) = $1 LIMIT 1`,
         [username]

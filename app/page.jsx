@@ -14,57 +14,55 @@ const MARIGOLD_SOFT = "#fdf0d5";
 
 const AVOID_OPTIONS = [
   { id: "violence", label: "Violence" },
-  { id: "suicide", label: "Suicide / self-harm" },
-  { id: "abuse", label: "Abuse" },
+  { id: "death", label: "Death" },
   { id: "illness", label: "Illness" },
-  { id: "death", label: "Death / grief" },
-  { id: "war", label: "War / persecution" },
+  { id: "abuse", label: "Abuse" },
+  { id: "suicide", label: "Suicide" },
+  { id: "war", label: "War" },
 ];
 
 const QUESTIONS = {
-  stuck: {
+  putDown: {
     step: 2,
-    prompt: "Where do you get stuck?",
+    prompt: "When do you usually put a book down?",
     options: [
-      { value: "focus", label: "Phone & distractions win" },
-      { value: "slow_book", label: "The book feels slow or dense" },
-      { value: "sleepy", label: "Eye strain or sleepiness" },
-      { value: "guilt", label: "Guilt about unfinished books" },
+      { value: "before_begin", label: "Before I begin" },
+      { value: "first_pages", label: "In the first few pages" },
+      { value: "halfway", label: "Halfway" },
+      { value: "after_break", label: "After a break" },
+      { value: "not_sure", label: "Not sure" },
     ],
   },
   want: {
     step: 3,
-    prompt: "What do you want from a book now?",
+    prompt: "What do you want from your next book?",
     options: [
-      { value: "comfort", label: "Comfort & calm", genre: "light_fiction" },
-      { value: "page_turner", label: "A fast page-turner", genre: "thriller" },
-      { value: "short_win", label: "A short, easy win", genre: "short_stories" },
-      { value: "real_life", label: "An inspiring real-life story", genre: "biography" },
-      { value: "habits", label: "Focus & better habits", genre: "self_growth" },
+      { value: "relax", label: "To relax", genre: "light_fiction" },
+      { value: "feel_something", label: "To feel something", genre: "biography" },
+      { value: "learn_something", label: "To learn something", genre: "self_growth" },
+      { value: "get_hooked", label: "To get hooked", genre: "thriller" },
     ],
   },
-  hook: {
-    step: 4,
-    prompt: "Something you couldn't stop watching or reading?",
+  time: {
+    step: 5,
+    prompt: "How long can you read on a normal day?",
     options: [
-      { value: "Cozy slice-of-life drama", label: "Cozy slice-of-life drama" },
-      { value: "Fast murder mystery or thriller", label: "Fast mystery or thriller" },
-      { value: "Heartwarming everyday Indian stories", label: "Everyday Indian stories" },
-      { value: "True documentary or inspiring memoir", label: "Documentary or memoir" },
+      { value: 5, label: "5 min" },
+      { value: 15, label: "15 min" },
+      { value: 30, label: "30 min" },
+      { value: 10, label: "It changes" },
     ],
   },
 };
 
 const SHELF_GROUPS = [
+  { key: "want_to_read", label: "Want to read" },
   { key: "reading", label: "Reading" },
   { key: "paused", label: "Paused" },
-  { key: "completed", label: "Completed" },
-  { key: "abandoned", label: "Abandoned" },
+  { key: "completed", label: "Finished" },
+  { key: "abandoned", label: "Dropped" },
 ];
 
-/**
- * Shows Open Library cover when available, or a designed title + author paper cover fallback.
- */
 function BookCover({ book, width = 76, height = 112 }) {
   const [broken, setBroken] = useState(false);
 
@@ -138,17 +136,18 @@ function BookCover({ book, width = 76, height = 112 }) {
 }
 
 export default function SaarApp() {
-  // screen: "q1" | "restart" | "restart_done" | "q2" | "q3" | "q4" | "q5" | "results" | "home"
+  // screen: "q1" | "restart" | "restart_done" | "q2" | "q3" | "q4" | "q5" | "q6" | "results" | "home"
   const [screen, setScreen] = useState("q1");
 
-  // Auth & shelf state (persisted in Neon Postgres)
+  // Auth & shelf state
   const [user, setUser] = useState(null);
   const [shelf, setShelf] = useState([]);
   const [readToday, setReadToday] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState("signup"); // "signup" | "login"
+  const [authMode, setAuthMode] = useState("signup");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [isAdult, setIsAdult] = useState(false);
   const [authError, setAuthError] = useState(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [pendingBook, setPendingBook] = useState(null);
@@ -159,17 +158,18 @@ export default function SaarApp() {
   const [restartSpot, setRestartSpot] = useState("");
   const [restartOther, setRestartOther] = useState("");
 
-  // Discovery answers
-  const [stuck, setStuck] = useState("");
-  const [stuckOther, setStuckOther] = useState("");
+  // 6-step discovery answers
+  const [putDown, setPutDown] = useState("");
+  const [q2Other, setQ2Other] = useState("");
   const [want, setWant] = useState("");
   const [genres, setGenres] = useState([]);
-  const [wantOther, setWantOther] = useState("");
-  const [hook, setHook] = useState("");
-  const [hookOther, setHookOther] = useState("");
-  const [dailyMinutes, setDailyMinutes] = useState(10);
-  const [avoid, setAvoid] = useState([]);
+  const [q3Other, setQ3Other] = useState("");
+  const [enjoyed, setEnjoyed] = useState("");
+  const [q4Other, setQ4Other] = useState("");
+  const [dailyMinutes, setDailyMinutes] = useState(15);
   const [q5Other, setQ5Other] = useState("");
+  const [avoid, setAvoid] = useState([]);
+  const [q6Other, setQ6Other] = useState("");
 
   // Results state
   const [picks, setPicks] = useState([]);
@@ -189,7 +189,6 @@ export default function SaarApp() {
     setReadToday(Boolean(data.readToday));
   }
 
-  // Restore session & shelf on mount
   useEffect(() => {
     let active = true;
     async function restore() {
@@ -203,7 +202,7 @@ export default function SaarApp() {
           setScreen("home");
         }
       } catch {
-        // Ignore network errors gracefully
+        // Ignore gracefully
       }
     }
     restore();
@@ -212,7 +211,7 @@ export default function SaarApp() {
     };
   }, []);
 
-  async function saveBookToShelf(bookId, status = "reading") {
+  async function saveBookToShelf(bookId, status = "want_to_read") {
     setSavingId(bookId);
     try {
       const res = await fetch("/api/shelf", {
@@ -233,22 +232,27 @@ export default function SaarApp() {
       setPendingBook(book);
       setAuthError(null);
       setAuthMode("signup");
+      setIsAdult(false);
       setAuthModalOpen(true);
       return;
     }
-    const ok = await saveBookToShelf(book.id, "reading");
+    const ok = await saveBookToShelf(book.id, "want_to_read");
     if (ok) setScreen("home");
   }
 
   async function handleAuthSubmit(e) {
     e.preventDefault();
+    if (authMode === "signup" && !isAdult) {
+      setAuthError("Please confirm that you are 18 or older to create a shelf.");
+      return;
+    }
     setAuthLoading(true);
     setAuthError(null);
     try {
       const res = await fetch("/api/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: authMode, username, password }),
+        body: JSON.stringify({ action: authMode, username, password, isAdult }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not sign in.");
@@ -258,7 +262,7 @@ export default function SaarApp() {
       if (pendingBook) {
         const target = pendingBook;
         setPendingBook(null);
-        await saveBookToShelf(target.id, "reading");
+        await saveBookToShelf(target.id, "want_to_read");
       } else {
         await refreshShelf();
       }
@@ -293,16 +297,17 @@ export default function SaarApp() {
 
   function resetFlow() {
     setScreen("q1");
-    setStuck("");
-    setStuckOther("");
+    setPutDown("");
+    setQ2Other("");
     setWant("");
     setGenres([]);
-    setWantOther("");
-    setHook("");
-    setHookOther("");
-    setDailyMinutes(10);
-    setAvoid([]);
+    setQ3Other("");
+    setEnjoyed("");
+    setQ4Other("");
+    setDailyMinutes(15);
     setQ5Other("");
+    setAvoid([]);
+    setQ6Other("");
     setPicks([]);
     setDismissedIds([]);
     setDismissFeedback({});
@@ -316,7 +321,7 @@ export default function SaarApp() {
     setDistress(null);
     setScreen("results");
 
-    const combinedNote = [stuckOther, wantOther, hook, hookOther, q5Other]
+    const combinedNote = [q2Other, q3Other, enjoyed, q4Other, q5Other, q6Other]
       .map((s) => String(s || "").trim())
       .filter(Boolean)
       .join(". ");
@@ -328,8 +333,8 @@ export default function SaarApp() {
         body: JSON.stringify({
           userId: user?.id ?? null,
           lang: "en",
-          friction: stuck || "focus",
-          feeling: want || "comfort",
+          friction: putDown || "not_sure",
+          feeling: want || "relax",
           genres,
           dailyMinutes,
           avoid,
@@ -371,15 +376,19 @@ export default function SaarApp() {
   }
 
   const visiblePicks = picks.filter((b) => !dismissedIds.includes(b.id));
-  const currentBook = shelf.find((b) => b.status === "reading") ?? shelf[0] ?? null;
+  const currentBook =
+    shelf.find((b) => b.status === "reading") ??
+    shelf.find((b) => b.status === "want_to_read") ??
+    shelf[0] ??
+    null;
 
   const stepNumber =
     screen === "q1" || screen === "restart" ? 1 :
     screen === "q2" ? 2 :
     screen === "q3" ? 3 :
     screen === "q4" ? 4 :
-    screen === "q5" ? 5 : 5;
-  const progressPct = Math.round((stepNumber / 5) * 100);
+    screen === "q5" ? 5 : 6;
+  const progressPct = Math.round((stepNumber / 6) * 100);
 
   return (
     <div style={s.shell}>
@@ -406,6 +415,7 @@ export default function SaarApp() {
                   else if (screen === "q2") setScreen("q3");
                   else if (screen === "q3") setScreen("q4");
                   else if (screen === "q4") setScreen("q5");
+                  else if (screen === "q5") setScreen("q6");
                   else loadPicks([]);
                 }}
                 style={s.skipBtn}
@@ -422,7 +432,7 @@ export default function SaarApp() {
           </div>
         )}
 
-        {/* HOME: current book, one next step, I read today, shelf by status, Find me another book */}
+        {/* HOME */}
         {screen === "home" && (
           <section style={s.block}>
             {currentBook ? (
@@ -515,17 +525,17 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* SCREEN 1 */}
+        {/* Q1 */}
         {screen === "q1" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>1 of 5</p>
-            <h1 style={s.heading}>Restart a book you left, or find a new one?</h1>
+            <p style={s.stepLabel}>1 of 6</p>
+            <h1 style={s.heading}>Where shall we start?</h1>
             <div style={s.options}>
               <button type="button" onClick={() => setScreen("restart")} style={s.optionBtn}>
-                Restart a book I left
+                Finish a book I left
               </button>
               <button type="button" onClick={() => setScreen("q2")} style={s.optionBtn}>
-                Find a new book
+                Find something new
               </button>
             </div>
             <label style={s.otherLabel}>Something else</label>
@@ -538,7 +548,7 @@ export default function SaarApp() {
             />
             {restartOther.trim() && (
               <button type="button" onClick={() => setScreen("q2")} style={{ ...s.primaryBtn, marginTop: 14 }}>
-                Continue
+                Next
               </button>
             )}
           </section>
@@ -631,21 +641,21 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* SCREEN 2 */}
+        {/* Q2 */}
         {screen === "q2" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>2 of 5</p>
-            <h1 style={s.heading}>{QUESTIONS.stuck.prompt}</h1>
+            <p style={s.stepLabel}>2 of 6</p>
+            <h1 style={s.heading}>{QUESTIONS.putDown.prompt}</h1>
             <div style={s.options}>
-              {QUESTIONS.stuck.options.map((opt) => (
+              {QUESTIONS.putDown.options.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   onClick={() => {
-                    setStuck(opt.value);
+                    setPutDown(opt.value);
                     setScreen("q3");
                   }}
-                  style={{ ...s.optionBtn, ...(stuck === opt.value ? s.optionSelected : {}) }}
+                  style={{ ...s.optionBtn, ...(putDown === opt.value ? s.optionSelected : {}) }}
                 >
                   {opt.label}
                 </button>
@@ -654,8 +664,8 @@ export default function SaarApp() {
             <label style={s.otherLabel}>Something else</label>
             <input
               type="text"
-              value={stuckOther}
-              onChange={(e) => setStuckOther(e.target.value)}
+              value={q2Other}
+              onChange={(e) => setQ2Other(e.target.value)}
               placeholder="Write in your own words..."
               style={s.input}
             />
@@ -668,10 +678,10 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* SCREEN 3 */}
+        {/* Q3 */}
         {screen === "q3" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>3 of 5</p>
+            <p style={s.stepLabel}>3 of 6</p>
             <h1 style={s.heading}>{QUESTIONS.want.prompt}</h1>
             <div style={s.options}>
               {QUESTIONS.want.options.map((opt) => (
@@ -692,8 +702,8 @@ export default function SaarApp() {
             <label style={s.otherLabel}>Something else</label>
             <input
               type="text"
-              value={wantOther}
-              onChange={(e) => setWantOther(e.target.value)}
+              value={q3Other}
+              onChange={(e) => setQ3Other(e.target.value)}
               placeholder="Describe the feeling you want..."
               style={s.input}
             />
@@ -706,32 +716,27 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* SCREEN 4 */}
+        {/* Q4 */}
         {screen === "q4" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>4 of 5</p>
-            <h1 style={s.heading}>{QUESTIONS.hook.prompt}</h1>
-            <div style={s.options}>
-              {QUESTIONS.hook.options.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => {
-                    setHook(opt.value);
-                    setScreen("q5");
-                  }}
-                  style={{ ...s.optionBtn, ...(hook === opt.value ? s.optionSelected : {}) }}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <p style={s.stepLabel}>4 of 6</p>
+            <h1 style={s.heading}>What have you enjoyed lately?</h1>
+            <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED }}>
+              A show, film, video or book
+            </p>
+            <textarea
+              rows={3}
+              value={enjoyed}
+              onChange={(e) => setEnjoyed(e.target.value)}
+              placeholder="Write whatever came to mind..."
+              style={{ ...s.input, minHeight: 92 }}
+            />
             <label style={s.otherLabel}>Something else</label>
             <input
               type="text"
-              value={hookOther}
-              onChange={(e) => setHookOther(e.target.value)}
-              placeholder="Name a show, movie, or book you loved..."
+              value={q4Other}
+              onChange={(e) => setQ4Other(e.target.value)}
+              placeholder="Anything else you'd like to mention..."
               style={s.input}
             />
             <div style={s.footerRow}>
@@ -743,28 +748,49 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* SCREEN 5 */}
+        {/* Q5 */}
         {screen === "q5" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>5 of 5</p>
-            <h1 style={s.heading}>Easy time per day, and things to avoid</h1>
-
-            <p style={s.subLabel}>Easy time on a busy day</p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-              {[5, 10, 20].map((m) => (
+            <p style={s.stepLabel}>5 of 6</p>
+            <h1 style={s.heading}>{QUESTIONS.time.prompt}</h1>
+            <div style={s.options}>
+              {QUESTIONS.time.options.map((opt) => (
                 <button
-                  key={m}
+                  key={opt.label}
                   type="button"
-                  onClick={() => setDailyMinutes(m)}
-                  style={{ ...s.chipBtn, ...(dailyMinutes === m ? s.optionSelected : {}) }}
+                  onClick={() => {
+                    setDailyMinutes(opt.value);
+                    setScreen("q6");
+                  }}
+                  style={{ ...s.optionBtn, ...(dailyMinutes === opt.value ? s.optionSelected : {}) }}
                 >
-                  {m} min
+                  {opt.label}
                 </button>
               ))}
             </div>
+            <label style={s.otherLabel}>Something else</label>
+            <input
+              type="text"
+              value={q5Other}
+              onChange={(e) => setQ5Other(e.target.value)}
+              placeholder="Write in your own words..."
+              style={s.input}
+            />
+            <div style={s.footerRow}>
+              <button type="button" onClick={() => setScreen("q4")} style={s.backBtn}>Back</button>
+              <button type="button" onClick={() => setScreen("q6")} style={{ ...s.primaryBtn, flex: 1 }}>
+                Next
+              </button>
+            </div>
+          </section>
+        )}
 
-            <p style={{ ...s.subLabel, marginTop: 22 }}>Anything you'd rather avoid? (optional)</p>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {/* Q6 */}
+        {screen === "q6" && (
+          <section style={s.block}>
+            <p style={s.stepLabel}>6 of 6</p>
+            <h1 style={s.heading}>Anything you'd rather avoid?</h1>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
               {AVOID_OPTIONS.map((opt) => {
                 const active = avoid.includes(opt.id);
                 return (
@@ -783,18 +809,16 @@ export default function SaarApp() {
                 );
               })}
             </div>
-
-            <label style={{ ...s.otherLabel, marginTop: 20 }}>Something else</label>
+            <label style={{ ...s.otherLabel, marginTop: 22 }}>Something else</label>
             <input
               type="text"
-              value={q5Other}
-              onChange={(e) => setQ5Other(e.target.value)}
-              placeholder="Anything else to keep in mind..."
+              value={q6Other}
+              onChange={(e) => setQ6Other(e.target.value)}
+              placeholder="Anything else to skip..."
               style={s.input}
             />
-
             <div style={s.footerRow}>
-              <button type="button" onClick={() => setScreen("q4")} style={s.backBtn}>Back</button>
+              <button type="button" onClick={() => setScreen("q5")} style={s.backBtn}>Back</button>
               <button type="button" onClick={() => loadPicks([])} style={{ ...s.primaryBtn, flex: 1 }}>
                 Show my picks
               </button>
@@ -846,7 +870,6 @@ export default function SaarApp() {
                 <h1 style={s.heading}>Your top pick</h1>
                 {goalReason && <p style={{ margin: "-6px 0 16px", fontSize: 14, color: MUTED }}>{goalReason}</p>}
 
-                {/* Main pick */}
                 {visiblePicks[0] && (
                   <article style={s.heroCard}>
                     <div style={{ display: "flex", gap: 14 }}>
@@ -883,7 +906,6 @@ export default function SaarApp() {
                   </article>
                 )}
 
-                {/* Up to 2 other picks */}
                 {visiblePicks.length > 1 && (
                   <div style={{ marginTop: 18 }}>
                     <p style={s.subLabel}>
@@ -942,7 +964,7 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* Username + password modal (NO email, NO phone) */}
+        {/* Username + password modal (NO email, NO phone; required 18+ checkbox on signup) */}
         {authModalOpen && (
           <div style={s.modalBackdrop} onClick={() => setAuthModalOpen(false)}>
             <form style={s.modalCard} onClick={(e) => e.stopPropagation()} onSubmit={handleAuthSubmit}>
@@ -977,6 +999,23 @@ export default function SaarApp() {
                 placeholder="At least 6 characters"
                 style={s.input}
               />
+              {authMode === "signup" && (
+                <>
+                  <p style={{ margin: "8px 0 0", fontSize: 12, color: MUTED }}>
+                    We can't recover a lost password.
+                  </p>
+                  <label style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12, fontSize: 14, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      required
+                      checked={isAdult}
+                      onChange={(e) => setIsAdult(e.target.checked)}
+                      style={{ width: 18, height: 18 }}
+                    />
+                    I am 18 or older
+                  </label>
+                </>
+              )}
               {authError && <p style={{ margin: "10px 0 0", fontSize: 13, color: "#a12f2f" }}>{authError}</p>}
               <button type="submit" disabled={authLoading} style={{ ...s.primaryBtn, width: "100%", marginTop: 14 }}>
                 {authLoading ? "..." : authMode === "signup" ? "Create shelf & save" : "Log in & save"}
@@ -1074,23 +1113,13 @@ const s = {
     fontSize: 15,
     boxSizing: "border-box",
   },
-  chipBtn: {
-    minHeight: 52,
-    borderRadius: 12,
-    border: `1.5px solid ${BORDER}`,
-    background: CARD,
-    color: INK,
-    fontSize: 15,
-    fontWeight: 600,
-    cursor: "pointer",
-  },
   avoidChip: {
-    minHeight: 42,
-    padding: "8px 14px",
+    minHeight: 44,
+    padding: "10px 16px",
     borderRadius: 999,
     border: `1.5px solid ${BORDER}`,
     color: INK,
-    fontSize: 14,
+    fontSize: 15,
     cursor: "pointer",
   },
   footerRow: { display: "flex", alignItems: "center", gap: 12, marginTop: 22 },

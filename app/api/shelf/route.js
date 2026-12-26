@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import pg from "pg";
 import { cookies } from "next/headers";
-import { buildCoverUrl, SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
-
-const ALLOWED_STATUSES = ["reading", "paused", "completed", "abandoned"];
+import { buildCoverUrl, isValidShelfStatus, SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 
 function getClient() {
   const connectionString = process.env.DATABASE_URL;
@@ -73,8 +71,8 @@ export async function POST(req) {
     return NextResponse.json({ error: "Not logged in." }, { status: 401 });
   }
 
-  const { bookId, status = "reading" } = (await req.json()) ?? {};
-  if (!bookId || !ALLOWED_STATUSES.includes(status)) {
+  const { bookId, status = "want_to_read" } = (await req.json()) ?? {};
+  if (!bookId || !isValidShelfStatus(status)) {
     return NextResponse.json({ error: "Valid bookId and status are required." }, { status: 400 });
   }
 
