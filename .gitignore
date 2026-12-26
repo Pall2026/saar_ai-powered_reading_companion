@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.DS_Store
+*.log
+
+# Ignore all env files except .env.example
+.env*
+!.env.example
+!phase-0/.env.example
+
+# Ignore legacy nested folder (do not delete)
+saar_ai-powered_reading_companion/

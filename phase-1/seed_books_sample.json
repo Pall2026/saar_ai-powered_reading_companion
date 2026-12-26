@@ -1,0 +1,29 @@
+[
+  {
+    "title": "The Alchemist",
+    "author": "Paulo Coelho",
+    "language": "en",
+    "page_count": 177,
+    "isbn10": "0062315005",
+    "format": "physical",
+    "summary": "A short, comforting story about a shepherd following his dream."
+  },
+  {
+    "title": "Godan",
+    "author": "Munshi Premchand",
+    "language": "hi",
+    "page_count": 320,
+    "isbn10": null,
+    "format": "physical",
+    "summary": "Classic Hindi novel portraying rural life, dignity, and resilience."
+  },
+  {
+    "title": "Rashmirathi",
+    "author": "Ramdhari Singh Dinkar",
+    "language": "hi",
+    "page_count": 152,
+    "isbn10": null,
+    "format": "physical",
+    "summary": "Powerful Hindi epic poem reflecting on courage and identity."
+  }
+]

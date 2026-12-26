@@ -1,0 +1,142 @@
+[
+  {
+    "title": "The Alchemist",
+    "author": "Paulo Coelho",
+    "language": "en",
+    "page_count": 177,
+    "isbn10": "0062315005",
+    "format": "physical",
+    "genres": ["light_fiction"],
+    "summary": "A warm, easy-to-read fable about a young shepherd chasing a dream across the desert."
+  },
+  {
+    "title": "Days at the Morisaki Bookshop",
+    "author": "Satoshi Yagisawa",
+    "language": "en",
+    "page_count": 160,
+    "isbn10": "0063278677",
+    "format": "physical",
+    "genres": ["light_fiction"],
+    "summary": "Cozy, comforting story about healing, quiet mornings, and falling back in love with books."
+  },
+  {
+    "title": "The Little Prince",
+    "author": "Antoine de Saint-Exupéry",
+    "language": "en",
+    "page_count": 96,
+    "isbn10": "0156012197",
+    "format": "physical",
+    "genres": ["light_fiction", "short_stories"],
+    "summary": "A gentle, quick classic about friendship and seeing the world with wonder."
+  },
+  {
+    "title": "The Room on the Roof",
+    "author": "Ruskin Bond",
+    "language": "en",
+    "page_count": 160,
+    "isbn10": "0143333380",
+    "format": "physical",
+    "genres": ["light_fiction"],
+    "summary": "A breezy, nostalgic coming-of-age story set in Dehradun with crisp, effortless writing."
+  },
+  {
+    "title": "Malgudi Days",
+    "author": "R. K. Narayan",
+    "language": "en",
+    "page_count": 264,
+    "isbn10": "0143039652",
+    "format": "physical",
+    "genres": ["light_fiction", "short_stories"],
+    "summary": "Bite-sized, funny, heartwarming stories of everyday Indian town life — perfect for 10-minute reads."
+  },
+  {
+    "title": "Tuesdays with Morrie",
+    "author": "Mitch Albom",
+    "language": "en",
+    "page_count": 192,
+    "isbn10": "076790592X",
+    "format": "physical",
+    "genres": ["biography", "self_growth"],
+    "summary": "Short, moving conversations between a former student and his wise old professor."
+  },
+  {
+    "title": "Atomic Habits",
+    "author": "James Clear",
+    "language": "en",
+    "page_count": 320,
+    "isbn10": "0735211299",
+    "format": "physical",
+    "genres": ["self_growth"],
+    "summary": "Practical, punchy guide to building tiny daily habits — including reading again."
+  },
+  {
+    "title": "And Then There Were None",
+    "author": "Agatha Christie",
+    "language": "en",
+    "page_count": 272,
+    "isbn10": "0062073486",
+    "format": "physical",
+    "genres": ["thriller"],
+    "summary": "A fast-moving page-turner that makes you forget to check your phone."
+  },
+  {
+    "title": "The Silent Patient",
+    "author": "Alex Michaelides",
+    "language": "en",
+    "page_count": 336,
+    "isbn10": "1250301696",
+    "format": "physical",
+    "genres": ["thriller"],
+    "summary": "Gripping psychological thriller with short chapters designed for late-night reading."
+  },
+  {
+    "title": "Wings of Fire",
+    "author": "A. P. J. Abdul Kalam",
+    "language": "en",
+    "page_count": 180,
+    "isbn10": "8173711461",
+    "format": "physical",
+    "genres": ["biography", "self_growth"],
+    "summary": "Inspiring, simple autobiography of Dr. Kalam's journey from Rameswaram to space science."
+  },
+  {
+    "title": "Rashmirathi",
+    "author": "Ramdhari Singh Dinkar",
+    "language": "hi",
+    "page_count": 152,
+    "isbn10": null,
+    "format": "physical",
+    "genres": ["hindi_classics"],
+    "summary": "साहस, सम्मान और आत्मबल पर आधारित सशक्त और सरल हिंदी काव्य।"
+  },
+  {
+    "title": "Mansarovar (Selected Stories)",
+    "author": "Munshi Premchand",
+    "language": "hi",
+    "page_count": 180,
+    "isbn10": null,
+    "format": "physical",
+    "genres": ["hindi_classics", "short_stories"],
+    "summary": "छोटी, दिल को छू जाने वाली कहानियाँ — रोज़ 10 मिनट में एक कहानी।"
+  },
+  {
+    "title": "Gunahon Ka Devta",
+    "author": "Dharamvir Bharati",
+    "language": "hi",
+    "page_count": 312,
+    "isbn10": null,
+    "format": "physical",
+    "genres": ["hindi_classics", "light_fiction"],
+    "summary": "इलाहाबाद की पृष्ठभूमि में कोमल प्रेम और संवेदनाओं से भरा कालजयी उपन्यास।"
+  },
+  {
+    "title": "Godan",
+    "author": "Munshi Premchand",
+    "language": "hi",
+    "page_count": 320,
+    "isbn10": null,
+    "format": "physical",
+    "genres": ["hindi_classics"],
+    "summary": "भारतीय ग्रामीण जीवन, संघर्ष और गरिमा की सबसे प्रभावशाली हिंदी रचना।"
+  }
+]
