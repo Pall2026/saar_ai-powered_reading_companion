@@ -468,6 +468,11 @@ export default function SaarApp() {
       if (rawAccepted) setChallengeAcceptedDay(rawAccepted);
       const rawName = window.localStorage.getItem("saar_reader_name_v1");
       if (rawName) setReaderName(rawName);
+      const rawLocalShelf = window.localStorage.getItem("saar_local_shelf_v1");
+      if (rawLocalShelf) {
+        const parsed = JSON.parse(rawLocalShelf);
+        if (Array.isArray(parsed) && parsed.length > 0) setShelf(parsed);
+      }
     } catch {
       // Ignore storage errors
     }
@@ -532,7 +537,39 @@ export default function SaarApp() {
     };
   }, []);
 
+  function persistLocalShelf(nextShelf) {
+    setShelf(nextShelf);
+    try {
+      window.localStorage.setItem("saar_local_shelf_v1", JSON.stringify(nextShelf));
+    } catch {}
+  }
+
+  function upsertLocalBook(entry) {
+    setShelf((prev) => {
+      const idx = prev.findIndex((b) => b.book_id === entry.book_id);
+      const next = idx >= 0
+        ? prev.map((b, i) => (i === idx ? { ...b, ...entry } : b))
+        : [entry, ...prev];
+      try {
+        window.localStorage.setItem("saar_local_shelf_v1", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }
+
   async function saveBookToShelf(bookId, status = "want_to_read", extra = {}) {
+    if (!user) {
+      setShelf((prev) => {
+        const next = prev.map((b) =>
+          b.book_id === bookId ? { ...b, status, ...extra } : b
+        );
+        try {
+          window.localStorage.setItem("saar_local_shelf_v1", JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      return true;
+    }
     setSavingId(bookId);
     try {
       const res = await fetch("/api/shelf", {
@@ -797,12 +834,21 @@ export default function SaarApp() {
       stoppingSpot: restartSpot.trim(),
     };
     if (!user) {
-      setPendingRestart(payload);
-      setPendingBook(null);
-      setAuthError(null);
-      setAuthMode("signup");
-      setIsAdult(false);
-      setAuthModalOpen(true);
+      const localId = restartEditingId || `local-${Date.now()}`;
+      upsertLocalBook({
+        book_id: localId,
+        title: payload.title,
+        author: payload.author || "",
+        cover_id: payload.coverId ?? null,
+        coverUrl: restartCoverUrl ?? null,
+        page_count: payload.pageCount ?? null,
+        stopping_spot: payload.stoppingSpot || "",
+        status: "reading",
+        current_page: 0,
+      });
+      setRestartSavedBookId(localId);
+      setRestartEditingId(null);
+      setScreen("home");
       return;
     }
     const savedId = await saveRestartToShelf(payload);
@@ -820,6 +866,41 @@ export default function SaarApp() {
   }
 
   async function handleGoalAction(book, action, unit = goalUnitDraft, target = goalTargetDraft, currentPage = null) {
+    if (!user) {
+      const completed = action === "complete";
+      const skipped = action === "skip";
+      const todayKey = getIstDateString();
+      setShelf((prev) => {
+        const next = prev.map((b) =>
+          b.book_id === book.book_id
+            ? {
+                ...b,
+                current_page: Number.isFinite(Number(currentPage)) && currentPage !== null ? Number(currentPage) : b.current_page,
+                todayGoal: {
+                  goal_day_ist: todayKey,
+                  goal_unit: unit,
+                  goal_target: Number(target) || 2,
+                  completed: completed || Boolean(b.todayGoal?.completed),
+                  skipped,
+                },
+              }
+            : b
+        );
+        try {
+          window.localStorage.setItem("saar_local_shelf_v1", JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      if (completed) {
+        if (!readToday) {
+          setReadToday(true);
+          setDaysReadThisWeek((d) => Math.min(7, d + 1));
+          setTotalDaysRead((d) => d + 1);
+        }
+      }
+      setEditingGoal(false);
+      return;
+    }
     const res = await fetch("/api/goals", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -874,11 +955,19 @@ export default function SaarApp() {
 
   async function handleAddToShelf(book) {
     if (!user) {
-      setPendingBook(book);
-      setAuthError(null);
-      setAuthMode("signup");
-      setIsAdult(false);
-      setAuthModalOpen(true);
+      upsertLocalBook({
+        book_id: book.id,
+        title: book.title,
+        author: book.author || "",
+        cover_id: book.cover_id ?? null,
+        coverUrl: book.coverUrl ?? null,
+        page_count: book.page_count ?? null,
+        summary: book.summary ?? "",
+        content_note: book.content_note ?? null,
+        status: "want_to_read",
+        current_page: 0,
+      });
+      setScreen("home");
       return;
     }
     const ok = await saveBookToShelf(book.id, "want_to_read");
@@ -1196,7 +1285,7 @@ export default function SaarApp() {
                 My shelf
               </button>
             )}
-            {user && screen === "home" && (
+            {screen === "home" && (
               <span style={{ fontSize: 14, color: MUTED, fontWeight: 500 }}>
                 Cookie jar: {countCookiesInJar(shelf)}
               </span>
@@ -2195,12 +2284,28 @@ export default function SaarApp() {
                         stoppingSpot: restartSpot.trim(),
                       };
                       if (!user) {
-                        setPendingRestart(payload);
-                        setPendingBook(null);
-                        setAuthError(null);
-                        setAuthMode("signup");
-                        setIsAdult(false);
-                        setAuthModalOpen(true);
+                        const localId = restartSavedBookId || restartEditingId || `local-${Date.now()}`;
+                        upsertLocalBook({
+                          book_id: localId,
+                          title: payload.title,
+                          author: payload.author || "",
+                          cover_id: payload.coverId ?? null,
+                          coverUrl: restartCoverUrl ?? null,
+                          page_count: payload.pageCount ?? null,
+                          stopping_spot: payload.stoppingSpot || "",
+                          status: "reading",
+                          current_page: 0,
+                        });
+                        setRestartSavedBookId(localId);
+                        if (!readToday) {
+                          setReadToday(true);
+                          setDaysReadThisWeek((d) => Math.min(7, d + 1));
+                          setTotalDaysRead((d) => d + 1);
+                        }
+                        setRestartDoneToday(true);
+                        setShowReflection(true);
+                        setReflectionSaved(false);
+                        setReflectionText("");
                         return;
                       }
                       const savedId = restartSavedBookId || (await saveRestartToShelf(payload));
@@ -2959,8 +3064,8 @@ export default function SaarApp() {
           </div>
         )}
 
-        {/* Material Design 3 Expressive Bottom Navigation Bar (logged-in views) */}
-        {user && ["home", "library", "saved", "profile"].includes(screen) && (
+        {/* Material Design 3 Expressive Bottom Navigation Bar */}
+        {["home", "library", "saved", "profile"].includes(screen) && (
           <nav className="saar-m3-nav" aria-label="Main navigation">
             {[
               { id: "home", label: "Home" },
