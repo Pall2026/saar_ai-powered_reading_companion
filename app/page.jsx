@@ -507,6 +507,9 @@ export default function SaarApp() {
   const [justAddedBook, setJustAddedBook] = useState(null);
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [troubleMessage, setTroubleMessage] = useState("");
+  const [addingTheme, setAddingTheme] = useState(false);
+  const [newThemeDraft, setNewThemeDraft] = useState("");
+  const [showBellToast, setShowBellToast] = useState(false);
 
   // 6-step discovery answers
   const [bookKind, setBookKind] = useState("");
@@ -1386,9 +1389,94 @@ export default function SaarApp() {
               </button>
             )}
             {screen === "home" && (
-              <span style={{ fontSize: 13, color: MUTED, fontWeight: 500 }}>
-                {readerName.trim() ? `Hi, ${readerName.trim()}` : "Daily challenge"}
-              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, position: "relative" }}>
+                <button
+                  type="button"
+                  aria-label="Reminders"
+                  onClick={() => {
+                    setShowBellToast((v) => !v);
+                  }}
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: "50%",
+                    border: `1px solid ${BORDER}`,
+                    background: CARD,
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                    position: "relative",
+                    padding: 0,
+                  }}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={INK} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                  </svg>
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute",
+                      top: 7,
+                      right: 7,
+                      width: 7,
+                      height: 7,
+                      borderRadius: "50%",
+                      background: MARIGOLD,
+                      border: `1.5px solid ${CARD}`,
+                    }}
+                  />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Profile"
+                  onClick={() => {
+                    setShowBellToast(false);
+                    setScreen("profile");
+                  }}
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: "50%",
+                    border: `1px solid rgba(154,91,14,0.28)`,
+                    background: MARIGOLD_SOFT,
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                    padding: 0,
+                  }}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={MARIGOLD} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
+                  </svg>
+                </button>
+                {showBellToast && (
+                  <div
+                    role="status"
+                    style={{
+                      position: "absolute",
+                      top: 44,
+                      right: 0,
+                      width: 220,
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      background: CARD,
+                      border: `1px solid ${BORDER}`,
+                      boxShadow: "0 10px 26px rgba(46,33,18,0.14)",
+                      fontSize: 12,
+                      color: INK,
+                      lineHeight: 1.4,
+                      zIndex: 50,
+                    }}
+                  >
+                    <strong>Today&apos;s reminder</strong>
+                    <p style={{ margin: "4px 0 0", color: MUTED }}>
+                      A few calm pages keep your habit growing.
+                    </p>
+                  </div>
+                )}
+              </div>
             )}
             {screen !== "profile_intro" && screen !== "book_added" && screen !== "results" && screen !== "restart_done" && screen !== "restart" && screen !== "restart_time" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
               <button
@@ -1883,6 +1971,52 @@ export default function SaarApp() {
                         </>
                       )}
                     </div>
+
+                    {/* Tomorrow's challenge preview card */}
+                    {!activeGoal.completed && !range.isLastChunk && (() => {
+                      const next = computeChallengeRange(range.endPage, targetPages, bookTotalPages);
+                      return (
+                        <div
+                          style={{
+                            ...s.heroCard,
+                            padding: "12px 14px",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 12,
+                          }}
+                        >
+                          <div
+                            aria-hidden="true"
+                            style={{
+                              width: 34,
+                              height: 34,
+                              borderRadius: 10,
+                              background: MARIGOLD_SOFT,
+                              display: "grid",
+                              placeItems: "center",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={MARIGOLD} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <rect x="3" y="4" width="18" height="18" rx="2" />
+                              <line x1="16" y1="2" x2="16" y2="6" />
+                              <line x1="8" y1="2" x2="8" y2="6" />
+                              <line x1="3" y1="10" x2="21" y2="10" />
+                            </svg>
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <p style={{ margin: 0, fontSize: 11, fontWeight: 600, color: MUTED }}>
+                              Tomorrow&apos;s challenge
+                            </p>
+                            <p style={{ margin: "2px 0 0", fontSize: 15, fontWeight: 700, color: INK }}>
+                              {next.startPage === next.endPage
+                                ? `Read page ${next.startPage}`
+                                : `Read pages ${next.startPage}–${next.endPage}`}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* Your Reading Jar card */}
                     <div
@@ -2907,34 +3041,52 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* Q4 — clean taste lookup without "Something else" */}
+        {/* Q4 — clean taste lookup matching reference mockup */}
         {screen === "q4" && (
           <section style={s.block}>
             <p style={s.stepLabel}>3 of 6</p>
             <h1 style={s.heading}>What have you enjoyed lately?</h1>
-            <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED }}>
-              A show, film, video or book
+            <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED, lineHeight: 1.45 }}>
+              We&apos;ll use this to understand your taste and find books you might enjoy.
             </p>
-            <input
-              type="text"
-              value={enjoyed}
-              onChange={(e) => {
-                const next = e.target.value;
-                setEnjoyed(next);
-                if (next.trim().toLowerCase() !== tasteLastCheckedRef.current) {
-                  setTasteTag(null);
-                  setTasteDistress(null);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && enjoyed.trim()) {
-                  e.preventDefault();
-                  checkEnjoyedTaste(enjoyed);
-                }
-              }}
-              placeholder="e.g. Panchayat, Dark, Atomic Habits"
-              style={s.input}
-            />
+            <div style={{ position: "relative" }}>
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke={MUTED}
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                style={{ position: "absolute", left: 13, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}
+              >
+                <circle cx="11" cy="11" r="7" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input
+                type="text"
+                value={enjoyed}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setEnjoyed(next);
+                  if (next.trim().toLowerCase() !== tasteLastCheckedRef.current) {
+                    setTasteTag(null);
+                    setTasteDistress(null);
+                    setAddingTheme(false);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && enjoyed.trim()) {
+                    e.preventDefault();
+                    checkEnjoyedTaste(enjoyed);
+                  }
+                }}
+                placeholder="Search a show, film, video or book"
+                style={{ ...s.input, paddingLeft: 40 }}
+              />
+            </div>
             {tasteLoading && (
               <p style={{ margin: "8px 0 0", fontSize: 13, color: MUTED }}>
                 Looking that up...
@@ -2951,105 +3103,161 @@ export default function SaarApp() {
             )}
 
             {tasteTag && (
-              <div style={{ ...s.card, marginTop: 14, padding: 14 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0 }}>
-                    <span
+              <>
+                {/* Matched title card */}
+                <div style={{ ...s.heroCard, marginTop: 14, padding: 12 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div
+                      aria-hidden="true"
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        padding: "5px 10px",
-                        borderRadius: 999,
+                        width: 48,
+                        height: 48,
+                        borderRadius: 12,
                         background: MARIGOLD_SOFT,
-                        color: MARIGOLD,
-                        fontSize: 13,
-                        fontWeight: 600,
+                        border: "1px solid rgba(154,91,14,0.22)",
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                        fontSize: 22,
                       }}
                     >
-                      {tasteTag.title} · {tasteTag.type}
-                    </span>
+                      {tasteTag.type === "series"
+                        ? "📺"
+                        : tasteTag.type === "film"
+                          ? "🎬"
+                          : tasteTag.type === "video"
+                            ? "▶️"
+                            : tasteTag.type === "book"
+                              ? "📖"
+                              : "✨"}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                        {tasteTag.title}
+                      </p>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          marginTop: 5,
+                          padding: "3px 9px",
+                          borderRadius: 999,
+                          background: MARIGOLD_SOFT,
+                          color: MARIGOLD,
+                          fontSize: 11,
+                          fontWeight: 600,
+                        }}
+                      >
+                        {tasteTag.type === "series"
+                          ? "TV Series"
+                          : tasteTag.type === "film"
+                            ? "Film"
+                            : tasteTag.type === "video"
+                              ? "Video / Channel"
+                              : tasteTag.type === "book"
+                                ? "Book"
+                                : "Unknown"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTasteEditing((v) => !v)}
+                      title="Edit title or type"
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: "50%",
+                        border: `1px solid ${BORDER}`,
+                        background: MARIGOLD_SOFT,
+                        color: MARIGOLD,
+                        display: "grid",
+                        placeItems: "center",
+                        fontSize: 13,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        flexShrink: 0,
+                        padding: 0,
+                      }}
+                    >
+                      {tasteEditing ? "×" : "✓"}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setTasteEditing((v) => !v)}
-                    style={{ ...s.skipBtn, fontSize: 13, color: MARIGOLD, padding: 0, fontWeight: 600 }}
-                  >
-                    {tasteEditing ? "Done" : "Edit"}
-                  </button>
+
+                  {tasteEditing && (
+                    <div style={{ marginTop: 10, display: "grid", gap: 8, paddingTop: 10, borderTop: `1px solid ${BORDER}` }}>
+                      <input
+                        type="text"
+                        value={tasteTag.title}
+                        onChange={(e) => setTasteTag({ ...tasteTag, title: e.target.value })}
+                        placeholder="Title"
+                        style={s.input}
+                      />
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {["book", "series", "film", "video", "unknown"].map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() =>
+                              setTasteTag({
+                                ...tasteTag,
+                                type: t,
+                                confidence: "high",
+                                qualities: t === "unknown" ? [] : tasteTag.qualities,
+                              })
+                            }
+                            style={{
+                              ...s.dismissBtn,
+                              textTransform: "capitalize",
+                              border: `1px solid ${tasteTag.type === t ? MARIGOLD : BORDER}`,
+                              background: tasteTag.type === t ? MARIGOLD_SOFT : CARD,
+                              color: tasteTag.type === t ? MARIGOLD : INK,
+                              fontWeight: tasteTag.type === t ? 600 : 500,
+                            }}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {tasteTag.type !== "unknown" && tasteTag.confidence !== "high" && !tasteEditing && (
+                    <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${BORDER}` }}>
+                      <p style={{ margin: "0 0 8px", fontSize: 13, color: MUTED }}>
+                        Not quite sure which kind — which one is it?
+                      </p>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {["book", "series", "film", "video"].map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setTasteTag({ ...tasteTag, type: t, confidence: "high" })}
+                            style={{
+                              ...s.dismissBtn,
+                              textTransform: "capitalize",
+                              border: `1px solid ${tasteTag.type === t ? MARIGOLD : BORDER}`,
+                              background: tasteTag.type === t ? MARIGOLD_SOFT : CARD,
+                              color: tasteTag.type === t ? MARIGOLD : INK,
+                              fontWeight: tasteTag.type === t ? 600 : 500,
+                            }}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {tasteEditing && (
-                  <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
-                    <input
-                      type="text"
-                      value={tasteTag.title}
-                      onChange={(e) => setTasteTag({ ...tasteTag, title: e.target.value })}
-                      placeholder="Title"
-                      style={s.input}
-                    />
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                      {["book", "series", "film", "video", "unknown"].map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() =>
-                            setTasteTag({
-                              ...tasteTag,
-                              type: t,
-                              confidence: "high",
-                              qualities: t === "unknown" ? [] : tasteTag.qualities,
-                            })
-                          }
-                          style={{
-                            ...s.dismissBtn,
-                            textTransform: "capitalize",
-                            border: `1px solid ${tasteTag.type === t ? MARIGOLD : BORDER}`,
-                            background: tasteTag.type === t ? MARIGOLD_SOFT : CARD,
-                            color: tasteTag.type === t ? MARIGOLD : INK,
-                            fontWeight: tasteTag.type === t ? 600 : 500,
-                          }}
-                        >
-                          {t}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {tasteTag.type !== "unknown" && tasteTag.confidence !== "high" && !tasteEditing && (
-                  <div style={{ marginTop: 12 }}>
-                    <p style={{ margin: "0 0 8px", fontSize: 13, color: MUTED }}>
-                      Not quite sure which kind — which one is it?
+                {/* Themes card */}
+                {tasteTag.type !== "unknown" && (
+                  <div style={{ ...s.heroCard, marginTop: 12, padding: 14 }}>
+                    <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: INK }}>
+                      Is this what you enjoyed about it?
                     </p>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                      {["book", "series", "film", "video"].map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => setTasteTag({ ...tasteTag, type: t, confidence: "high" })}
-                          style={{
-                            ...s.dismissBtn,
-                            textTransform: "capitalize",
-                            border: `1px solid ${tasteTag.type === t ? MARIGOLD : BORDER}`,
-                            background: tasteTag.type === t ? MARIGOLD_SOFT : CARD,
-                            color: tasteTag.type === t ? MARIGOLD : INK,
-                            fontWeight: tasteTag.type === t ? 600 : 500,
-                          }}
-                        >
-                          {t}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {tasteTag.qualities.length > 0 && (
-                  <div style={{ marginTop: 12 }}>
-                    <p style={{ margin: "0 0 8px", fontSize: 13, color: MUTED }}>
-                      What did you like? Remove what doesn&apos;t fit.
+                    <p style={{ margin: "2px 0 10px", fontSize: 12, color: MUTED }}>
+                      Select or edit the themes that fit.
                     </p>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
                       {tasteTag.qualities.map((q) => (
                         <button
                           key={q}
@@ -3063,22 +3271,75 @@ export default function SaarApp() {
                           title="Tap to remove"
                           style={{
                             ...s.dismissBtn,
-                            padding: "4px 10px",
+                            padding: "5px 11px",
                             fontSize: 12,
-                            background: "#F5F0E6",
-                            border: `1px solid ${BORDER}`,
+                            fontWeight: 600,
+                            background: MARIGOLD_SOFT,
+                            border: `1px solid rgba(154,91,14,0.28)`,
                             color: INK,
                           }}
                         >
-                          {capitalizeFirst(q)} ×
+                          {capitalizeFirst(q)} ✓
                         </button>
                       ))}
                     </div>
+
+                    {addingTheme ? (
+                      <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                        <input
+                          type="text"
+                          value={newThemeDraft}
+                          onChange={(e) => setNewThemeDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && newThemeDraft.trim()) {
+                              e.preventDefault();
+                              const clean = capitalizeFirst(newThemeDraft.trim());
+                              if (clean && !tasteTag.qualities.includes(clean)) {
+                                setTasteTag({ ...tasteTag, qualities: [...tasteTag.qualities, clean] });
+                              }
+                              setNewThemeDraft("");
+                              setAddingTheme(false);
+                            }
+                          }}
+                          placeholder="e.g. Fast pacing"
+                          style={{ ...s.input, flex: 1, minHeight: 36, padding: "6px 10px", fontSize: 13 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const clean = capitalizeFirst(newThemeDraft.trim());
+                            if (clean && !tasteTag.qualities.includes(clean)) {
+                              setTasteTag({ ...tasteTag, qualities: [...tasteTag.qualities, clean] });
+                            }
+                            setNewThemeDraft("");
+                            setAddingTheme(false);
+                          }}
+                          style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD, fontWeight: 600 }}
+                        >
+                          Add
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setAddingTheme(true)}
+                        style={{
+                          ...s.dismissBtn,
+                          marginTop: 10,
+                          padding: "5px 12px",
+                          fontSize: 12,
+                          color: MUTED,
+                          borderStyle: "dashed",
+                        }}
+                      >
+                        + Add another theme
+                      </button>
+                    )}
                   </div>
                 )}
 
                 {tasteTag.type === "unknown" && (
-                  <div style={{ marginTop: 12 }}>
+                  <div style={{ ...s.heroCard, marginTop: 12, padding: 14 }}>
                     <label style={{ ...s.otherLabel, marginTop: 0 }}>
                       {tasteTag.fallback
                         ? "Couldn't check just now — what did you like about it?"
@@ -3093,7 +3354,7 @@ export default function SaarApp() {
                     />
                   </div>
                 )}
-              </div>
+              </>
             )}
 
             <div style={s.footerRow}>
