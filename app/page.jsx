@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { filterPii } from "../phase-2/pii_filter.mjs";
 import { detectDistress } from "../phase-2/distress_filter.mjs";
 
@@ -55,8 +55,19 @@ const QUESTIONS = {
   },
 };
 
+const SHELF_GROUPS = [
+  { key: "reading", label: "Reading" },
+  { key: "paused", label: "Paused" },
+  { key: "completed", label: "Completed" },
+  { key: "abandoned", label: "Abandoned" },
+];
+
+/**
+ * Shows Open Library cover when available, or a designed title + author paper cover fallback.
+ */
 function BookCover({ book, width = 76, height = 112 }) {
   const [broken, setBroken] = useState(false);
+
   if (book?.coverUrl && !broken) {
     return (
       <img
@@ -77,37 +88,73 @@ function BookCover({ book, width = 76, height = 112 }) {
       />
     );
   }
+
   return (
     <div
+      data-testid="cover-fallback"
       style={{
         width,
         height,
         borderRadius: 10,
-        border: `1px solid ${BORDER}`,
-        background: MARIGOLD_SOFT,
+        border: `1.5px solid ${MARIGOLD}`,
+        background: `linear-gradient(160deg, ${MARIGOLD_SOFT} 0%, ${CARD} 100%)`,
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
-        padding: 10,
+        padding: 8,
         boxSizing: "border-box",
         flexShrink: 0,
       }}
     >
-      <span style={{ fontSize: 22, fontWeight: 700, color: MARIGOLD }}>
-        {(book?.title ?? "S").slice(0, 1).toUpperCase()}
-      </span>
-      <span style={{ fontSize: 10, color: INK, lineHeight: 1.25 }}>
-        {(book?.title ?? "").slice(0, 26)}
-      </span>
+      <div
+        style={{
+          fontSize: width >= 76 ? 11 : 9,
+          fontWeight: 700,
+          color: INK,
+          lineHeight: 1.2,
+          display: "-webkit-box",
+          WebkitLineClamp: 3,
+          WebkitBoxOrient: "vertical",
+          overflow: "hidden",
+        }}
+      >
+        {book?.title ?? "Untitled"}
+      </div>
+      <div
+        style={{
+          fontSize: width >= 76 ? 9 : 8,
+          color: MUTED,
+          borderTop: `1px solid ${BORDER}`,
+          paddingTop: 4,
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}
+      >
+        {book?.author ?? ""}
+      </div>
     </div>
   );
 }
 
-export default function SaarFirstFlow() {
-  // screen: "q1" | "restart" | "restart_done" | "q2" | "q3" | "q4" | "q5" | "results"
+export default function SaarApp() {
+  // screen: "q1" | "restart" | "restart_done" | "q2" | "q3" | "q4" | "q5" | "results" | "home"
   const [screen, setScreen] = useState("q1");
 
-  // Restart path state (never invents details about their book)
+  // Auth & shelf state (persisted in Neon Postgres)
+  const [user, setUser] = useState(null);
+  const [shelf, setShelf] = useState([]);
+  const [readToday, setReadToday] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState("signup"); // "signup" | "login"
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [pendingBook, setPendingBook] = useState(null);
+  const [savingId, setSavingId] = useState(null);
+
+  // Restart path state
   const [restartTitle, setRestartTitle] = useState("");
   const [restartSpot, setRestartSpot] = useState("");
   const [restartOther, setRestartOther] = useState("");
@@ -133,6 +180,112 @@ export default function SaarFirstFlow() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [distress, setDistress] = useState(null);
+
+  async function refreshShelf() {
+    const res = await fetch("/api/shelf");
+    if (!res.ok) return;
+    const data = await res.json();
+    setShelf(data.books ?? []);
+    setReadToday(Boolean(data.readToday));
+  }
+
+  // Restore session & shelf on mount
+  useEffect(() => {
+    let active = true;
+    async function restore() {
+      try {
+        const res = await fetch("/api/auth");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data.user) {
+          setUser(data.user);
+          await refreshShelf();
+          setScreen("home");
+        }
+      } catch {
+        // Ignore network errors gracefully
+      }
+    }
+    restore();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function saveBookToShelf(bookId, status = "reading") {
+    setSavingId(bookId);
+    try {
+      const res = await fetch("/api/shelf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookId, status }),
+      });
+      if (!res.ok) return false;
+      await refreshShelf();
+      return true;
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function handleAddToShelf(book) {
+    if (!user) {
+      setPendingBook(book);
+      setAuthError(null);
+      setAuthMode("signup");
+      setAuthModalOpen(true);
+      return;
+    }
+    const ok = await saveBookToShelf(book.id, "reading");
+    if (ok) setScreen("home");
+  }
+
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const res = await fetch("/api/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: authMode, username, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not sign in.");
+      setUser(data.user);
+      setAuthModalOpen(false);
+      setPassword("");
+      if (pendingBook) {
+        const target = pendingBook;
+        setPendingBook(null);
+        await saveBookToShelf(target.id, "reading");
+      } else {
+        await refreshShelf();
+      }
+      setScreen("home");
+    } catch (err) {
+      setAuthError(err.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleLogout() {
+    await fetch("/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "logout" }),
+    });
+    setUser(null);
+    setShelf([]);
+    setReadToday(false);
+    setScreen("q1");
+  }
+
+  async function handleReadToday() {
+    const res = await fetch("/api/read-today", { method: "POST" });
+    if (res.ok) setReadToday(true);
+  }
 
   function toggleAvoid(id) {
     setAvoid((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -173,6 +326,7 @@ export default function SaarFirstFlow() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          userId: user?.id ?? null,
           lang: "en",
           friction: stuck || "focus",
           feeling: want || "comfort",
@@ -208,19 +362,23 @@ export default function SaarFirstFlow() {
   }
 
   function markNotForMe(bookId, reason) {
-    const nextDismissed = [...dismissedIds, bookId];
-    setDismissedIds(nextDismissed);
+    setDismissedIds((prev) => [...prev, bookId]);
     setDismissFeedback((prev) => ({ ...prev, [bookId]: reason }));
   }
 
+  function isOnShelf(bookId) {
+    return shelf.some((b) => b.book_id === bookId);
+  }
+
   const visiblePicks = picks.filter((b) => !dismissedIds.includes(b.id));
+  const currentBook = shelf.find((b) => b.status === "reading") ?? shelf[0] ?? null;
+
   const stepNumber =
     screen === "q1" || screen === "restart" ? 1 :
     screen === "q2" ? 2 :
     screen === "q3" ? 3 :
     screen === "q4" ? 4 :
     screen === "q5" ? 5 : 5;
-
   const progressPct = Math.round((stepNumber / 5) * 100);
 
   return (
@@ -229,30 +387,135 @@ export default function SaarFirstFlow() {
         {/* Minimal header */}
         <header style={s.header}>
           <span style={s.brand}>Saar</span>
-          {screen !== "results" && screen !== "restart_done" && (
-            <button
-              type="button"
-              onClick={() => {
-                if (screen === "q1" || screen === "restart") setScreen("q2");
-                else if (screen === "q2") setScreen("q3");
-                else if (screen === "q3") setScreen("q4");
-                else if (screen === "q4") setScreen("q5");
-                else loadPicks([]);
-              }}
-              style={s.skipBtn}
-            >
-              Skip
-            </button>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {user && screen !== "home" && (
+              <button type="button" onClick={() => setScreen("home")} style={s.skipBtn}>
+                My shelf
+              </button>
+            )}
+            {user && screen === "home" && (
+              <button type="button" onClick={handleLogout} style={s.skipBtn}>
+                Log out ({user.username})
+              </button>
+            )}
+            {screen !== "results" && screen !== "restart_done" && screen !== "home" && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (screen === "q1" || screen === "restart") setScreen("q2");
+                  else if (screen === "q2") setScreen("q3");
+                  else if (screen === "q3") setScreen("q4");
+                  else if (screen === "q4") setScreen("q5");
+                  else loadPicks([]);
+                }}
+                style={s.skipBtn}
+              >
+                Skip
+              </button>
+            )}
+          </div>
         </header>
 
-        {screen !== "results" && screen !== "restart_done" && (
+        {screen !== "results" && screen !== "restart_done" && screen !== "home" && (
           <div style={s.progressTrack}>
             <div style={{ ...s.progressFill, width: `${progressPct}%` }} />
           </div>
         )}
 
-        {/* SCREEN 1: Restart or Find a new one */}
+        {/* HOME: current book, one next step, I read today, shelf by status, Find me another book */}
+        {screen === "home" && (
+          <section style={s.block}>
+            {currentBook ? (
+              <div style={s.heroCard}>
+                <p style={{ ...s.stepLabel, marginBottom: 10 }}>Your current book</p>
+                <div style={{ display: "flex", gap: 14 }}>
+                  <BookCover book={currentBook} width={78} height={114} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <h1 style={{ margin: 0, fontSize: 20, lineHeight: 1.25 }}>{currentBook.title}</h1>
+                    <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
+                      {currentBook.author}{currentBook.page_count ? ` · ${currentBook.page_count}p` : ""}
+                    </p>
+                    <p style={{ margin: "10px 0 0", fontSize: 14, color: INK }}>
+                      Next step: <strong>Read {dailyGoalPages} pages today.</strong>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleReadToday}
+                  disabled={readToday}
+                  style={{
+                    ...s.primaryBtn,
+                    width: "100%",
+                    marginTop: 14,
+                    background: readToday ? "#4a6b53" : MARIGOLD,
+                  }}
+                >
+                  {readToday ? "Logged for today" : "I read today"}
+                </button>
+              </div>
+            ) : (
+              <div style={s.heroCard}>
+                <h1 style={{ ...s.heading, fontSize: 22, marginBottom: 8 }}>Your shelf is empty.</h1>
+                <p style={{ margin: 0, fontSize: 14, color: MUTED, lineHeight: 1.5 }}>
+                  Pick one gentle book to get started — no pressure to finish fast.
+                </p>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={resetFlow}
+              style={{ ...s.optionBtn, marginTop: 14, textAlign: "center", fontWeight: 600 }}
+            >
+              Find me another book
+            </button>
+
+            <div style={{ marginTop: 24, display: "grid", gap: 16 }}>
+              {SHELF_GROUPS.map(({ key, label }) => {
+                const items = shelf.filter((b) => b.status === key);
+                if (items.length === 0) return null;
+                return (
+                  <div key={key}>
+                    <p style={s.subLabel}>{label} ({items.length})</p>
+                    <div style={{ display: "grid", gap: 10 }}>
+                      {items.map((book) => (
+                        <article key={book.book_id} style={s.otherCard}>
+                          <div style={{ display: "flex", gap: 12 }}>
+                            <BookCover book={book} width={52} height={76} />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <h3 style={{ margin: 0, fontSize: 15 }}>{book.title}</h3>
+                              <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>{book.author}</p>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 8 }}>
+                                {SHELF_GROUPS.map((st) => (
+                                  <button
+                                    key={st.key}
+                                    type="button"
+                                    onClick={() => saveBookToShelf(book.book_id, st.key)}
+                                    style={{
+                                      ...s.dismissBtn,
+                                      background: book.status === st.key ? MARIGOLD_SOFT : PAPER,
+                                      borderColor: book.status === st.key ? MARIGOLD : BORDER,
+                                      fontWeight: book.status === st.key ? 700 : 400,
+                                    }}
+                                  >
+                                    {st.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* SCREEN 1 */}
         {screen === "q1" && (
           <section style={s.block}>
             <p style={s.stepLabel}>1 of 5</p>
@@ -274,14 +537,14 @@ export default function SaarFirstFlow() {
               style={s.input}
             />
             {restartOther.trim() && (
-              <button type="button" onClick={() => setScreen("q2")} style={s.primaryBtn}>
+              <button type="button" onClick={() => setScreen("q2")} style={{ ...s.primaryBtn, marginTop: 14 }}>
                 Continue
               </button>
             )}
           </section>
         )}
 
-        {/* RESTART PATH: user's unfinished book (never invent details) */}
+        {/* RESTART PATH */}
         {screen === "restart" && (
           <section style={s.block}>
             <p style={s.stepLabel}>Your unfinished book</p>
@@ -340,7 +603,7 @@ export default function SaarFirstFlow() {
           </section>
         )}
 
-        {/* RESTART RESULT: tiny step only, zero invented facts */}
+        {/* RESTART RESULT */}
         {screen === "restart_done" && (
           <section style={s.block}>
             <p style={s.stepLabel}>Your tiny next step</p>
@@ -368,7 +631,7 @@ export default function SaarFirstFlow() {
           </section>
         )}
 
-        {/* SCREEN 2: Where do you get stuck? */}
+        {/* SCREEN 2 */}
         {screen === "q2" && (
           <section style={s.block}>
             <p style={s.stepLabel}>2 of 5</p>
@@ -382,10 +645,7 @@ export default function SaarFirstFlow() {
                     setStuck(opt.value);
                     setScreen("q3");
                   }}
-                  style={{
-                    ...s.optionBtn,
-                    ...(stuck === opt.value ? s.optionSelected : {}),
-                  }}
+                  style={{ ...s.optionBtn, ...(stuck === opt.value ? s.optionSelected : {}) }}
                 >
                   {opt.label}
                 </button>
@@ -408,7 +668,7 @@ export default function SaarFirstFlow() {
           </section>
         )}
 
-        {/* SCREEN 3: What do you want from a book now? */}
+        {/* SCREEN 3 */}
         {screen === "q3" && (
           <section style={s.block}>
             <p style={s.stepLabel}>3 of 5</p>
@@ -423,10 +683,7 @@ export default function SaarFirstFlow() {
                     setGenres([opt.genre]);
                     setScreen("q4");
                   }}
-                  style={{
-                    ...s.optionBtn,
-                    ...(want === opt.value ? s.optionSelected : {}),
-                  }}
+                  style={{ ...s.optionBtn, ...(want === opt.value ? s.optionSelected : {}) }}
                 >
                   {opt.label}
                 </button>
@@ -449,7 +706,7 @@ export default function SaarFirstFlow() {
           </section>
         )}
 
-        {/* SCREEN 4: Something you couldn't stop watching or reading? */}
+        {/* SCREEN 4 */}
         {screen === "q4" && (
           <section style={s.block}>
             <p style={s.stepLabel}>4 of 5</p>
@@ -463,10 +720,7 @@ export default function SaarFirstFlow() {
                     setHook(opt.value);
                     setScreen("q5");
                   }}
-                  style={{
-                    ...s.optionBtn,
-                    ...(hook === opt.value ? s.optionSelected : {}),
-                  }}
+                  style={{ ...s.optionBtn, ...(hook === opt.value ? s.optionSelected : {}) }}
                 >
                   {opt.label}
                 </button>
@@ -489,7 +743,7 @@ export default function SaarFirstFlow() {
           </section>
         )}
 
-        {/* SCREEN 5: Easy time per day, and things to avoid */}
+        {/* SCREEN 5 */}
         {screen === "q5" && (
           <section style={s.block}>
             <p style={s.stepLabel}>5 of 5</p>
@@ -502,10 +756,7 @@ export default function SaarFirstFlow() {
                   key={m}
                   type="button"
                   onClick={() => setDailyMinutes(m)}
-                  style={{
-                    ...s.chipBtn,
-                    ...(dailyMinutes === m ? s.optionSelected : {}),
-                  }}
+                  style={{ ...s.chipBtn, ...(dailyMinutes === m ? s.optionSelected : {}) }}
                 >
                   {m} min
                 </button>
@@ -551,7 +802,7 @@ export default function SaarFirstFlow() {
           </section>
         )}
 
-        {/* RESULTS: 1 main pick + 2 others (or fewer) */}
+        {/* RESULTS */}
         {screen === "results" && (
           <section style={s.block}>
             {loading ? (
@@ -611,12 +862,18 @@ export default function SaarFirstFlow() {
                         </p>
                       </div>
                     </div>
-                    {visiblePicks[0].reason && (
-                      <p style={s.reasonText}>{visiblePicks[0].reason}</p>
-                    )}
+                    {visiblePicks[0].reason && <p style={s.reasonText}>{visiblePicks[0].reason}</p>}
                     {visiblePicks[0].content_note && (
                       <span style={s.noteBadge}>Content note: {visiblePicks[0].content_note}</span>
                     )}
+                    <button
+                      type="button"
+                      disabled={savingId === visiblePicks[0].id}
+                      onClick={() => handleAddToShelf(visiblePicks[0])}
+                      style={{ ...s.primaryBtn, width: "100%", marginTop: 14 }}
+                    >
+                      {isOnShelf(visiblePicks[0].id) ? "On my shelf — Open Home" : "Add to my shelf"}
+                    </button>
                     <div style={s.dismissRow}>
                       <span style={s.dismissLabel}>Not for me:</span>
                       <button type="button" onClick={() => markNotForMe(visiblePicks[0].id, "too_long")} style={s.dismissBtn}>Too long</button>
@@ -650,6 +907,14 @@ export default function SaarFirstFlow() {
                               )}
                             </div>
                           </div>
+                          <button
+                            type="button"
+                            disabled={savingId === book.id}
+                            onClick={() => handleAddToShelf(book)}
+                            style={{ ...s.optionBtn, width: "100%", marginTop: 10, minHeight: 44, padding: "10px 14px", fontSize: 14, textAlign: "center", fontWeight: 600 }}
+                          >
+                            {isOnShelf(book.id) ? "On my shelf — Open Home" : "Add to my shelf"}
+                          </button>
                           <div style={s.dismissRow}>
                             <span style={s.dismissLabel}>Not for me:</span>
                             <button type="button" onClick={() => markNotForMe(book.id, "too_long")} style={s.dismissBtn}>Too long</button>
@@ -675,6 +940,59 @@ export default function SaarFirstFlow() {
               </>
             )}
           </section>
+        )}
+
+        {/* Username + password modal (NO email, NO phone) */}
+        {authModalOpen && (
+          <div style={s.modalBackdrop} onClick={() => setAuthModalOpen(false)}>
+            <form style={s.modalCard} onClick={(e) => e.stopPropagation()} onSubmit={handleAuthSubmit}>
+              <h2 style={{ margin: "0 0 6px", fontSize: 20 }}>
+                {authMode === "signup" ? "Save to your shelf" : "Welcome back"}
+              </h2>
+              <p style={{ margin: "0 0 14px", fontSize: 13, color: MUTED }}>
+                Pick a username and password — no email or phone needed.
+              </p>
+              {pendingBook && (
+                <p style={{ margin: "0 0 12px", fontSize: 13, padding: "8px 10px", borderRadius: 10, background: MARIGOLD_SOFT }}>
+                  Saving: <strong>{pendingBook.title}</strong>
+                </p>
+              )}
+              <label style={{ ...s.otherLabel, marginTop: 0 }}>Username</label>
+              <input
+                type="text"
+                required
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="e.g. quiet_reader"
+                style={s.input}
+              />
+              <label style={{ ...s.otherLabel, marginTop: 12 }}>Password</label>
+              <input
+                type="password"
+                required
+                autoComplete={authMode === "signup" ? "new-password" : "current-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="At least 6 characters"
+                style={s.input}
+              />
+              {authError && <p style={{ margin: "10px 0 0", fontSize: 13, color: "#a12f2f" }}>{authError}</p>}
+              <button type="submit" disabled={authLoading} style={{ ...s.primaryBtn, width: "100%", marginTop: 14 }}>
+                {authLoading ? "..." : authMode === "signup" ? "Create shelf & save" : "Log in & save"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode(authMode === "signup" ? "login" : "signup");
+                  setAuthError(null);
+                }}
+                style={{ ...s.skipBtn, width: "100%", marginTop: 10, textAlign: "center" }}
+              >
+                {authMode === "signup" ? "Already have a shelf? Log in" : "New here? Create a shelf"}
+              </button>
+            </form>
+          </div>
         )}
       </main>
     </div>
@@ -704,17 +1022,12 @@ const s = {
     alignItems: "center",
     marginBottom: 14,
   },
-  brand: {
-    fontSize: 24,
-    fontWeight: 800,
-    letterSpacing: -0.5,
-    color: INK,
-  },
+  brand: { fontSize: 24, fontWeight: 800, letterSpacing: -0.5, color: INK },
   skipBtn: {
     border: "none",
     background: "transparent",
     color: MUTED,
-    fontSize: 15,
+    fontSize: 14,
     padding: "8px 4px",
     cursor: "pointer",
   },
@@ -732,20 +1045,8 @@ const s = {
     transition: "width 0.25s ease",
   },
   block: { display: "flex", flexDirection: "column" },
-  stepLabel: {
-    margin: "0 0 8px",
-    fontSize: 13,
-    fontWeight: 600,
-    color: MARIGOLD,
-    letterSpacing: 0.2,
-  },
-  heading: {
-    margin: "0 0 18px",
-    fontSize: 25,
-    lineHeight: 1.25,
-    fontWeight: 700,
-    color: INK,
-  },
+  stepLabel: { margin: "0 0 8px", fontSize: 13, fontWeight: 600, color: MARIGOLD },
+  heading: { margin: "0 0 18px", fontSize: 25, lineHeight: 1.25, fontWeight: 700, color: INK },
   options: { display: "grid", gap: 12 },
   optionBtn: {
     minHeight: 54,
@@ -759,24 +1060,9 @@ const s = {
     fontWeight: 500,
     cursor: "pointer",
   },
-  optionSelected: {
-    borderColor: MARIGOLD,
-    background: MARIGOLD_SOFT,
-  },
-  subLabel: {
-    margin: "0 0 10px",
-    fontSize: 14,
-    fontWeight: 600,
-    color: INK,
-  },
-  otherLabel: {
-    display: "block",
-    marginTop: 18,
-    marginBottom: 6,
-    fontSize: 13,
-    fontWeight: 600,
-    color: MUTED,
-  },
+  optionSelected: { borderColor: MARIGOLD, background: MARIGOLD_SOFT },
+  subLabel: { margin: "0 0 10px", fontSize: 14, fontWeight: 600, color: INK },
+  otherLabel: { display: "block", marginTop: 18, marginBottom: 6, fontSize: 13, fontWeight: 600, color: MUTED },
   input: {
     width: "100%",
     minHeight: 48,
@@ -807,12 +1093,7 @@ const s = {
     fontSize: 14,
     cursor: "pointer",
   },
-  footerRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: 12,
-    marginTop: 22,
-  },
+  footerRow: { display: "flex", alignItems: "center", gap: 12, marginTop: 22 },
   backBtn: {
     minHeight: 50,
     padding: "0 16px",
@@ -856,12 +1137,7 @@ const s = {
     fontSize: 11,
     fontWeight: 700,
   },
-  reasonText: {
-    margin: "12px 0 0",
-    fontSize: 14,
-    lineHeight: 1.45,
-    color: INK,
-  },
+  reasonText: { margin: "12px 0 0", fontSize: 14, lineHeight: 1.45, color: INK },
   noteBadge: {
     display: "inline-block",
     marginTop: 8,
@@ -900,5 +1176,24 @@ const s = {
     border: "1px solid #d99b9b",
     fontSize: 15,
     lineHeight: 1.45,
+  },
+  modalBackdrop: {
+    position: "fixed",
+    inset: 0,
+    background: "rgba(30, 27, 22, 0.45)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 16,
+    zIndex: 100,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 380,
+    background: CARD,
+    border: `1.5px solid ${BORDER}`,
+    borderRadius: 18,
+    padding: 20,
+    boxSizing: "border-box",
   },
 };

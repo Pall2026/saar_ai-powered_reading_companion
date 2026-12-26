@@ -5,6 +5,7 @@ import { filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { embedTexts, formatQueryForEmbedding, toPgVectorLiteral } from "../../../phase-3/embeddings.mjs";
 import { getCachedRec, rerankWithSarvam, setCachedRec } from "../../../phase-3/rec_reranker.mjs";
+import { buildCoverUrl } from "../../../phase-2/lib/auth.mjs";
 import {
   checkSpendCap,
   hashAnonIdentifier,
@@ -45,9 +46,7 @@ function attachCover(book, reason = "") {
   return {
     ...book,
     reason,
-    coverUrl: book.isbn10
-      ? `https://covers.openlibrary.org/b/isbn/${book.isbn10}-M.jpg?default=false`
-      : null,
+    coverUrl: buildCoverUrl(book.cover_id),
   };
 }
 
@@ -165,7 +164,7 @@ export async function POST(req) {
       params.push(queryVectorLiteral);
       const vecIdx = params.length;
       candidatesRes = await client.query(
-        `SELECT id, isbn10, title, author, language, page_count, format, summary, genres, source, content_note
+        `SELECT id, isbn10, cover_id, title, author, language, page_count, format, summary, genres, source, content_note
          FROM books
          WHERE ${where.join(" AND ")}
          ORDER BY (embedding IS NULL) ASC, embedding <=> $${vecIdx}::vector ASC
@@ -175,7 +174,7 @@ export async function POST(req) {
     } else {
       const orderBy = preferShort ? "page_count ASC, title ASC" : "title ASC";
       candidatesRes = await client.query(
-        `SELECT id, isbn10, title, author, language, page_count, format, summary, genres, source, content_note
+        `SELECT id, isbn10, cover_id, title, author, language, page_count, format, summary, genres, source, content_note
          FROM books
          WHERE ${where.join(" AND ")}
          ORDER BY ${orderBy}
