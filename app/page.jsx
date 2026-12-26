@@ -1634,7 +1634,19 @@ export default function SaarApp() {
         {/* HOME — Reading Challenge & Reading Jar dashboard (matches middle & right mockups) */}
         {screen === "home" && (
           <section style={{ ...s.block, paddingBottom: 92 }}>
-            {celebrationCard ? (
+            {celebrationCard ? (() => {
+              const pct = celebrationCard.totalPages > 0
+                ? Math.max(1, Math.min(100, Math.round((celebrationCard.page / celebrationCard.totalPages) * 100)))
+                : 0;
+              const progressRatio = computeCookieProgress(celebrationCard.page, celebrationCard.totalPages);
+              const earnedHeadline = celebrationCard.finished
+                ? "You earned a full cookie!"
+                : progressRatio >= 0.5
+                  ? "Over halfway to a full cookie!"
+                  : celebrationCard.totalPages > 0
+                    ? `${pct}% of your cookie baked`
+                    : "Your cookie is baking!";
+              return (
               <div className="saar-celebrate" style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
                 <div style={{ ...s.heroCard, padding: 18 }}>
                   <p style={{ margin: 0, fontSize: 20, fontWeight: 700, color: INK }}>
@@ -1648,10 +1660,15 @@ export default function SaarApp() {
                         : `Page ${celebrationCard.page}`}
                   </p>
                   <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-                    <HalfOrFullCookieSvg full={Boolean(celebrationCard.finished)} size={72} />
+                    <RoundCookieSvg
+                      progress={celebrationCard.finished ? 1 : progressRatio}
+                      chipCount={celebrationCard.chips}
+                      celebrating={Boolean(celebrationCard.finished)}
+                      size={78}
+                    />
                     <div>
-                      <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: INK }}>
-                        {celebrationCard.finished ? "You earned a full cookie!" : "You earned ½ a cookie!"}
+                      <p style={{ margin: 0, fontSize: 17, fontWeight: 700, color: INK }}>
+                        {earnedHeadline}
                       </p>
                       <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
                         {celebrationCard.daysThisWeek} {celebrationCard.daysThisWeek === 1 ? "day" : "days"} this week
@@ -1672,7 +1689,7 @@ export default function SaarApp() {
                       {countCookiesInJar(shelf)} / 5 books
                     </p>
                   </div>
-                  <ReadingJarSvg cookies={countCookiesInJar(shelf)} halfCookie={!celebrationCard.finished} width={72} height={86} />
+                  <ReadingJarSvg cookies={countCookiesInJar(shelf)} halfCookie={false} width={72} height={86} />
                 </div>
 
                 <button
@@ -1683,7 +1700,8 @@ export default function SaarApp() {
                   Nice
                 </button>
               </div>
-            ) : currentBook ? (
+              );
+            })() : currentBook ? (
               (() => {
                 const bookTotalPages = totalPagesOverrides[currentBook.book_id] ?? currentBook.page_count ?? 0;
                 const currentPage = Number(currentBook.current_page) || 0;
@@ -1886,7 +1904,7 @@ export default function SaarApp() {
                           Complete books to fill it with cookies!
                         </p>
                       </div>
-                      <ReadingJarSvg cookies={jarCount} halfCookie={Boolean(activeGoal.completed) && jarCount === 0} width={68} height={82} />
+                      <ReadingJarSvg cookies={jarCount} halfCookie={false} width={68} height={82} />
                       <div
                         style={{
                           padding: "8px 10px",
