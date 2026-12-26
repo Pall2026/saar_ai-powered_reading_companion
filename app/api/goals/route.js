@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import pg from "pg";
 import { cookies } from "next/headers";
+import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 
 const ALLOWED_UNITS = ["pages", "minutes", "chapter"];
@@ -25,12 +25,8 @@ export async function POST(req) {
   }
   const safeTarget = Math.max(1, Math.min(200, Math.round(Number(goalTarget) || 2)));
 
-  const client = new pg.Client({
-    connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false },
-  });
   try {
-    await client.connect();
+    const client = { query: queryWithRetry };
     const visible = await client.query(
       `SELECT id FROM books WHERE id = $1 AND (owner_id IS NULL OR owner_id = $2) LIMIT 1`,
       [bookId, session.userId]
@@ -71,8 +67,7 @@ export async function POST(req) {
 
     return NextResponse.json({ ok: true, goal: res.rows[0] });
   } catch (err) {
-    return NextResponse.json({ error: err?.message || "Could not update goal." }, { status: 500 });
-  } finally {
-    await client.end().catch(() => {});
+    console.error("[goals] error:", err?.message);
+    return NextResponse.json({ error: "Could not update goal right now." }, { status: 500 });
   }
 }

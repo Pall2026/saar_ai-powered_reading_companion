@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import pg from "pg";
 import { cookies } from "next/headers";
+import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import {
   hashPassword,
   isAdultConfirmed,
@@ -15,12 +15,6 @@ import {
   verifySessionToken,
 } from "../../../phase-2/lib/auth.mjs";
 import { hashAnonIdentifier } from "../../../phase-3/usage_guard.mjs";
-
-function getClient() {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) throw new Error("Missing DATABASE_URL.");
-  return new pg.Client({ connectionString, ssl: { rejectUnauthorized: false } });
-}
 
 function getIdentifierHash(req, username) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
@@ -70,9 +64,8 @@ export async function POST(req) {
     return NextResponse.json({ error: "Password must be at least 6 characters." }, { status: 400 });
   }
 
-  const client = getClient();
   try {
-    await client.connect();
+    const client = { query: queryWithRetry };
     const identifierHash = getIdentifierHash(req, username);
 
     // Rate-limit failed attempts per username+IP HMAC in last 15 minutes
@@ -141,8 +134,7 @@ export async function POST(req) {
 
     return NextResponse.json({ error: "Unknown auth action." }, { status: 400 });
   } catch (err) {
-    return NextResponse.json({ error: err?.message || "Auth error." }, { status: 500 });
-  } finally {
-    await client.end().catch(() => {});
+    console.error("[auth] DB error:", err?.message);
+    return NextResponse.json({ error: "Could not reach the database right now. Please try again." }, { status: 500 });
   }
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import pg from "pg";
 import { cookies } from "next/headers";
+import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
@@ -46,12 +46,8 @@ export async function POST(req) {
     });
   }
 
-  const client = new pg.Client({
-    connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false },
-  });
   try {
-    await client.connect();
+    const client = { query: queryWithRetry };
 
     let bookId = null;
     let isPrivate = false;
@@ -113,8 +109,7 @@ export async function POST(req) {
 
     return NextResponse.json({ ok: true, bookId, isPrivate, title, author, stoppingSpot });
   } catch (err) {
-    return NextResponse.json({ error: err?.message || "Could not save restart book." }, { status: 500 });
-  } finally {
-    await client.end().catch(() => {});
+    console.error("[restart-book] error:", err?.message);
+    return NextResponse.json({ error: "Could not save restart book right now." }, { status: 500 });
   }
 }

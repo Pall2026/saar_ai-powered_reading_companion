@@ -1,15 +1,9 @@
 import { NextResponse } from "next/server";
-import pg from "pg";
 import { cookies } from "next/headers";
+import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { buildCoverUrl, isValidShelfStatus, SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import { daysBetween, getIstDateString, suggestDailyGoal } from "../../../phase-2/lib/goals.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
-
-function getClient() {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) throw new Error("Missing DATABASE_URL.");
-  return new pg.Client({ connectionString, ssl: { rejectUnauthorized: false } });
-}
 
 async function getSessionUser() {
   try {
@@ -27,9 +21,8 @@ export async function GET() {
     return NextResponse.json({ error: "Not logged in." }, { status: 401 });
   }
 
-  const client = getClient();
   try {
-    await client.connect();
+    const client = { query: queryWithRetry };
     const shelfRes = await client.query(
       `SELECT ub.id AS shelf_id, ub.user_id, ub.book_id, ub.status, ub.current_page,
               ub.stopping_spot, ub.abandon_reason, ub.finish_feeling,
@@ -103,9 +96,8 @@ export async function GET() {
       daysReadThisWeek: weekRes.rows[0]?.days_this_week ?? 0,
     });
   } catch (err) {
-    return NextResponse.json({ error: err?.message || "Could not load shelf." }, { status: 500 });
-  } finally {
-    await client.end().catch(() => {});
+    console.error("[shelf] GET error:", err?.message);
+    return NextResponse.json({ error: "Could not load shelf right now." }, { status: 500 });
   }
 }
 
@@ -133,9 +125,8 @@ export async function POST(req) {
   const cleanAbandon = abandonReason ? filterPii(abandonReason).sanitized.trim() : null;
   const parsedPage = Number.isInteger(Number(currentPage)) && Number(currentPage) >= 0 ? Number(currentPage) : null;
 
-  const client = getClient();
   try {
-    await client.connect();
+    const client = { query: queryWithRetry };
     const visible = await client.query(
       `SELECT id FROM books WHERE id = $1 AND (owner_id IS NULL OR owner_id = $2) LIMIT 1`,
       [bookId, session.userId]
@@ -169,8 +160,7 @@ export async function POST(req) {
 
     return NextResponse.json({ ok: true, bookId, status });
   } catch (err) {
-    return NextResponse.json({ error: err?.message || "Could not save book." }, { status: 500 });
-  } finally {
-    await client.end().catch(() => {});
+    console.error("[shelf] POST error:", err?.message);
+    return NextResponse.json({ error: "Could not save book right now." }, { status: 500 });
   }
 }
