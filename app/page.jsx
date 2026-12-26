@@ -188,6 +188,12 @@ export default function SaarApp() {
   const [coachLoading, setCoachLoading] = useState(false);
   const [followupDraft, setFollowupDraft] = useState("");
   const [pushbackDraft, setPushbackDraft] = useState("");
+  // "English is hard" sentence explainer state
+  const [sentenceInput, setSentenceInput] = useState("");
+  const [explainResult, setExplainResult] = useState(null);
+  const [explainLoading, setExplainLoading] = useState(false);
+  const [explainError, setExplainError] = useState(null);
+  const [explainDone, setExplainDone] = useState(false);
 
   // 6-step discovery answers
   const [putDown, setPutDown] = useState("");
@@ -389,6 +395,37 @@ export default function SaarApp() {
     if (!res.ok) return null;
     await refreshShelf();
     return data.bookId ?? null;
+  }
+
+  async function handleExplainSentence() {
+    if (!sentenceInput.trim()) return;
+    setExplainLoading(true);
+    setExplainError(null);
+    setExplainResult(null);
+    setExplainDone(false);
+    try {
+      const res = await fetch("/api/explain-sentence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sentence: sentenceInput }),
+      });
+      const data = await res.json();
+      if (data.distress) {
+        setDistress({
+          emergency: data.emergency || "112",
+          helpline: data.helpline || "14416",
+          message: data.supportMessage,
+        });
+        setScreen("results");
+        return;
+      }
+      if (!res.ok) throw new Error(data.error || "Could not explain that sentence.");
+      setExplainResult(data);
+    } catch (err) {
+      setExplainError(err.message);
+    } finally {
+      setExplainLoading(false);
+    }
   }
 
   async function handleAddRestartToShelf() {
@@ -1078,6 +1115,20 @@ export default function SaarApp() {
               ))}
             </div>
 
+            <button
+              type="button"
+              onClick={() => {
+                setSentenceInput("");
+                setExplainResult(null);
+                setExplainError(null);
+                setExplainDone(false);
+                setScreen("english_help");
+              }}
+              style={{ ...s.skipBtn, marginTop: 10, fontSize: 13, color: MARIGOLD, fontWeight: 600 }}
+            >
+              English is hard? Help with one sentence
+            </button>
+
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q1")} style={s.backBtn}>Back</button>
               <button
@@ -1108,6 +1159,92 @@ export default function SaarApp() {
                 Show my step
               </button>
             </div>
+          </section>
+        )}
+
+        {/* ENGLISH IS HARD: one sentence explainer (max 60 words) */}
+        {screen === "english_help" && (
+          <section style={s.block}>
+            <button type="button" onClick={() => setScreen("restart")} style={{ ...s.skipBtn, alignSelf: "flex-start", paddingLeft: 0, marginBottom: 8 }}>
+              ← Back
+            </button>
+            <h1 style={s.heading}>Paste one sentence</h1>
+            <p style={{ margin: "-10px 0 14px", fontSize: 13, color: MUTED }}>
+              Max 60 words. Saar explains only this sentence — never the chapter.
+            </p>
+            <textarea
+              rows={3}
+              value={sentenceInput}
+              onChange={(e) => setSentenceInput(e.target.value)}
+              placeholder="Type or paste one tricky sentence..."
+              style={{ ...s.input, minHeight: 90 }}
+            />
+            <p style={{ margin: "6px 0 0", fontSize: 12, color: MUTED, textAlign: "right" }}>
+              {sentenceInput.trim() ? sentenceInput.trim().split(/\s+/).length : 0} / 60 words
+            </p>
+            {explainError && <p style={{ margin: "8px 0 0", fontSize: 13, color: "#a12f2f" }}>{explainError}</p>}
+            <button
+              type="button"
+              disabled={explainLoading || !sentenceInput.trim()}
+              onClick={handleExplainSentence}
+              style={{ ...s.primaryBtn, width: "100%", marginTop: 10 }}
+            >
+              {explainLoading ? "Explaining..." : "Explain this sentence"}
+            </button>
+
+            {explainResult && (
+              <div style={{ ...s.heroCard, marginTop: 16 }}>
+                <p style={{ margin: 0, fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>Easy English</p>
+                <p style={{ margin: "4px 0 0", fontSize: 15, lineHeight: 1.45 }}>{explainResult.easy_english}</p>
+
+                <p style={{ margin: "12px 0 0", fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>Hindi</p>
+                <p style={{ margin: "4px 0 0", fontSize: 15, lineHeight: 1.45 }}>{explainResult.hindi}</p>
+
+                {Array.isArray(explainResult.hard_words) && explainResult.hard_words.length > 0 && (
+                  <>
+                    <p style={{ margin: "12px 0 6px", fontSize: 12, color: MARIGOLD, fontWeight: 700 }}>2 hard words</p>
+                    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 14, display: "grid", gap: 4 }}>
+                      {explainResult.hard_words.map((hw, idx) => (
+                        <li key={idx}><strong>{hw.word}:</strong> {hw.meaning}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+
+                <div style={{ display: "grid", gap: 8, marginTop: 16 }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSentenceInput("");
+                      setExplainResult(null);
+                      setExplainError(null);
+                      setExplainDone(false);
+                    }}
+                    style={s.optionBtn}
+                  >
+                    Try the next paragraph
+                  </button>
+                  <button
+                    type="button"
+                    disabled={explainDone}
+                    onClick={async () => {
+                      if (user) {
+                        await fetch("/api/read-today", { method: "POST" });
+                        await refreshShelf();
+                      }
+                      setExplainDone(true);
+                    }}
+                    style={{
+                      ...s.primaryBtn,
+                      width: "100%",
+                      background: explainDone ? "#4a6b53" : MARIGOLD,
+                    }}
+                  >
+                    {explainDone ? "Saved as read today" : "I'm done"}
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         )}
 

@@ -41,15 +41,16 @@ export function buildRestartCoachPrompt({
   const system = [
     "You are Saar, a calm reading helper for adults in India restarting an unfinished book.",
     "Use everyday, plain words. Keep the ENTIRE reply (problem_line + all steps combined) under 40 words total.",
-    'Do NOT use the words or phrases: "comfort", "window", or "ease back in".',
+    'NEVER use these words/phrases: "continue", "keep reading", "comfort", "window", or "ease back in".',
     "Do NOT invent any plot details, characters, or content about the book.",
     "Do NOT diagnose medical/mental conditions and do NOT lecture or guilt the reader.",
     "If the reader mentions eye strain, headaches, or health issues, gently suggest seeing a doctor or eye specialist.",
     "If the reader expresses self-harm, suicidal thoughts, or severe crisis, set distress=true and respond briefly with care.",
-    "Fit the plan strictly to timeToday minutes (1–5 pages OR 3–15 minutes).",
-    "Return one short problem_line plus up to 3 short action steps.",
-    "If the reader's problem is genuinely unclear AND followupReply is empty, leave steps as [] and ask ONE short follow_up_question.",
-    'Respond with ONLY valid JSON: {"problem_line":"...","steps":["...","..."],"amount":3,"unit":"minutes","follow_up_question":null,"distress":false}',
+    `Use ONLY the reader's chosen time (${timeToday} minutes) — never pick a different number of minutes.`,
+    "Every step MUST state: (1) what to do, (2) which part of the book (e.g. stoppingPlace or page/paragraph), and (3) when to stop.",
+    "Return one short problem_line plus up to 3 short, specific action steps.",
+    "If the reader's problem is too vague (e.g. just 'stuck', 'hard', 'idk', or empty) AND followupReply is empty, leave steps as [] and ask ONE short follow_up_question first.",
+    'Respond with ONLY valid JSON: {"problem_line":"...","steps":["..."],"amount":' + timeToday + ',"unit":"minutes","follow_up_question":null,"distress":false}',
   ].join(" ");
 
   const user = JSON.stringify({
