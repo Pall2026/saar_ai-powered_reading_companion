@@ -510,6 +510,10 @@ export default function SaarApp() {
   const [explainError, setExplainError] = useState(null);
   const [explainDone, setExplainDone] = useState(false);
   const [explainSheetOpen, setExplainSheetOpen] = useState(false);
+  const [askExpanded, setAskExpanded] = useState(false);
+  const [askMessages, setAskMessages] = useState([]);
+  const askDragStartYRef = useRef(null);
+  const askScrollRef = useRef(null);
   const [showExplainHindi, setShowExplainHindi] = useState(false);
   const [stillHardLoading, setStillHardLoading] = useState(false);
   const [quoteDraft, setQuoteDraft] = useState("");
@@ -860,19 +864,27 @@ export default function SaarApp() {
     return data.bookId ?? null;
   }
 
-  async function handleExplainSentence() {
-    const clean = sentenceInput.trim();
+  async function handleExplainSentence(overrideText) {
+    const clean = String(overrideText ?? sentenceInput).trim();
     if (!clean) return;
     const wordCount = clean.split(/\s+/).length;
     if (wordCount > 60) {
       setExplainError("Please keep it under 60 words.");
       return;
     }
+    const userMsg = { id: `u-${Date.now()}`, role: "user", text: clean };
+    setAskMessages((prev) => [...prev, userMsg]);
+    setSentenceInput("");
     setExplainLoading(true);
     setExplainError(null);
     setExplainResult(null);
     setExplainDone(false);
     setShowExplainHindi(false);
+    setTimeout(() => {
+      if (askScrollRef.current) {
+        askScrollRef.current.scrollTop = askScrollRef.current.scrollHeight;
+      }
+    }, 30);
     try {
       const res = await fetch("/api/explain-sentence", {
         method: "POST",
@@ -892,10 +904,25 @@ export default function SaarApp() {
       }
       if (!res.ok) throw new Error(data.error || "Could not explain that right now.");
       setExplainResult(data);
+      const assistantMsg = {
+        id: `a-${Date.now()}`,
+        role: "assistant",
+        mode: data.mode || "line",
+        text: data.easy_english || "",
+        example: data.example || "",
+        hindi: data.hindi || "",
+        showHindi: false,
+      };
+      setAskMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
       setExplainError(err.message);
     } finally {
       setExplainLoading(false);
+      setTimeout(() => {
+        if (askScrollRef.current) {
+          askScrollRef.current.scrollTop = askScrollRef.current.scrollHeight;
+        }
+      }, 40);
     }
   }
 
@@ -5864,126 +5891,393 @@ export default function SaarApp() {
               </div>
             ) : null}
 
-            {/* Bottom panel for "Explain a word or line" */}
+            {/* In-context Ask Saar: bottom sheet on mobile, right-side drawer on desktop/tablet */}
             {explainSheetOpen && (
               <div
-                style={{
-                  position: "fixed",
-                  inset: 0,
-                  background: "rgba(30, 25, 20, 0.4)",
-                  display: "flex",
-                  justifyContent: "center",
-                  alignItems: "flex-end",
-                  zIndex: 60,
-                }}
+                className="saar-ask-backdrop"
                 onClick={() => setExplainSheetOpen(false)}
               >
                 <div
-                  style={{
-                    width: "100%",
-                    maxWidth: 390,
-                    background: CARD,
-                    borderTopLeftRadius: 24,
-                    borderTopRightRadius: 24,
-                    padding: "16px 18px 24px",
-                    boxShadow: "0 -12px 32px rgba(30, 25, 20, 0.18)",
-                    maxHeight: "82dvh",
-                    overflowY: "auto",
-                  }}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Ask Saar reading assistant"
+                  className={`saar-ask-panel${askExpanded ? " saar-ask-expanded" : ""}`}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div style={{ width: 36, height: 4, borderRadius: 999, background: BORDER, margin: "0 auto 14px" }} />
-                  <textarea
-                    rows={2}
-                    value={sentenceInput}
-                    onChange={(e) => {
-                      setSentenceInput(e.target.value);
-                      if (explainError) setExplainError(null);
+                  {/* Drag handle (mobile only — tap or drag up/down to expand, collapse, or close) */}
+                  <div
+                    className="saar-ask-handle"
+                    onClick={() => setAskExpanded((v) => !v)}
+                    onPointerDown={(e) => {
+                      askDragStartYRef.current = e.clientY;
                     }}
-                    placeholder="Type a word or line"
-                    style={{ ...s.input, minHeight: 68 }}
-                  />
-                  {explainError && (
-                    <p style={{ margin: "6px 0 0", fontSize: 13, color: "#a12f2f" }}>{explainError}</p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={explainLoading || !sentenceInput.trim()}
-                    onClick={handleExplainSentence}
+                    onPointerUp={(e) => {
+                      if (askDragStartYRef.current === null) return;
+                      const delta = e.clientY - askDragStartYRef.current;
+                      askDragStartYRef.current = null;
+                      if (delta < -40) {
+                        setAskExpanded(true);
+                      } else if (delta > 50) {
+                        if (askExpanded) setAskExpanded(false);
+                        else setExplainSheetOpen(false);
+                      }
+                    }}
+                    title={askExpanded ? "Drag down to collapse" : "Drag up to expand"}
+                  >
+                    <div style={{ width: 40, height: 4, borderRadius: 999, background: BORDER }} />
+                  </div>
+
+                  {/* Sticky header */}
+                  <div
                     style={{
-                      ...s.primaryBtn,
-                      width: "100%",
-                      marginTop: 10,
-                      minHeight: 46,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      padding: "10px 16px 12px",
+                      borderBottomWidth: 1,
+                      borderBottomStyle: "solid",
+                      borderBottomColor: BORDER,
+                      flexShrink: 0,
                     }}
                   >
-                    {explainLoading ? "Explaining..." : "Explain"}
-                  </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          background: MARIGOLD_SOFT,
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: "rgba(154, 91, 14, 0.24)",
+                          color: MARIGOLD,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z" />
+                        </svg>
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK, lineHeight: 1.2 }}>
+                          Ask Saar
+                        </p>
+                        <p style={{ margin: "2px 0 0", fontSize: 11.5, color: MUTED, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {restartTitle.trim() ? `Reading ${restartTitle.trim()}` : "Your reading companion"}
+                        </p>
+                      </div>
+                    </div>
 
-                  {explainResult && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="saar-ask-expand-btn"
+                        onClick={() => setAskExpanded((v) => !v)}
+                        aria-label={askExpanded ? "Collapse sheet" : "Expand sheet"}
+                        title={askExpanded ? "Collapse" : "Expand"}
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: BORDER,
+                          background: PAPER,
+                          color: MUTED,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          {askExpanded ? (
+                            <>
+                              <polyline points="4 14 10 14 10 20" />
+                              <polyline points="20 10 14 10 14 4" />
+                              <line x1="14" y1="10" x2="21" y2="3" />
+                              <line x1="3" y1="21" x2="10" y2="14" />
+                            </>
+                          ) : (
+                            <>
+                              <polyline points="15 3 21 3 21 9" />
+                              <polyline points="9 21 3 21 3 15" />
+                              <line x1="21" y1="3" x2="14" y2="10" />
+                              <line x1="3" y1="21" x2="10" y2="14" />
+                            </>
+                          )}
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExplainSheetOpen(false)}
+                        aria-label="Close Ask Saar"
+                        title="Close"
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: BORDER,
+                          background: PAPER,
+                          color: INK,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <line x1="18" y1="6" x2="6" y2="18" />
+                          <line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Scrollable chat conversation */}
+                  <div
+                    ref={askScrollRef}
+                    style={{
+                      flex: 1,
+                      overflowY: "auto",
+                      padding: "14px 16px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 10,
+                      background: "linear-gradient(180deg, #fffdf8 0%, #faf4e8 100%)",
+                    }}
+                  >
+                    {/* Welcome bubble */}
                     <div
                       style={{
-                        marginTop: 14,
-                        padding: 14,
-                        borderRadius: 14,
+                        alignSelf: "flex-start",
+                        maxWidth: "88%",
+                        padding: "10px 13px",
+                        borderRadius: "14px 14px 14px 4px",
                         background: PAPER,
-                        border: `1px solid ${BORDER}`,
-                        fontSize: 15,
-                        lineHeight: 1.5,
+                        borderWidth: 1,
+                        borderStyle: "solid",
+                        borderColor: BORDER,
+                        fontSize: 13.5,
+                        lineHeight: 1.48,
                         color: INK,
                       }}
                     >
-                      <p style={{ margin: 0 }}>
-                        <strong>{explainResult.mode === "word" ? "Meaning:" : "Easy English:"}</strong>{" "}
-                        {explainResult.easy_english}
-                      </p>
-                      {explainResult.mode === "word" && explainResult.example && (
-                        <p style={{ margin: "8px 0 0", fontSize: 14, color: MUTED }}>
-                          <strong>Example:</strong> {explainResult.example}
-                        </p>
-                      )}
-                      {showExplainHindi && explainResult.hindi && (
-                        <p style={{ margin: "10px 0 0", paddingTop: 10, borderTop: `1px solid ${BORDER}`, fontSize: 14 }}>
-                          {explainResult.hindi}
-                        </p>
-                      )}
+                      Stuck on a word or tricky line? Paste or type it below and I&apos;ll explain it simply — in English or Hindi.
                     </div>
-                  )}
 
-                  <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
-                    {explainResult?.hindi && (
-                      <button
-                        type="button"
-                        onClick={() => setShowExplainHindi((v) => !v)}
+                    {askMessages.length === 0 && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
+                        {["What does \"pivot\" mean?", "Break down a tough sentence"].map((sample) => (
+                          <button
+                            key={sample}
+                            type="button"
+                            onClick={() => setSentenceInput(sample.replace(/^What does "([^"]+)" mean\?$/, "$1"))}
+                            style={{
+                              padding: "6px 11px",
+                              borderRadius: 999,
+                              borderWidth: 1,
+                              borderStyle: "solid",
+                              borderColor: "rgba(154, 91, 14, 0.28)",
+                              background: MARIGOLD_SOFT,
+                              color: MARIGOLD,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {sample}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {askMessages.map((msg) =>
+                      msg.role === "user" ? (
+                        <div
+                          key={msg.id}
+                          style={{
+                            alignSelf: "flex-end",
+                            maxWidth: "84%",
+                            padding: "10px 13px",
+                            borderRadius: "14px 14px 4px 14px",
+                            background: MARIGOLD,
+                            color: "#fffdf8",
+                            fontSize: 13.5,
+                            lineHeight: 1.45,
+                            boxShadow: "0 2px 8px rgba(154, 91, 14, 0.2)",
+                          }}
+                        >
+                          {msg.text}
+                        </div>
+                      ) : (
+                        <div
+                          key={msg.id}
+                          style={{
+                            alignSelf: "flex-start",
+                            maxWidth: "90%",
+                            padding: "11px 13px",
+                            borderRadius: "14px 14px 14px 4px",
+                            background: CARD,
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: BORDER,
+                            fontSize: 14,
+                            lineHeight: 1.5,
+                            color: INK,
+                            boxShadow: "0 2px 6px rgba(46, 33, 18, 0.04)",
+                          }}
+                        >
+                          <p style={{ margin: 0 }}>
+                            <strong style={{ color: MARIGOLD }}>
+                              {msg.mode === "word" ? "Meaning:" : "Simple meaning:"}
+                            </strong>{" "}
+                            {msg.text}
+                          </p>
+                          {msg.mode === "word" && msg.example && (
+                            <p style={{ margin: "7px 0 0", fontSize: 13, color: MUTED }}>
+                              <strong>Example:</strong> {msg.example}
+                            </p>
+                          )}
+                          {msg.showHindi && msg.hindi && (
+                            <p
+                              style={{
+                                margin: "9px 0 0",
+                                paddingTop: 9,
+                                borderTopWidth: 1,
+                                borderTopStyle: "solid",
+                                borderTopColor: BORDER,
+                                fontSize: 13.5,
+                                color: INK,
+                              }}
+                            >
+                              {msg.hindi}
+                            </p>
+                          )}
+                          {msg.hindi && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAskMessages((prev) =>
+                                  prev.map((m) =>
+                                    m.id === msg.id ? { ...m, showHindi: !m.showHindi } : m
+                                  )
+                                )
+                              }
+                              style={{
+                                marginTop: 9,
+                                padding: "4px 10px",
+                                borderRadius: 999,
+                                borderWidth: 1,
+                                borderStyle: "solid",
+                                borderColor: "rgba(154, 91, 14, 0.3)",
+                                background: MARIGOLD_SOFT,
+                                color: MARIGOLD,
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {msg.showHindi ? "Hide Hindi" : "Show in Hindi"}
+                            </button>
+                          )}
+                        </div>
+                      )
+                    )}
+
+                    {explainLoading && (
+                      <div
                         style={{
-                          ...s.optionBtn,
-                          flex: 1,
-                          minHeight: 44,
-                          padding: "10px 12px",
-                          fontSize: 14,
-                          textAlign: "center",
-                          fontWeight: 600,
-                          color: MARIGOLD,
-                          borderColor: MARIGOLD,
-                          background: MARIGOLD_SOFT,
+                          alignSelf: "flex-start",
+                          padding: "9px 13px",
+                          borderRadius: "14px 14px 14px 4px",
+                          background: PAPER,
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: BORDER,
+                          fontSize: 13,
+                          color: MUTED,
                         }}
                       >
-                        {showExplainHindi ? "Hide Hindi" : "Show in Hindi"}
-                      </button>
+                        Saar is thinking...
+                      </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setExplainSheetOpen(false)}
-                      style={{
-                        ...s.backBtn,
-                        flex: 1,
-                        minHeight: 44,
-                        fontWeight: 600,
-                        textAlign: "center",
-                      }}
-                    >
-                      Back to reading
-                    </button>
+
+                    {explainError && (
+                      <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "#9e2f2f" }}>
+                        {explainError}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Sticky composer footer */}
+                  <div
+                    style={{
+                      padding: "10px 14px max(14px, env(safe-area-inset-bottom))",
+                      borderTopWidth: 1,
+                      borderTopStyle: "solid",
+                      borderTopColor: BORDER,
+                      background: CARD,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
+                      <textarea
+                        rows={1}
+                        value={sentenceInput}
+                        onChange={(e) => {
+                          setSentenceInput(e.target.value);
+                          if (explainError) setExplainError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            handleExplainSentence();
+                          }
+                        }}
+                        placeholder="Type a word or line (max 60 words)..."
+                        style={{
+                          ...s.input,
+                          flex: 1,
+                          minHeight: 42,
+                          maxHeight: 110,
+                          padding: "10px 12px",
+                          fontSize: 14,
+                          lineHeight: 1.4,
+                          resize: "none",
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={explainLoading || !sentenceInput.trim()}
+                        onClick={() => handleExplainSentence()}
+                        aria-label="Ask Saar"
+                        style={{
+                          width: 42,
+                          height: 42,
+                          borderRadius: 999,
+                          borderWidth: 0,
+                          background: !explainLoading && sentenceInput.trim() ? MARIGOLD : "#cbbba5",
+                          color: "#fffdf8",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: !explainLoading && sentenceInput.trim() ? "pointer" : "not-allowed",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <line x1="22" y1="2" x2="11" y2="13" />
+                          <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
