@@ -5065,52 +5065,32 @@ export default function SaarApp() {
                     </svg>
                   </button>
 
-                  {/* Hero Today's goal card (warm gradient, tactile progress) */}
+                  {/* Hero Today's goal card — clean editorial focal display */}
                   <div
                     style={{
-                      padding: 15,
-                      borderRadius: 16,
-                      background: "linear-gradient(135deg, #fdf6e7 0%, #f7ebd2 100%)",
+                      padding: "16px 18px 18px",
+                      borderRadius: 18,
+                      background: "linear-gradient(145deg, #fff8eb 0%, #f7ebd2 100%)",
                       borderWidth: 1,
                       borderStyle: "solid",
-                      borderColor: "rgba(154, 91, 14, 0.24)",
-                      boxShadow: "0 4px 14px rgba(154, 91, 14, 0.08)",
+                      borderColor: "rgba(154, 91, 14, 0.26)",
+                      boxShadow: "0 6px 18px rgba(154, 91, 14, 0.1)",
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                        <span
-                          aria-hidden="true"
-                          style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: 10,
-                            background: restartDoneToday ? "#4a6b53" : MARIGOLD,
-                            color: "#fffdf8",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            flexShrink: 0,
-                          }}
-                        >
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <circle cx="12" cy="12" r="9" />
-                            <circle cx="12" cy="12" r="5" />
-                            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
-                          </svg>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={MARIGOLD} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <circle cx="12" cy="12" r="9" />
+                          <circle cx="12" cy="12" r="5" />
+                          <circle cx="12" cy="12" r="1.5" fill={MARIGOLD} />
+                        </svg>
+                        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: MARIGOLD }}>
+                          Today&apos;s goal
                         </span>
-                        <div style={{ minWidth: 0 }}>
-                          <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
-                            Today&apos;s goal
-                          </p>
-                          <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED }}>
-                            Read {goalPages} {goalPages === 1 ? "page" : "pages"} (≈ {goalMins} min)
-                          </p>
-                        </div>
                       </div>
                       <span
                         style={{
-                          padding: "4px 9px",
+                          padding: "3px 9px",
                           borderRadius: 999,
                           background: CARD,
                           borderWidth: 1,
@@ -5127,13 +5107,50 @@ export default function SaarApp() {
                       </span>
                     </div>
 
-                    {coachResult.do_this && (
-                      <p style={{ margin: "10px 0 0", fontSize: 13.5, lineHeight: 1.48, color: INK }}>
-                        {coachResult.do_this}
-                      </p>
-                    )}
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+                      <span
+                        style={{
+                          fontFamily: "var(--font-lora), Georgia, serif",
+                          fontSize: 32,
+                          fontWeight: 700,
+                          color: INK,
+                          lineHeight: 1.05,
+                          letterSpacing: "-0.02em",
+                        }}
+                      >
+                        {goalPages} {goalPages === 1 ? "page" : "pages"}
+                      </span>
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "4px 10px",
+                          borderRadius: 999,
+                          background: "rgba(255, 253, 248, 0.85)",
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: "rgba(154, 91, 14, 0.2)",
+                          color: MUTED,
+                          fontSize: 12.5,
+                          fontWeight: 600,
+                        }}
+                      >
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={MARIGOLD} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <circle cx="12" cy="12" r="9" />
+                          <polyline points="12 7 12 12 15 14" />
+                        </svg>
+                        <span>≈ {goalMins} min</span>
+                      </span>
+                    </div>
 
-                    <div style={{ height: 7, borderRadius: 999, background: "rgba(154, 91, 14, 0.14)", marginTop: 12, overflow: "hidden" }}>
+                    <p style={{ margin: "10px 0 0", fontSize: 13.5, lineHeight: 1.48, color: MUTED }}>
+                      {coachResult.do_this && !/^read\s+\d+\s+pages?\b/i.test(coachResult.do_this.trim())
+                        ? coachResult.do_this
+                        : "Take it slowly — pause or take a break whenever you need one."}
+                    </p>
+
+                    <div style={{ height: 8, borderRadius: 999, background: "rgba(154, 91, 14, 0.14)", marginTop: 14, overflow: "hidden" }}>
                       <div
                         style={{
                           height: "100%",
