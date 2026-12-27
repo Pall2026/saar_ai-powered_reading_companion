@@ -7,6 +7,7 @@ import {
   DAILY_VOICE_LIMIT,
   enforceMaxWords,
   extractTextFromDocAiResults,
+  getMediaLimits,
   MAX_QUOTE_WORDS,
   normalizeAudioMimeType,
   splitExtractedLines,
@@ -102,4 +103,25 @@ test("normalizeAudioMimeType strips codec suffixes for browser MediaRecorder blo
     mimeType: "audio/mp4",
     fileName: "note.mp4",
   });
+});
+
+test("getMediaLimits provides app-wide daily caps and supports env overrides", () => {
+  assert.deepEqual(getMediaLimits({}), {
+    photoPerCaller: 5,
+    voicePerCaller: 10,
+    photoGlobal: 30,
+    voiceGlobal: 60,
+  });
+  assert.deepEqual(
+    getMediaLimits({
+      DAILY_GLOBAL_PHOTO_LIMIT: "12",
+      DAILY_GLOBAL_VOICE_LIMIT: "25",
+    }),
+    {
+      photoPerCaller: 5,
+      voicePerCaller: 10,
+      photoGlobal: 12,
+      voiceGlobal: 25,
+    }
+  );
 });

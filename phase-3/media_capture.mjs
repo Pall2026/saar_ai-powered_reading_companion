@@ -6,10 +6,22 @@
 
 export const DAILY_PHOTO_LIMIT = 5;
 export const DAILY_VOICE_LIMIT = 10;
+export const DEFAULT_GLOBAL_DAILY_PHOTO_LIMIT = 30;
+export const DEFAULT_GLOBAL_DAILY_VOICE_LIMIT = 60;
 export const MAX_QUOTE_WORDS = 100;
 export const MAX_VOICE_SECONDS = 30;
-export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
-export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
+// Vercel Serverless Functions cap request bodies at ~4.5 MB
+export const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+export const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
+
+export function getMediaLimits(env = process.env) {
+  return {
+    photoPerCaller: Number(env.DAILY_PHOTO_LIMIT || DAILY_PHOTO_LIMIT),
+    voicePerCaller: Number(env.DAILY_VOICE_LIMIT || DAILY_VOICE_LIMIT),
+    photoGlobal: Number(env.DAILY_GLOBAL_PHOTO_LIMIT || DEFAULT_GLOBAL_DAILY_PHOTO_LIMIT),
+    voiceGlobal: Number(env.DAILY_GLOBAL_VOICE_LIMIT || DEFAULT_GLOBAL_DAILY_VOICE_LIMIT),
+  };
+}
 
 export const PHOTO_USAGE_PURPOSE = "quote_photo_ocr";
 export const VOICE_USAGE_PURPOSE = "voice_stt";
@@ -27,6 +39,13 @@ export const SELECT_ANON_DAILY_PURPOSE_COUNT_SQL = `
   FROM ai_usage
   WHERE anon_key = $1
     AND purpose = $2
+    AND usage_day_ist = (now() AT TIME ZONE 'Asia/Kolkata')::date;
+`;
+
+export const SELECT_GLOBAL_DAILY_PURPOSE_COUNT_SQL = `
+  SELECT COUNT(*)::int AS used_count
+  FROM ai_usage
+  WHERE purpose = $1
     AND usage_day_ist = (now() AT TIME ZONE 'Asia/Kolkata')::date;
 `;
 

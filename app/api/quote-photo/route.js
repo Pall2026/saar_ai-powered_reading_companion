@@ -6,11 +6,12 @@ import { hashAnonIdentifier, INSERT_AI_USAGE_SQL } from "../../../phase-3/usage_
 import {
   checkDailyFeatureLimit,
   countWords,
-  DAILY_PHOTO_LIMIT,
   extractTextWithSarvam,
+  getMediaLimits,
   MAX_PHOTO_BYTES,
   PHOTO_USAGE_PURPOSE,
   SELECT_ANON_DAILY_PURPOSE_COUNT_SQL,
+  SELECT_GLOBAL_DAILY_PURPOSE_COUNT_SQL,
   SELECT_USER_DAILY_PURPOSE_COUNT_SQL,
   splitExtractedLines,
 } from "../../../phase-3/media_capture.mjs";
@@ -67,7 +68,7 @@ export async function POST(req) {
 
   if (file.size > MAX_PHOTO_BYTES) {
     return NextResponse.json(
-      { error: "Photo is too large (max 8 MB). Try a smaller photo or type the quote.", allowTyping: true },
+      { error: "Photo is too large (max 4 MB). Try a smaller photo or type the quote.", allowTyping: true },
       { status: 413 }
     );
   }
@@ -84,20 +85,42 @@ export async function POST(req) {
   const anonKey = isAnonymous ? getAnonKey(req) : null;
 
   try {
+    const limits = getMediaLimits();
+    const globalRes = await queryWithRetry(SELECT_GLOBAL_DAILY_PURPOSE_COUNT_SQL, [PHOTO_USAGE_PURPOSE]);
+    const globalLimitCheck = checkDailyFeatureLimit({
+      usedToday: globalRes.rows[0]?.used_count ?? 0,
+      limit: limits.photoGlobal,
+    });
+    if (!globalLimitCheck.allowed) {
+      console.warn("[quote-photo] reason=global_daily_limit_reached", {
+        used: globalLimitCheck.used,
+        limit: limits.photoGlobal,
+      });
+      return NextResponse.json(
+        {
+          error: "Today's app-wide photo scan limit has been reached. You can still type your quote.",
+          reason: "global_daily_limit_reached",
+          remainingToday: 0,
+          allowTyping: true,
+        },
+        { status: 429 }
+      );
+    }
+
     const countRes = isAnonymous
       ? await queryWithRetry(SELECT_ANON_DAILY_PURPOSE_COUNT_SQL, [anonKey, PHOTO_USAGE_PURPOSE])
       : await queryWithRetry(SELECT_USER_DAILY_PURPOSE_COUNT_SQL, [userId, PHOTO_USAGE_PURPOSE]);
 
     const limitCheck = checkDailyFeatureLimit({
       usedToday: countRes.rows[0]?.used_count ?? 0,
-      limit: DAILY_PHOTO_LIMIT,
+      limit: limits.photoPerCaller,
     });
 
     if (!limitCheck.allowed) {
-      console.warn("[quote-photo] reason=daily_limit_reached", { used: limitCheck.used, limit: DAILY_PHOTO_LIMIT });
+      console.warn("[quote-photo] reason=daily_limit_reached", { used: limitCheck.used, limit: limits.photoPerCaller });
       return NextResponse.json(
         {
-          error: `You've used today's ${DAILY_PHOTO_LIMIT} photo scans. You can still type your quote.`,
+          error: `You've used today's ${limits.photoPerCaller} photo scans. You can still type your quote.`,
           reason: "daily_limit_reached",
           remainingToday: 0,
           allowTyping: true,

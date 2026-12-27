@@ -6,9 +6,10 @@ import { hashAnonIdentifier, INSERT_AI_USAGE_SQL } from "../../../phase-3/usage_
 import {
   checkDailyFeatureLimit,
   countWords,
-  DAILY_VOICE_LIMIT,
+  getMediaLimits,
   MAX_AUDIO_BYTES,
   SELECT_ANON_DAILY_PURPOSE_COUNT_SQL,
+  SELECT_GLOBAL_DAILY_PURPOSE_COUNT_SQL,
   SELECT_USER_DAILY_PURPOSE_COUNT_SQL,
   transcribeAudioWithSarvam,
   VOICE_USAGE_PURPOSE,
@@ -76,20 +77,42 @@ export async function POST(req) {
   const anonKey = isAnonymous ? getAnonKey(req) : null;
 
   try {
+    const limits = getMediaLimits();
+    const globalRes = await queryWithRetry(SELECT_GLOBAL_DAILY_PURPOSE_COUNT_SQL, [VOICE_USAGE_PURPOSE]);
+    const globalLimitCheck = checkDailyFeatureLimit({
+      usedToday: globalRes.rows[0]?.used_count ?? 0,
+      limit: limits.voiceGlobal,
+    });
+    if (!globalLimitCheck.allowed) {
+      console.warn("[voice-transcribe] reason=global_daily_limit_reached", {
+        used: globalLimitCheck.used,
+        limit: limits.voiceGlobal,
+      });
+      return NextResponse.json(
+        {
+          error: "Today's app-wide voice note limit has been reached. You can still type instead.",
+          reason: "global_daily_limit_reached",
+          remainingToday: 0,
+          allowTyping: true,
+        },
+        { status: 429 }
+      );
+    }
+
     const countRes = isAnonymous
       ? await queryWithRetry(SELECT_ANON_DAILY_PURPOSE_COUNT_SQL, [anonKey, VOICE_USAGE_PURPOSE])
       : await queryWithRetry(SELECT_USER_DAILY_PURPOSE_COUNT_SQL, [userId, VOICE_USAGE_PURPOSE]);
 
     const limitCheck = checkDailyFeatureLimit({
       usedToday: countRes.rows[0]?.used_count ?? 0,
-      limit: DAILY_VOICE_LIMIT,
+      limit: limits.voicePerCaller,
     });
 
     if (!limitCheck.allowed) {
-      console.warn("[voice-transcribe] reason=daily_limit_reached", { used: limitCheck.used, limit: DAILY_VOICE_LIMIT });
+      console.warn("[voice-transcribe] reason=daily_limit_reached", { used: limitCheck.used, limit: limits.voicePerCaller });
       return NextResponse.json(
         {
-          error: `You've used today's ${DAILY_VOICE_LIMIT} voice notes. You can still type instead.`,
+          error: `You've used today's ${limits.voicePerCaller} voice notes. You can still type instead.`,
           reason: "daily_limit_reached",
           remainingToday: 0,
           allowTyping: true,
