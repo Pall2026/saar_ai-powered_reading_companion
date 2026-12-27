@@ -3844,7 +3844,6 @@ export default function SaarApp() {
                   onClick={() => {
                     setBookKind(opt.value);
                     setGenres(opt.genres);
-                    setScreen("q3");
                   }}
                   style={{ ...s.optionBtn, ...(bookKind === opt.value ? s.optionSelected : {}) }}
                 >
@@ -4853,7 +4852,6 @@ export default function SaarApp() {
                   onClick={() => {
                     setWant(opt.value);
                     setGenres([opt.genre]);
-                    setScreen("q4");
                   }}
                   style={{ ...s.optionBtn, ...(want === opt.value ? s.optionSelected : {}) }}
                 >
