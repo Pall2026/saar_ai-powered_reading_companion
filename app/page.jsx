@@ -1364,9 +1364,8 @@ export default function SaarApp() {
     : screen === "q1" || screen === "q_kind" ? 1 :
       screen === "q3" ? 2 :
       screen === "q4" ? 3 :
-      screen === "q5" ? 4 :
-      screen === "q2" ? 5 : 6;
-  const totalSteps = isRestartFlow ? 3 : 6;
+      screen === "q5" ? 4 : 5;
+  const totalSteps = isRestartFlow ? 3 : 5;
   const progressPct = Math.round((stepNumber / totalSteps) * 100);
 
   return (
@@ -1494,7 +1493,6 @@ export default function SaarApp() {
                   else if (screen === "q3") setScreen("q4");
                   else if (screen === "q4") setScreen("q5");
                   else if (screen === "q5") setScreen("q2");
-                  else if (screen === "q2") setScreen("q6");
                   else loadPicks([]);
                 }}
                 style={s.skipBtn}
@@ -2251,7 +2249,7 @@ export default function SaarApp() {
         {/* Q1 (clean binary choice — no redundant "Something else" box) */}
         {screen === "q1" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>1 of 6</p>
+            <p style={s.stepLabel}>1 of 5</p>
             <h1 style={s.heading}>Where shall we start?</h1>
             <div style={s.options}>
               <button
@@ -2274,7 +2272,7 @@ export default function SaarApp() {
         {/* FIRST QUESTION IN "FIND SOMETHING NEW" */}
         {screen === "q_kind" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>1 of 6</p>
+            <p style={s.stepLabel}>1 of 5</p>
             <h1 style={s.heading}>What kind of books do you enjoy reading?</h1>
             <div style={s.options}>
               {[
@@ -3255,10 +3253,10 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* Q2 (moved to step 5 of 6) */}
+        {/* Q2 (step 5 of 5 — final step before Show my picks) */}
         {screen === "q2" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>5 of 6</p>
+            <p style={s.stepLabel}>5 of 5</p>
             <h1 style={s.heading}>{QUESTIONS.putDown.prompt}</h1>
             <div style={s.options}>
               {QUESTIONS.putDown.options.map((opt) => (
@@ -3267,7 +3265,6 @@ export default function SaarApp() {
                   type="button"
                   onClick={() => {
                     setPutDown(opt.value);
-                    setScreen("q6");
                   }}
                   style={{ ...s.optionBtn, ...(putDown === opt.value ? s.optionSelected : {}) }}
                 >
@@ -3285,17 +3282,17 @@ export default function SaarApp() {
             />
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q5")} style={s.backBtn}>Back</button>
-              <button type="button" onClick={() => setScreen("q6")} style={{ ...s.primaryBtn, flex: 1 }}>
-                Next
+              <button type="button" onClick={() => loadPicks([])} style={{ ...s.primaryBtn, flex: 1 }}>
+                Show my picks
               </button>
             </div>
           </section>
         )}
 
-        {/* Q3 (step 2 of 6) */}
+        {/* Q3 (step 2 of 5) */}
         {screen === "q3" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>2 of 6</p>
+            <p style={s.stepLabel}>2 of 5</p>
             <h1 style={s.heading}>{QUESTIONS.want.prompt}</h1>
             <div style={s.options}>
               {QUESTIONS.want.options.map((opt) => (
@@ -3333,7 +3330,7 @@ export default function SaarApp() {
         {/* Q4 — clean taste lookup matching reference mockup */}
         {screen === "q4" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>3 of 6</p>
+            <p style={s.stepLabel}>3 of 5</p>
             <h1 style={s.heading}>What have you enjoyed lately?</h1>
             <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED, lineHeight: 1.45 }}>
               We&apos;ll use this to understand your taste and find books you might enjoy.
@@ -3662,10 +3659,10 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* Q5 (step 4 of 6) */}
+        {/* Q5 (step 4 of 5) */}
         {screen === "q5" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>4 of 6</p>
+            <p style={s.stepLabel}>4 of 5</p>
             <h1 style={s.heading}>{QUESTIONS.time.prompt}</h1>
             <div style={s.options}>
               {QUESTIONS.time.options.map((opt) => (
@@ -3685,40 +3682,6 @@ export default function SaarApp() {
               <button type="button" onClick={() => setScreen("q4")} style={s.backBtn}>Back</button>
               <button type="button" onClick={() => setScreen("q2")} style={{ ...s.primaryBtn, flex: 1 }}>
                 Next
-              </button>
-            </div>
-          </section>
-        )}
-
-        {/* Q6 (step 6 of 6) */}
-        {screen === "q6" && (
-          <section style={s.block}>
-            <p style={s.stepLabel}>6 of 6</p>
-            <h1 style={s.heading}>Anything you'd rather avoid?</h1>
-            <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED }}>Pick any, or none</p>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-              {AVOID_OPTIONS.map((opt) => {
-                const active = avoid.includes(opt.id);
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => toggleAvoid(opt.id)}
-                    style={{
-                      ...s.avoidChip,
-                      background: active ? MARIGOLD_SOFT : CARD,
-                      borderColor: active ? MARIGOLD : BORDER,
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-            <div style={s.footerRow}>
-              <button type="button" onClick={() => setScreen("q2")} style={s.backBtn}>Back</button>
-              <button type="button" onClick={() => loadPicks([])} style={{ ...s.primaryBtn, flex: 1 }}>
-                Show my picks
               </button>
             </div>
           </section>
