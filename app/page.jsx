@@ -432,8 +432,8 @@ export default function SaarApp() {
   const [totalDaysRead, setTotalDaysRead] = useState(0);
   const [celebrationCard, setCelebrationCard] = useState(null); // { title, subtitle, page, startPage, totalPages, chips, daysThisWeek, finished, bookId, bookTitle, bookAuthor }
   const [completionReflection, setCompletionReflection] = useState("");
-  const [completionQuote, setCompletionQuote] = useState("");
-  const [completionQuotePage, setCompletionQuotePage] = useState("");
+  const [completionQuotes, setCompletionQuotes] = useState([{ id: "q-0", text: "", page: "" }]);
+  const [activeQuoteIdx, setActiveQuoteIdx] = useState(0);
   const [showCompletionQuote, setShowCompletionQuote] = useState(false);
   const [completionSaving, setCompletionSaving] = useState(false);
   const [quoteInputMode, setQuoteInputMode] = useState("type"); // "type" | "photo" | "voice"
@@ -1749,11 +1749,35 @@ export default function SaarApp() {
                   : celebrationCard.page > 0
                     ? `Page ${celebrationCard.page}`
                     : null;
-              const quoteWordCount = completionQuote.trim()
-                ? completionQuote.trim().split(/\s+/).filter(Boolean).length
-                : 0;
-              const quoteOverLimit = quoteWordCount > 100;
-              const hasDraft = Boolean(completionReflection.trim() || (completionQuote.trim() && !quoteOverLimit));
+              const safeActiveQuoteIdx = Math.min(activeQuoteIdx, Math.max(0, completionQuotes.length - 1));
+              const nonEmptyQuotes = completionQuotes.filter((q) => q.text.trim().length > 0);
+              const quoteOverLimit = nonEmptyQuotes.some(
+                (q) => q.text.trim().split(/\s+/).filter(Boolean).length > 100
+              );
+              const hasDraft = Boolean(
+                completionReflection.trim() || (nonEmptyQuotes.length > 0 && !quoteOverLimit)
+              );
+              const updateQuoteAt = (idx, patch) => {
+                setCompletionQuotes((prev) =>
+                  prev.map((q, i) => (i === idx ? { ...q, ...patch } : q))
+                );
+              };
+              const addQuoteBox = () => {
+                setCompletionQuotes((prev) => {
+                  const lastPage = prev[prev.length - 1]?.page || (celebrationCard.page > 0 ? String(celebrationCard.page) : "");
+                  const next = [...prev, { id: `q-${Date.now()}-${prev.length}`, text: "", page: lastPage }];
+                  setActiveQuoteIdx(next.length - 1);
+                  return next;
+                });
+              };
+              const removeQuoteBox = (idx) => {
+                setCompletionQuotes((prev) => {
+                  if (prev.length <= 1) return [{ id: "q-0", text: "", page: "" }];
+                  const next = prev.filter((_, i) => i !== idx);
+                  setActiveQuoteIdx((cur) => Math.min(cur, next.length - 1));
+                  return next;
+                });
+              };
               const bookTitleLabel = celebrationCard.bookTitle || currentBook?.title || "Your book";
               const bookAuthorLabel = celebrationCard.bookAuthor ?? currentBook?.author ?? null;
               const stopActiveRecording = () => {
@@ -1772,8 +1796,8 @@ export default function SaarApp() {
               const closeCelebration = () => {
                 stopActiveRecording();
                 setCompletionReflection("");
-                setCompletionQuote("");
-                setCompletionQuotePage("");
+                setCompletionQuotes([{ id: "q-0", text: "", page: "" }]);
+                setActiveQuoteIdx(0);
                 setShowCompletionQuote(false);
                 setCompletionSaving(false);
                 setQuoteInputMode("type");
@@ -1823,7 +1847,7 @@ export default function SaarApp() {
                   setPhotoLines(lines);
                   const allIdx = lines.map((_, i) => i);
                   setPhotoSelectedIdx(allIdx);
-                  setCompletionQuote(lines.join("\n"));
+                  updateQuoteAt(safeActiveQuoteIdx, { text: lines.join("\n") });
                 } catch {
                   setPhotoError("Network issue while reading the photo. You can type your quote instead.");
                 } finally {
@@ -1837,7 +1861,7 @@ export default function SaarApp() {
                     ? prev.filter((i) => i !== idx)
                     : [...prev, idx].sort((a, b) => a - b);
                   const joined = next.map((i) => photoLines[i]).filter(Boolean).join("\n");
-                  setCompletionQuote(joined);
+                  updateQuoteAt(safeActiveQuoteIdx, { text: joined });
                   return next;
                 });
               };
@@ -1925,7 +1949,13 @@ export default function SaarApp() {
                       setCompletionReflection((prev) => (prev.trim() ? `${prev.trim()} ${heard}` : heard).slice(0, 280));
                     } else {
                       setShowCompletionQuote(true);
-                      setCompletionQuote((prev) => (prev.trim() ? `${prev.trim()} ${heard}` : heard));
+                      setCompletionQuotes((prev) =>
+                        prev.map((q, i) =>
+                          i === safeActiveQuoteIdx
+                            ? { ...q, text: (q.text.trim() ? `${q.text.trim()} ${heard}` : heard) }
+                            : q
+                        )
+                      );
                     }
                   } catch {
                     setVoiceError("Network issue while transcribing voice. You can type instead.");
@@ -1944,7 +1974,12 @@ export default function SaarApp() {
               };
               const saveCompletionNotes = async () => {
                 if (!hasDraft || completionSaving) return;
-                const combinedRaw = [completionReflection, completionQuote].filter(Boolean).join("\n");
+                const combinedRaw = [
+                  completionReflection,
+                  ...nonEmptyQuotes.map((q) => q.text),
+                ]
+                  .filter(Boolean)
+                  .join("\n");
                 const checkPii = filterPii(combinedRaw);
                 const d = detectDistress(checkPii.sanitized);
                 if (d.distress) {
@@ -1974,9 +2009,9 @@ export default function SaarApp() {
                     });
                   }
                 }
-                if (completionQuote.trim()) {
-                  const cleanQuote = filterPii(completionQuote.trim()).sanitized.trim();
-                  const rawPageNum = completionQuotePage.trim();
+                nonEmptyQuotes.forEach((q, idx) => {
+                  const cleanQuote = filterPii(q.text.trim()).sanitized.trim();
+                  const rawPageNum = String(q.page || "").trim();
                   const quotePageLabel = rawPageNum
                     ? /^page\b/i.test(rawPageNum)
                       ? rawPageNum
@@ -1984,7 +2019,7 @@ export default function SaarApp() {
                     : chapterOrPageLabel;
                   if (cleanQuote) {
                     newNotes.push({
-                      id: `quote-${Date.now()}-q`,
+                      id: `quote-${Date.now()}-${idx}-q`,
                       entry_type: "quote",
                       book_title: bookTitleLabel,
                       book_author: isDisplayableAuthor(bookAuthorLabel) ? bookAuthorLabel : null,
@@ -1993,7 +2028,7 @@ export default function SaarApp() {
                       created_at: nowIso,
                     });
                   }
-                }
+                });
                 if (newNotes.length > 0) {
                   setSavedNotes((prev) => [...newNotes, ...prev]);
                   try {
@@ -2169,12 +2204,12 @@ export default function SaarApp() {
                       value={completionReflection}
                       onChange={(e) => setCompletionReflection(e.target.value.slice(0, 280))}
                       placeholder="Write or say a short reflection..."
-                      rows={3}
+                      rows={4}
                       maxLength={280}
                       style={{
                         ...s.input,
                         width: "100%",
-                        minHeight: 86,
+                        minHeight: 104,
                         padding: "10px 12px",
                         fontSize: 14,
                         lineHeight: 1.45,
@@ -2205,10 +2240,18 @@ export default function SaarApp() {
                   </div>
 
                   {/* Add a quote card */}
-                  <div style={{ ...s.otherCard, padding: 14, background: showCompletionQuote ? CARD : MARIGOLD_SOFT }}>
+                  <div
+                    style={{
+                      ...s.otherCard,
+                      padding: 16,
+                      background: showCompletionQuote ? CARD : MARIGOLD_SOFT,
+                      borderColor: showCompletionQuote ? BORDER : "rgba(154, 91, 14, 0.22)",
+                    }}
+                  >
                     <button
                       type="button"
                       onClick={() => setShowCompletionQuote((prev) => !prev)}
+                      aria-expanded={showCompletionQuote}
                       style={{
                         width: "100%",
                         borderWidth: 0,
@@ -2224,64 +2267,139 @@ export default function SaarApp() {
                       <span
                         aria-hidden="true"
                         style={{
-                          fontFamily: "var(--font-lora), Georgia, serif",
-                          fontSize: 28,
-                          fontWeight: 700,
-                          lineHeight: 1,
+                          width: 38,
+                          height: 38,
+                          borderRadius: 999,
+                          background: showCompletionQuote ? MARIGOLD_SOFT : CARD,
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: "rgba(154, 91, 14, 0.25)",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
                           color: MARIGOLD,
-                          width: 24,
-                          textAlign: "center",
+                          flexShrink: 0,
                         }}
                       >
-                        &ldquo;
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M7.17 17c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1H5c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94zm10 0c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94z" />
+                        </svg>
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
-                          Add a quote
+                          {nonEmptyQuotes.length > 1 ? `Add quotes (${nonEmptyQuotes.length})` : "Add a quote"}
                         </p>
                         <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
-                          Save a line or passage you liked.
+                          Save one or more lines from this page.
                         </p>
                       </div>
-                      <span style={{ fontSize: 18, color: MARIGOLD, fontWeight: 700 }} aria-hidden="true">
-                        {showCompletionQuote ? "−" : "›"}
-                      </span>
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke={MARIGOLD}
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                        style={{
+                          transform: showCompletionQuote ? "rotate(180deg)" : "rotate(0deg)",
+                          transition: "transform 160ms ease",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <polyline points="6 9 12 15 18 9" />
+                      </svg>
                     </button>
 
                     {showCompletionQuote && (
-                      <div style={{ marginTop: 12 }}>
-                        {/* Mode selector: Type | Take a photo | Say it */}
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, marginBottom: 10 }}>
+                      <div style={{ marginTop: 14 }}>
+                        {/* Unified segmented control: Type | Take a photo | Say it */}
+                        <div
+                          role="tablist"
+                          aria-label="Quote input mode"
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                            gap: 4,
+                            padding: 4,
+                            borderRadius: 11,
+                            background: PAPER,
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: BORDER,
+                            marginBottom: 12,
+                          }}
+                        >
                           {[
-                            { id: "type", label: "Type" },
-                            { id: "photo", label: "Take a photo" },
-                            { id: "voice", label: "Say it" },
-                          ].map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => {
-                                setQuoteInputMode(m.id);
-                                setPhotoError("");
-                                setVoiceError("");
-                              }}
-                              style={{
-                                minHeight: 36,
-                                padding: "6px 8px",
-                                borderRadius: 9,
-                                borderWidth: 1,
-                                borderStyle: "solid",
-                                borderColor: quoteInputMode === m.id ? MARIGOLD : BORDER,
-                                background: quoteInputMode === m.id ? MARIGOLD_SOFT : PAPER,
-                                color: quoteInputMode === m.id ? MARIGOLD : MUTED,
-                                fontSize: 12,
-                                fontWeight: quoteInputMode === m.id ? 700 : 500,
-                                cursor: "pointer",
-                              }}
-                            >
-                              {m.label}
-                            </button>
-                          ))}
+                            {
+                              id: "type",
+                              label: "Type",
+                              icon: (
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M12 20h9" />
+                                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                                </svg>
+                              ),
+                            },
+                            {
+                              id: "photo",
+                              label: "Photo",
+                              icon: (
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+                                  <circle cx="12" cy="13" r="3" />
+                                </svg>
+                              ),
+                            },
+                            {
+                              id: "voice",
+                              label: "Say it",
+                              icon: (
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <rect x="9" y="2" width="6" height="12" rx="3" />
+                                  <path d="M5 10a7 7 0 0 0 14 0" />
+                                  <line x1="12" y1="17" x2="12" y2="21" />
+                                </svg>
+                              ),
+                            },
+                          ].map((m) => {
+                            const active = quoteInputMode === m.id;
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                onClick={() => {
+                                  setQuoteInputMode(m.id);
+                                  setPhotoError("");
+                                  setVoiceError("");
+                                }}
+                                style={{
+                                  minHeight: 36,
+                                  padding: "6px 6px",
+                                  borderRadius: 8,
+                                  borderWidth: 0,
+                                  background: active ? CARD : "transparent",
+                                  color: active ? MARIGOLD : MUTED,
+                                  fontSize: 12,
+                                  fontWeight: active ? 700 : 500,
+                                  cursor: "pointer",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  gap: 5,
+                                  boxShadow: active ? "0 1px 3px rgba(46, 33, 18, 0.08)" : "none",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {m.icon}
+                                <span>{m.label}</span>
+                              </button>
+                            );
+                          })}
                         </div>
 
                         {quoteInputMode === "photo" && (
@@ -2417,53 +2535,139 @@ export default function SaarApp() {
                           </div>
                         )}
 
-                        <textarea
-                          aria-label="Add a quote from this reading"
-                          value={completionQuote}
-                          onChange={(e) => setCompletionQuote(e.target.value)}
-                          placeholder="Exact words from this page (edit anytime)..."
-                          rows={3}
-                          style={{
-                            ...s.input,
-                            width: "100%",
-                            minHeight: 78,
-                            padding: "10px 12px",
-                            fontSize: 14,
-                            lineHeight: 1.45,
-                            resize: "vertical",
-                            fontFamily: "inherit",
-                          }}
-                        />
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
-                            <label htmlFor="saar-quote-page" style={{ fontSize: 12, color: MUTED, whiteSpace: "nowrap" }}>
-                              Page
-                            </label>
-                            <input
-                              id="saar-quote-page"
-                              type="text"
-                              inputMode="numeric"
-                              value={completionQuotePage}
-                              onChange={(e) => setCompletionQuotePage(e.target.value.slice(0, 12))}
-                              placeholder={celebrationCard.page > 0 ? String(celebrationCard.page) : "e.g. 12"}
-                              style={{
-                                ...s.input,
-                                width: 84,
-                                minHeight: 34,
-                                padding: "4px 8px",
-                                fontSize: 13,
-                              }}
-                            />
-                          </div>
-                          <p style={{ margin: 0, fontSize: 11, color: quoteOverLimit ? "#9e2f2f" : MUTED, fontWeight: quoteOverLimit ? 700 : 400 }}>
-                            {quoteWordCount} / 100 words
-                          </p>
+                        {/* One or many quote boxes on the same page */}
+                        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                          {completionQuotes.map((qItem, idx) => {
+                            const wc = qItem.text.trim()
+                              ? qItem.text.trim().split(/\s+/).filter(Boolean).length
+                              : 0;
+                            const over = wc > 100;
+                            const isFocused = idx === safeActiveQuoteIdx;
+                            return (
+                              <div
+                                key={qItem.id}
+                                onClick={() => setActiveQuoteIdx(idx)}
+                                style={{
+                                  padding: 10,
+                                  borderRadius: 12,
+                                  background: isFocused ? CARD : PAPER,
+                                  borderWidth: 1,
+                                  borderStyle: "solid",
+                                  borderColor: over
+                                    ? "#d69c9c"
+                                    : isFocused && completionQuotes.length > 1
+                                      ? "rgba(154, 91, 14, 0.35)"
+                                      : BORDER,
+                                }}
+                              >
+                                {completionQuotes.length > 1 && (
+                                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                                    <span style={{ fontSize: 11, fontWeight: 700, color: MARIGOLD, letterSpacing: "0.02em" }}>
+                                      Quote {idx + 1}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        removeQuoteBox(idx);
+                                      }}
+                                      aria-label={`Remove quote ${idx + 1}`}
+                                      style={{
+                                        borderWidth: 0,
+                                        background: "transparent",
+                                        color: MUTED,
+                                        fontSize: 15,
+                                        lineHeight: 1,
+                                        cursor: "pointer",
+                                        padding: "0 4px",
+                                      }}
+                                    >
+                                      ×
+                                    </button>
+                                  </div>
+                                )}
+                                <textarea
+                                  aria-label={`Quote ${idx + 1} from this reading`}
+                                  value={qItem.text}
+                                  onFocus={() => setActiveQuoteIdx(idx)}
+                                  onChange={(e) => updateQuoteAt(idx, { text: e.target.value })}
+                                  placeholder="Exact words from this page..."
+                                  rows={2}
+                                  style={{
+                                    ...s.input,
+                                    width: "100%",
+                                    minHeight: 72,
+                                    padding: "10px 12px",
+                                    fontSize: 14,
+                                    lineHeight: 1.45,
+                                    resize: "vertical",
+                                    fontFamily: "var(--font-lora), Georgia, serif",
+                                    fontStyle: qItem.text ? "italic" : "normal",
+                                  }}
+                                />
+                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                    <label htmlFor={`saar-quote-page-${qItem.id}`} style={{ fontSize: 12, color: MUTED, whiteSpace: "nowrap" }}>
+                                      Page
+                                    </label>
+                                    <input
+                                      id={`saar-quote-page-${qItem.id}`}
+                                      type="text"
+                                      inputMode="numeric"
+                                      value={qItem.page}
+                                      onChange={(e) => updateQuoteAt(idx, { page: e.target.value.slice(0, 12) })}
+                                      placeholder={celebrationCard.page > 0 ? String(celebrationCard.page) : "e.g. 12"}
+                                      style={{
+                                        ...s.input,
+                                        width: 74,
+                                        minHeight: 32,
+                                        padding: "4px 8px",
+                                        fontSize: 13,
+                                      }}
+                                    />
+                                  </div>
+                                  <p style={{ margin: 0, fontSize: 11, color: over ? "#9e2f2f" : MUTED, fontWeight: over ? 700 : 400 }}>
+                                    {wc} / 100 words
+                                  </p>
+                                </div>
+                                {over && (
+                                  <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f" }}>
+                                    Quotes can be up to 100 words. Trim {wc - 100} {wc - 100 === 1 ? "word" : "words"} before saving.
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          {/* Add another quote box (+) */}
+                          <button
+                            type="button"
+                            onClick={addQuoteBox}
+                            style={{
+                              width: "100%",
+                              minHeight: 40,
+                              borderRadius: 10,
+                              borderWidth: 1.5,
+                              borderStyle: "dashed",
+                              borderColor: "rgba(154, 91, 14, 0.35)",
+                              background: PAPER,
+                              color: MARIGOLD,
+                              fontSize: 13,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: 6,
+                            }}
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <line x1="12" y1="5" x2="12" y2="19" />
+                              <line x1="5" y1="12" x2="19" y2="12" />
+                            </svg>
+                            <span>Add another quote</span>
+                          </button>
                         </div>
-                        {quoteOverLimit && (
-                          <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f" }}>
-                            Quotes can be up to 100 words. Please trim {quoteWordCount - 100} {quoteWordCount - 100 === 1 ? "word" : "words"} before saving.
-                          </p>
-                        )}
                       </div>
                     )}
                   </div>
