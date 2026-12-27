@@ -12,8 +12,8 @@ const MAX_TOKENS = 320;
 
 export function buildRerankPrompt({ lang = "en", profile, note = "", enjoyed = null, candidates = [] }) {
   const preferredGenres = Array.isArray(profile.genres) ? profile.genres : [];
-  const compact = candidates.map((c) => ({
-    id: c.id,
+  const compact = candidates.map((c, idx) => ({
+    ref: String(idx + 1),
     title: c.title,
     author: c.author,
     pages: c.page_count,
@@ -42,9 +42,9 @@ export function buildRerankPrompt({ lang = "en", profile, note = "", enjoyed = n
       "Do NOT prefer a foreign setting over a matching local setting when reader.enjoyed.setting specifies a place/culture.",
       "Treat genreMatch as a soft preference only when no candidate matches both genre and setting.",
       "Use ONLY facts from each candidate's supplied summary. Do NOT invent plot details or external facts.",
-      "NEVER invent book IDs. Copy exact `id` strings from the candidates.",
+      "NEVER invent book refs. Copy exact `ref` strings (like \"1\", \"2\") from the candidates.",
       langInstruction,
-      'Respond with ONLY valid JSON: {"noCloseMatch":false,"picks":[{"id":"<uuid>","matchType":"close","reason":"<one-line honest reason>"}]}',
+      'Respond with ONLY valid JSON: {"noCloseMatch":false,"picks":[{"ref":"<ref>","matchType":"close","reason":"<one-line honest reason>"}]}',
     ].join(" "),
     user: JSON.stringify({
       maxPicks: Math.min(3, candidates.length),
@@ -78,23 +78,27 @@ export function validateAiPicks(rawText, allowedCandidates, maxPicks = 3) {
   const noCloseMatch = Boolean(parsed?.noCloseMatch);
   const list = Array.isArray(parsed?.picks) ? parsed.picks : [];
   const allowedMap = new Map(allowedCandidates.map((c) => [c.id, c]));
+  const refMap = new Map(allowedCandidates.map((c, idx) => [String(idx + 1), c]));
   const seen = new Set();
   const picks = [];
   const rejectedIds = [];
 
   for (const item of list) {
-    const id = typeof item?.id === "string" ? item.id.trim() : "";
+    const rawRef = item?.ref !== undefined && item?.ref !== null ? String(item.ref).trim() : "";
+    const rawId = typeof item?.id === "string" ? item.id.trim() : "";
+    const matchedBook = rawRef ? refMap.get(rawRef) : allowedMap.get(rawId);
+    const key = rawRef || rawId;
     const reason = typeof item?.reason === "string" ? item.reason.trim().slice(0, 180) : "";
     const matchType =
       item?.matchType === "something_different" || noCloseMatch
         ? "something_different"
         : "close";
-    if (!id || !allowedMap.has(id) || seen.has(id)) {
-      if (id) rejectedIds.push(id);
+    if (!matchedBook || seen.has(matchedBook.id)) {
+      if (key) rejectedIds.push(key);
       continue;
     }
-    seen.add(id);
-    picks.push({ book: allowedMap.get(id), reason, matchType });
+    seen.add(matchedBook.id);
+    picks.push({ book: matchedBook, reason, matchType });
     if (picks.length >= maxPicks) break;
   }
 

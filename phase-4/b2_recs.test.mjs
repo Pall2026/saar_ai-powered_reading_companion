@@ -73,6 +73,39 @@ test("buildRerankPrompt treats genre as soft preference and allows fewer than 3 
   assert.ok(user.includes("genreMatch"));
 });
 
+test("short numeric refs preserve exact Sarvam order (Malgudi Days ahead of A Man Called Ove) and reject unknown refs", () => {
+  const candidates = [
+    { id: "uuid-thursday", title: "The Thursday Murder Club", author: "Richard Osman", genres: ["thriller"], summary: "Retirees solve murders." },
+    { id: "uuid-malgudi", title: "Malgudi Days", author: "R. K. Narayan", genres: ["light_fiction", "short_stories"], summary: "Everyday lives in Malgudi." },
+    { id: "uuid-ove", title: "A Man Called Ove", author: "Fredrik Backman", genres: ["light_fiction"], summary: "Grumpy widower in Sweden." },
+  ];
+  const { user } = buildRerankPrompt({
+    lang: "en",
+    profile: { friction: "not_sure", feeling: "relax", dailyMinutes: 15, genres: [] },
+    note: "rural Indian village, warm humor",
+    enjoyed: { title: "Panchayat", type: "series", setting: "rural Indian village", qualities: ["warm humor"] },
+    candidates,
+  });
+  const parsedPrompt = JSON.parse(user);
+  assert.equal(parsedPrompt.candidates[1].ref, "2");
+  assert.equal(parsedPrompt.candidates[1].title, "Malgudi Days");
+  assert.equal("id" in parsedPrompt.candidates[1], false);
+
+  const mockSarvamReply = JSON.stringify({
+    noCloseMatch: false,
+    picks: [
+      { ref: "999", matchType: "close", reason: "Hallucinated ref should be dropped." },
+      { ref: "2", matchType: "close", reason: "Shares the small-town Indian warmth of Panchayat." },
+      { ref: "3", matchType: "something_different", reason: "Warm humor in a different setting." },
+    ],
+  });
+  const validated = validateAiPicks(mockSarvamReply, candidates, 3);
+  assert.equal(validated.valid, true);
+  assert.deepEqual(validated.rejectedIds, ["999"]);
+  assert.equal(validated.picks[0].book.title, "Malgudi Days");
+  assert.equal(validated.picks[1].book.title, "A Man Called Ove");
+});
+
 test("validateAiPicks propagates noCloseMatch and labels picks something_different", () => {
   const raw = JSON.stringify({
     noCloseMatch: true,
