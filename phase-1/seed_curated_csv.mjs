@@ -101,6 +101,15 @@ export const KNOWN_GENRES = [
   "historical_fiction",
   "fantasy_scifi",
   "history_science",
+  "romance",
+  "dystopian",
+  "horror",
+  "action_adventure",
+  "magical_realism",
+  "literary_fiction",
+  "food_travel_arts",
+  "poetry_drama",
+  "graphic_novels_manga",
 ];
 
 export function filterEligibleBooks(rows) {

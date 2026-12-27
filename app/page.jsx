@@ -2279,12 +2279,12 @@ export default function SaarApp() {
                 {
                   value: "fiction",
                   label: "Fiction (novels, fantasy, mystery, romance)",
-                  genres: ["light_fiction", "thriller", "short_stories", "mythology_epic", "historical_fiction", "fantasy_scifi"],
+                  genres: ["light_fiction", "thriller", "short_stories", "mythology_epic", "historical_fiction", "fantasy_scifi", "romance", "dystopian", "horror", "action_adventure", "magical_realism", "literary_fiction", "poetry_drama", "graphic_novels_manga"],
                 },
                 {
                   value: "non_fiction",
                   label: "Non-fiction (psychology, history, biographies, self-growth)",
-                  genres: ["self_growth", "biography", "business", "history_science"],
+                  genres: ["self_growth", "biography", "business", "history_science", "food_travel_arts"],
                 },
                 {
                   value: "mix",
