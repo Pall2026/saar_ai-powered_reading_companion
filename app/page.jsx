@@ -1647,19 +1647,32 @@ export default function SaarApp() {
             setScreen("home");
           };
           return (
-            <section style={{ ...s.block, alignItems: "center", textAlign: "center", paddingTop: 18 }}>
-              <div style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
-                {addedBook ? (
-                  <BookCover book={addedBook} width={104} height={152} />
-                ) : (
-                  <div style={{ width: 104, height: 152, borderRadius: 12, background: MARIGOLD_SOFT }} />
-                )}
+            <section style={{ ...s.block, alignItems: "center", textAlign: "center", paddingTop: 22 }}>
+              <div style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 18 }}>
+                <div
+                  style={{
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderStyle: "solid",
+                    borderColor: "rgba(30, 27, 22, 0.1)",
+                    boxShadow: "0 10px 26px rgba(46, 33, 18, 0.14)",
+                    overflow: "hidden",
+                    background: CARD,
+                    lineHeight: 0,
+                  }}
+                >
+                  {addedBook ? (
+                    <BookCover book={addedBook} width={108} height={158} />
+                  ) : (
+                    <div style={{ width: 108, height: 158, background: MARIGOLD_SOFT }} />
+                  )}
+                </div>
                 <span
                   aria-hidden="true"
                   style={{
                     position: "absolute",
                     right: -10,
-                    bottom: 8,
+                    bottom: -8,
                     width: 32,
                     height: 32,
                     borderRadius: "50%",
@@ -1672,66 +1685,138 @@ export default function SaarApp() {
                     placeItems: "center",
                     fontSize: 15,
                     fontWeight: 700,
-                    boxShadow: "0 4px 12px rgba(154,91,14,0.28)",
+                    boxShadow: "0 4px 12px rgba(154, 91, 14, 0.3)",
                   }}
                 >
                   ✓
                 </span>
               </div>
 
-              <h1 className="saar-heading" style={{ margin: 0, fontSize: 25 }}>
+              <h1 className="saar-heading" style={{ margin: 0, fontSize: 25, lineHeight: 1.2 }}>
                 Added to your Library!
               </h1>
-              <p style={{ margin: "6px 0 18px", fontSize: 14, color: MUTED, lineHeight: 1.45, maxWidth: 300 }}>
+              <p style={{ margin: "6px 0 22px", fontSize: 14, color: MUTED, lineHeight: 1.5, maxWidth: 290 }}>
                 Do you want to start a reading challenge with <strong style={{ color: INK }}>{addedBook?.title || "this book"}</strong>?
               </p>
 
-              <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
                 <button
                   type="button"
                   onClick={startChallengeForAdded}
                   style={{
-                    ...s.heroCard,
                     width: "100%",
-                    padding: "14px 16px",
+                    padding: "14px 14px",
+                    borderRadius: 14,
+                    borderWidth: 1.5,
+                    borderStyle: "solid",
+                    borderColor: "rgba(154, 91, 14, 0.38)",
+                    background: MARIGOLD_SOFT,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
                     textAlign: "left",
                     cursor: "pointer",
-                    background: MARIGOLD_SOFT,
-                    borderColor: "rgba(154, 91, 14, 0.35)",
+                    boxShadow: "0 2px 8px rgba(154, 91, 14, 0.08)",
                   }}
                 >
-                  <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: MARIGOLD }}>
-                    Yes, start a challenge →
-                  </p>
-                  <p style={{ margin: "3px 0 0", fontSize: 12, color: MUTED }}>
-                    Shows up on Home with daily reading goals and progress.
-                  </p>
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 12,
+                      background: MARIGOLD,
+                      color: "#fffdf8",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9" />
+                      <circle cx="12" cy="12" r="5" />
+                      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+                    </svg>
+                  </span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                      Yes, start a challenge
+                    </p>
+                    <p style={{ margin: "3px 0 0", fontSize: 12, color: MUTED, lineHeight: 1.35 }}>
+                      Daily reading goals right on your Home screen.
+                    </p>
+                  </div>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={MARIGOLD} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setScreen("library")}
                   style={{
-                    ...s.otherCard,
                     width: "100%",
-                    padding: "14px 16px",
+                    padding: "14px 14px",
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderStyle: "solid",
+                    borderColor: BORDER,
+                    background: CARD,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
                     textAlign: "left",
                     cursor: "pointer",
+                    boxShadow: "0 1px 4px rgba(46, 33, 18, 0.04)",
                   }}
                 >
-                  <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
-                    No, just keep in Library
-                  </p>
-                  <p style={{ margin: "3px 0 0", fontSize: 12, color: MUTED }}>
-                    Save it for later. You can start or pause a challenge anytime.
-                  </p>
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 12,
+                      background: PAPER,
+                      borderWidth: 1,
+                      borderStyle: "solid",
+                      borderColor: BORDER,
+                      color: MUTED,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                    </svg>
+                  </span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                      No, just keep in Library
+                    </p>
+                    <p style={{ margin: "3px 0 0", fontSize: 12, color: MUTED, lineHeight: 1.35 }}>
+                      Saved for later. Start or pause anytime.
+                    </p>
+                  </div>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={MUTED} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => setScreen("results")}
-                style={{ ...s.skipBtn, marginTop: 14, fontSize: 13, color: MUTED, textDecoration: "underline" }}
+                style={{
+                  ...s.skipBtn,
+                  marginTop: 20,
+                  fontSize: 13,
+                  color: MUTED,
+                  textDecoration: "underline",
+                  textUnderlineOffset: 3,
+                }}
               >
                 Add another book from picks
               </button>
