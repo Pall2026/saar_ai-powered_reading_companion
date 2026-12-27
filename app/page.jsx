@@ -225,15 +225,6 @@ const BORDER = "#e3d9c6";
 const MARIGOLD = "#9A5B0E";
 const MARIGOLD_SOFT = "#fdf0d5";
 
-const AVOID_OPTIONS = [
-  { id: "violence", label: "Violence" },
-  { id: "death", label: "Death" },
-  { id: "illness", label: "Illness" },
-  { id: "abuse", label: "Abuse" },
-  { id: "suicide", label: "Suicide" },
-  { id: "war", label: "War" },
-];
-
 const QUESTIONS = {
   putDown: {
     step: 2,
@@ -428,7 +419,7 @@ function NavIcon({ name, active }) {
 }
 
 export default function SaarApp() {
-  // screen: "welcome" | "q1" | "restart" | "restart_done" | "q2" | "q3" | "q4" | "q5" | "q6" | "results" | "home" | "library" | "saved" | "profile"
+  // screen: "welcome" | "q1" | "restart" | "restart_done" | "q2" | "q3" | "q4" | "q5" | "results" | "home" | "library" | "saved" | "profile"
   const [screen, setScreen] = useState("welcome");
 
   // Auth & shelf state
@@ -514,7 +505,7 @@ export default function SaarApp() {
   const [newThemeDraft, setNewThemeDraft] = useState("");
   const [showBellToast, setShowBellToast] = useState(false);
 
-  // 6-step discovery answers
+  // 5-step discovery answers
   const [bookKind, setBookKind] = useState("");
   const [putDown, setPutDown] = useState("");
   const [q2Other, setQ2Other] = useState("");
@@ -530,8 +521,6 @@ export default function SaarApp() {
   const tasteLastCheckedRef = useRef("");
   const [dailyMinutes, setDailyMinutes] = useState(15);
   const [q5Other, setQ5Other] = useState("");
-  const [avoid, setAvoid] = useState([]);
-  const [q6Other, setQ6Other] = useState("");
 
   // Results state
   const [picks, setPicks] = useState([]);
@@ -1135,10 +1124,6 @@ export default function SaarApp() {
     if (res.ok) setReadToday(true);
   }
 
-  function toggleAvoid(id) {
-    setAvoid((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  }
-
   function clearRestartState() {
     setRestartTitle("");
     setRestartAuthor("");
@@ -1184,8 +1169,6 @@ export default function SaarApp() {
     tasteLastCheckedRef.current = "";
     setDailyMinutes(15);
     setQ5Other("");
-    setAvoid([]);
-    setQ6Other("");
     setPicks([]);
     setDismissedIds([]);
     setDismissFeedback({});
@@ -1294,7 +1277,6 @@ export default function SaarApp() {
       enjoyedMeta?.whatLiked || "",
       enjoyed.trim(),
       q5Other,
-      q6Other,
     ]
       .map((s) => String(s || "").trim())
       .filter(Boolean)
@@ -1311,7 +1293,6 @@ export default function SaarApp() {
           feeling: want || "relax",
           genres,
           dailyMinutes,
-          avoid,
           excludeIds: extraExcludeIds,
           note: combinedNote,
           enjoyedMeta,
@@ -3253,7 +3234,7 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* Q2 (step 5 of 5 — final step before Show my picks) */}
+        {/* Q2 (step 5 of 5 — final step before Show my books) */}
         {screen === "q2" && (
           <section style={s.block}>
             <p style={s.stepLabel}>5 of 5</p>
@@ -3283,7 +3264,7 @@ export default function SaarApp() {
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q5")} style={s.backBtn}>Back</button>
               <button type="button" onClick={() => loadPicks([])} style={{ ...s.primaryBtn, flex: 1 }}>
-                Show my picks
+                Show my books
               </button>
             </div>
           </section>
@@ -3719,7 +3700,7 @@ export default function SaarApp() {
                   No strong matches right now.
                 </h1>
                 <p style={{ margin: 0, fontSize: 14, color: MUTED, lineHeight: 1.5 }}>
-                  We'd rather show fewer books than force a weak match. Try adjusting what you'd like or what to avoid.
+                  We'd rather show fewer books than force a weak match. Try adjusting what you'd like to read.
                 </p>
                 <button type="button" onClick={resetFlow} style={{ ...s.primaryBtn, marginTop: 16 }}>
                   Try again
@@ -4099,17 +4080,6 @@ const s = {
     fontSize: 15,
     boxSizing: "border-box",
     boxShadow: "inset 0 1px 2px rgba(46, 33, 18, 0.04)",
-  },
-  avoidChip: {
-    minHeight: 44,
-    padding: "10px 16px",
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderStyle: "solid",
-    borderColor: BORDER,
-    color: INK,
-    fontSize: 15,
-    cursor: "pointer",
   },
   footerRow: { display: "flex", alignItems: "center", gap: 12, marginTop: 22 },
   backBtn: {

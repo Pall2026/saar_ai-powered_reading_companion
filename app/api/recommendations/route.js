@@ -62,8 +62,8 @@ function attachCover(book, reason = "", matchType = "close") {
  * POST /api/recommendations (Phase C)
  * - PII filter -> Distress check (returns 112 + Tele-MANAS 14416, skips recs)
  * - Genre is a SOFT preference when free text (`note`) is present (hard filter only when note is empty)
- * - Excludes books whose `content_note` matches any `avoid` tag
- * - Ranks top 10 via pgvector cosine similarity -> Sarvam picks up to 3 (fewer if weak match)
+ * - Ignores any legacy `avoid` choices; keeps `content_note` visible on recommendation cards
+ * - Ranks top 30 via pgvector cosine similarity -> Sarvam picks up to 3 (fewer if weak match)
  */
 export async function POST(req) {
   const {
@@ -74,7 +74,6 @@ export async function POST(req) {
     friction = "focus",
     dailyMinutes = 10,
     genres = [],
-    avoid = [],
     excludeIds = [],
     note = "",
     enjoyedMeta = null,
@@ -125,11 +124,10 @@ export async function POST(req) {
   }
 
   const cleanGenres = Array.isArray(genres) ? genres.filter(Boolean).sort() : [];
-  const cleanAvoid = Array.isArray(avoid) ? avoid.filter(Boolean).map((a) => String(a).toLowerCase()) : [];
   const cleanExclude = Array.isArray(excludeIds) ? excludeIds.filter(Boolean) : [];
   const preferShort = dailyMinutes <= 10 || ["sleepy", "focus", "guilt"].includes(friction);
   const { dailyGoalPages, goalReason } = computeDailyGoal({ lastRead, feeling, friction, dailyMinutes });
-  const profile = { lastRead, feeling, friction, dailyMinutes, genres: cleanGenres, avoid: cleanAvoid };
+  const profile = { lastRead, feeling, friction, dailyMinutes, genres: cleanGenres };
 
   try {
     const client = { query: queryWithRetry };
@@ -154,12 +152,6 @@ export async function POST(req) {
     if (cleanExclude.length > 0) {
       params.push(cleanExclude);
       where.push(`NOT (id = ANY($${params.length}::uuid[]))`);
-    }
-
-    // Filter out books matching any user-selected "things to avoid" content note
-    for (const term of cleanAvoid) {
-      params.push(`%${term}%`);
-      where.push(`COALESCE(lower(content_note), '') NOT LIKE $${params.length}`);
     }
 
     let queryVectorLiteral = null;
