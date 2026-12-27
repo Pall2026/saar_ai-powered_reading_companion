@@ -82,21 +82,24 @@ export async function POST(req) {
 
   const normalizedLang = lang === "hi" ? "hi" : "en";
   const rawEnjoyedTitle = enjoyedMeta?.title ? String(enjoyedMeta.title).trim() : "";
+  const rawEnjoyedSetting = enjoyedMeta?.setting ? String(enjoyedMeta.setting).trim() : "";
   const rawWhatLiked = enjoyedMeta?.whatLiked ? String(enjoyedMeta.whatLiked).trim() : "";
   const rawQualities = Array.isArray(enjoyedMeta?.qualities)
     ? enjoyedMeta.qualities.map((q) => String(q ?? "").trim()).filter(Boolean).slice(0, 4)
     : [];
-  const pii = filterPii([note, rawEnjoyedTitle, rawWhatLiked].filter(Boolean).join(". "));
+  const pii = filterPii([note, rawEnjoyedTitle, rawEnjoyedSetting, rawWhatLiked].filter(Boolean).join(". "));
   const cleanNote = pii.sanitized.trim();
   const cleanEnjoyed = rawEnjoyedTitle
     ? {
         title: filterPii(rawEnjoyedTitle).sanitized.trim(),
         type: String(enjoyedMeta?.type ?? "unknown").trim(),
+        setting: rawEnjoyedSetting ? filterPii(rawEnjoyedSetting).sanitized.trim() : "",
         qualities: rawQualities.map((q) => filterPii(q).sanitized.trim()).filter(Boolean),
         whatLiked: rawWhatLiked ? filterPii(rawWhatLiked).sanitized.trim() : "",
       }
     : null;
   const semanticParts = [
+    cleanEnjoyed?.setting ? `setting: ${cleanEnjoyed.setting}` : "",
     ...(cleanEnjoyed?.qualities ?? []),
     cleanEnjoyed?.whatLiked ?? "",
     cleanNote,
@@ -195,7 +198,7 @@ export async function POST(req) {
          FROM books
          WHERE ${where.join(" AND ")}
          ORDER BY (embedding IS NULL) ASC, embedding <=> $${vecIdx}::vector ASC
-         LIMIT 10`,
+         LIMIT 30`,
         params
       );
     } else {
@@ -205,7 +208,7 @@ export async function POST(req) {
          FROM books
          WHERE ${where.join(" AND ")}
          ORDER BY ${orderBy}
-         LIMIT 10`,
+         LIMIT 30`,
         params
       );
     }

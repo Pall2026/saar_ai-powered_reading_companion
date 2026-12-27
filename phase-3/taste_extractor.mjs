@@ -14,9 +14,10 @@ export function buildTasteExtractPrompt(inputText) {
   const system = [
     "You classify a title a reader says they enjoyed so a book app can match similar qualities.",
     "Return ONLY valid JSON with these exact keys:",
-    '{"title":"...","type":"book|series|film|video|unknown","confidence":"high|medium|low","qualities":["..."]}',
+    '{"title":"...","type":"book|series|film|video|unknown","confidence":"high|medium|low","setting":"...","qualities":["..."]}',
     "Rules:",
     "- type MUST be one of: book, series, film, video, unknown.",
+    "- setting: short phrase for the main place and way of life (e.g. 'rural Indian village', 'urban Mumbai', 'small Swedish town', 'ancient Indian kingdom', 'space/sci-fi'). Empty string \"\" if type is 'unknown' or it has no clear place.",
     "- Use 'video' for YouTube channels, podcasts, or online video creators/shows.",
     "- Use 'series' for TV/web shows.",
     "- If a title is ambiguous across media (for example, 'You' or 'Dark'), choose the best fit and set confidence to 'medium' or 'low'.",
@@ -49,6 +50,7 @@ export function parseTasteJson(rawText, fallbackTitle = "") {
         title: String(fallbackTitle ?? "").trim(),
         type: "unknown",
         confidence: "low",
+        setting: "",
         qualities: [],
       },
     };
@@ -65,6 +67,7 @@ export function parseTasteJson(rawText, fallbackTitle = "") {
       : "medium";
 
   const title = String(parsed?.title ?? fallbackTitle ?? "").trim() || String(fallbackTitle ?? "").trim();
+  const setting = type === "unknown" ? "" : String(parsed?.setting ?? "").trim().slice(0, 60);
 
   // Never keep invented qualities for unknown titles
   let qualities = [];
@@ -83,7 +86,7 @@ export function parseTasteJson(rawText, fallbackTitle = "") {
   return {
     valid: true,
     error: null,
-    data: { title, type, confidence, qualities },
+    data: { title, type, confidence, setting, qualities },
   };
 }
 

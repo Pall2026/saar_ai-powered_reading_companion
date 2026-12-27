@@ -17,7 +17,7 @@ Saar is built for **adults (18+) in India** who want to rebuild a calm, steady r
 *Only features verified by live runs or unit tests (`npm test` → 59 / 59 passing):*
 
 - **Taste extraction (`POST /api/taste-extract`):** Verified live with `Panchayat`, `Dark`, `You`, `Atomic Habits`, `Friends`, `dil chahta hai`, `Kurzgesagt`, and a made-up title (`unknown`, no invented details). Returns `{ title, type, confidence, qualities }` using `sarvam-105b-conversations`.
-- **DB-only recommendations (`POST /api/recommendations`):** Verified live against **79 verified books** (all 79 embedded with `embeddinggemma-2` 768-dim vectors and Open Library covers, 0 duplicates). Returns up to 3 books with one-line reasons and labels weak matches `"Something different"`.
+- **DB-only recommendations (`POST /api/recommendations`):** Verified live against **154 verified books** across **19 genres** (all 154 embedded with `embeddinggemma-2` 768-dim vectors and Open Library covers, 0 duplicates). Returns up to 3 books with one-line reasons and labels weak matches `"Something different"`.
 - **Restart coach (`POST /api/restart-coach`):** Verified live returning strict 4-field JSON (`problem_line`, `do_this`, `if_stuck`, `done_when`) with structured fallback logging.
 - **Word & line explainer (`POST /api/explain-sentence`):** Verified live for single words (`"revenue"` → meaning + example + Hindi) and long sentences (two short easy English sentences + Hindi), max 60 words.
 - **Safety & cost guardrails (`npm test`):** PII filter (email, PAN, Aadhaar, 10-digit phone with ISBN-10 checksum), EN/HI/Hinglish distress check (`112` + Tele-MANAS `14416`), and IST daily token caps logged in `ai_usage`.
@@ -30,7 +30,7 @@ Saar is built for **adults (18+) in India** who want to rebuild a calm, steady r
 - **App & API:** Next.js 15 (App Router)
 - **Database:** Neon Postgres (`dev-b1`) + `pgvector`
 - **AI:** Sarvam `sarvam-105b-conversations` (`/v1/chat/completions`) and `embeddinggemma-2` (`/v2/embeddings`, 768-dim)
-- **Book metadata & covers:** **79 verified books** sourced from **[Open Library](https://openlibrary.org/)**
+- **Book metadata & covers:** **154 verified books** sourced from **[Open Library](https://openlibrary.org/)**
 
 See [architecture.md](./architecture.md) for routes, migrations, and architecture details.
 
@@ -49,7 +49,7 @@ See [architecture.md](./architecture.md) for routes, migrations, and architectur
 
 - **Not deployed:** No production Vercel deployment yet.
 - **Full login & account sync:** Auth API exists (`/api/auth`), but the UI currently saves shelf/quotes locally in `localStorage` without a login popup (migration `011` is applied on `dev-b1` for per-user `total_pages` when account sync is wired up).
-- **Hindi book catalog:** Current **79 verified books** are English only; Hindi/Indian titles still need curation and embedding.
+- **Hindi book catalog:** Current **154 verified books** are English only; Hindi/Indian titles still need curation and embedding.
 - **Planned features:** Real push/reminder notifications, password recovery flow, voice input for reflections, and broader book coverage.
 
 ---

@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { buildTasteExtractPrompt, parseTasteJson } from "../phase-3/taste_extractor.mjs";
 import { buildRerankPrompt } from "../phase-3/rec_reranker.mjs";
 
-test("parseTasteJson accepts valid JSON and caps qualities at 4", () => {
+test("parseTasteJson accepts valid JSON, preserves setting, and caps qualities at 4", () => {
   const raw = JSON.stringify({
     title: "Panchayat",
     type: "series",
     confidence: "high",
+    setting: "rural Indian village",
     qualities: ["warm humor", "small-town life", "gentle pacing", "everyday people", "extra fifth"],
   });
   const res = parseTasteJson(raw, "panchayat");
@@ -15,6 +16,7 @@ test("parseTasteJson accepts valid JSON and caps qualities at 4", () => {
   assert.equal(res.data.title, "Panchayat");
   assert.equal(res.data.type, "series");
   assert.equal(res.data.confidence, "high");
+  assert.equal(res.data.setting, "rural Indian village");
   assert.equal(res.data.qualities.length, 4);
   assert.ok(!res.data.qualities.includes("extra fifth"));
 });

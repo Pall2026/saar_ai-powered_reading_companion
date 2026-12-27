@@ -1229,6 +1229,7 @@ export default function SaarApp() {
         title: data.title || trimmed,
         type: data.type || "unknown",
         confidence: data.confidence || "low",
+        setting: data.setting || "",
         qualities: Array.isArray(data.qualities) ? data.qualities.map(capitalizeFirst).filter(Boolean) : [],
         imageUrl: data.imageUrl || null,
         fallback: Boolean(data.fallback),
@@ -1272,6 +1273,7 @@ export default function SaarApp() {
             title: tasteTag.title,
             type: tasteTag.type,
             confidence: tasteTag.confidence,
+            setting: tasteTag.setting || "",
             qualities: tasteTag.qualities,
             whatLiked: tasteWhatLiked.trim(),
           }
