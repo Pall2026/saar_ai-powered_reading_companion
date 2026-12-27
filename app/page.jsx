@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 function capitalizeFirst(str) {
   const s = String(str ?? "").trim();
@@ -512,8 +513,10 @@ export default function SaarApp() {
   const [explainSheetOpen, setExplainSheetOpen] = useState(false);
   const [askExpanded, setAskExpanded] = useState(false);
   const [askMessages, setAskMessages] = useState([]);
+  const [askPhotoLoading, setAskPhotoLoading] = useState(false);
   const askDragStartYRef = useRef(null);
   const askScrollRef = useRef(null);
+  const askPhotoInputRef = useRef(null);
   const [showExplainHindi, setShowExplainHindi] = useState(false);
   const [stillHardLoading, setStillHardLoading] = useState(false);
   const [quoteDraft, setQuoteDraft] = useState("");
@@ -923,6 +926,50 @@ export default function SaarApp() {
           askScrollRef.current.scrollTop = askScrollRef.current.scrollHeight;
         }
       }, 40);
+    }
+  }
+
+  async function handleAskPhotoUpload(file) {
+    if (!file || askPhotoLoading || explainLoading) return;
+    setExplainError(null);
+    setAskPhotoLoading(true);
+    try {
+      const uploadFile = await shrinkPhotoForUpload(file);
+      const fd = new FormData();
+      fd.append("file", uploadFile);
+      fd.append("language", "en-IN");
+      if (user?.id) fd.append("userId", String(user.id));
+      const res = await fetch("/api/quote-photo", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (typeof data.remainingToday === "number") setPhotoRemaining(data.remainingToday);
+      if (!res.ok) {
+        setExplainError(data.error || "Couldn't read that photo. Try again or type the line.");
+        return;
+      }
+      if (data.distress) {
+        setDistress({
+          emergency: data.emergency || "112",
+          helpline: data.helpline || "14416",
+          message: data.supportMessage,
+        });
+        setExplainSheetOpen(false);
+        setScreen("results");
+        return;
+      }
+      const extracted = String(data.text || "").trim();
+      if (!extracted) {
+        setExplainError("No readable text found on that photo. Try a sharper, well-lit page.");
+        return;
+      }
+      const words = extracted.split(/\s+/).filter(Boolean);
+      const clipped = words.slice(0, 60).join(" ");
+      setAskPhotoLoading(false);
+      await handleExplainSentence(clipped);
+    } catch {
+      setExplainError("Network issue while reading that photo. You can type the line instead.");
+    } finally {
+      setAskPhotoLoading(false);
+      if (askPhotoInputRef.current) askPhotoInputRef.current.value = "";
     }
   }
 
@@ -5891,8 +5938,8 @@ export default function SaarApp() {
               </div>
             ) : null}
 
-            {/* In-context Ask Saar: bottom sheet on mobile, right-side drawer on desktop/tablet */}
-            {explainSheetOpen && (
+            {/* In-context Ask Saar: portaled to body so bottom sheet (mobile) and right-side drawer (desktop) never clip */}
+            {explainSheetOpen && typeof document !== "undefined" && createPortal(
               <div
                 className="saar-ask-backdrop"
                 onClick={() => setExplainSheetOpen(false)}
@@ -6227,7 +6274,42 @@ export default function SaarApp() {
                       flexShrink: 0,
                     }}
                   >
+                    <input
+                      ref={askPhotoInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      style={{ display: "none" }}
+                      onChange={(e) => handleAskPhotoUpload(e.target.files?.[0])}
+                    />
                     <div style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
+                      <button
+                        type="button"
+                        disabled={askPhotoLoading || explainLoading}
+                        onClick={() => askPhotoInputRef.current?.click()}
+                        aria-label="Snap a book page for Saar to explain"
+                        title="Snap a physical book page (max 5 scans/day)"
+                        style={{
+                          width: 42,
+                          height: 42,
+                          borderRadius: 999,
+                          borderWidth: 1.5,
+                          borderStyle: "solid",
+                          borderColor: "rgba(154, 91, 14, 0.3)",
+                          background: MARIGOLD_SOFT,
+                          color: MARIGOLD,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: askPhotoLoading || explainLoading ? "wait" : "pointer",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+                          <circle cx="12" cy="13" r="3" />
+                        </svg>
+                      </button>
                       <textarea
                         rows={1}
                         value={sentenceInput}
@@ -6241,7 +6323,7 @@ export default function SaarApp() {
                             handleExplainSentence();
                           }
                         }}
-                        placeholder="Type a word or line (max 60 words)..."
+                        placeholder={askPhotoLoading ? "Reading page photo..." : "Type or snap a page to explain..."}
                         style={{
                           ...s.input,
                           flex: 1,
@@ -6255,7 +6337,7 @@ export default function SaarApp() {
                       />
                       <button
                         type="button"
-                        disabled={explainLoading || !sentenceInput.trim()}
+                        disabled={explainLoading || askPhotoLoading || !sentenceInput.trim()}
                         onClick={() => handleExplainSentence()}
                         aria-label="Ask Saar"
                         style={{
@@ -6263,12 +6345,12 @@ export default function SaarApp() {
                           height: 42,
                           borderRadius: 999,
                           borderWidth: 0,
-                          background: !explainLoading && sentenceInput.trim() ? MARIGOLD : "#cbbba5",
+                          background: !explainLoading && !askPhotoLoading && sentenceInput.trim() ? MARIGOLD : "#cbbba5",
                           color: "#fffdf8",
                           display: "inline-flex",
                           alignItems: "center",
                           justifyContent: "center",
-                          cursor: !explainLoading && sentenceInput.trim() ? "pointer" : "not-allowed",
+                          cursor: !explainLoading && !askPhotoLoading && sentenceInput.trim() ? "pointer" : "not-allowed",
                           flexShrink: 0,
                         }}
                       >
@@ -6280,7 +6362,8 @@ export default function SaarApp() {
                     </div>
                   </div>
                 </div>
-              </div>
+              </div>,
+              document.body
             )}
             </section>
           );
