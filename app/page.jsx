@@ -3672,7 +3672,6 @@ export default function SaarApp() {
                   type="button"
                   onClick={() => {
                     setDailyMinutes(opt.value);
-                    setScreen("q2");
                   }}
                   style={{ ...s.optionBtn, ...(dailyMinutes === opt.value ? s.optionSelected : {}) }}
                 >
