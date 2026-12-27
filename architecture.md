@@ -62,8 +62,7 @@ phase-4/                                 # 9 unit test files (59 tests)
 ```
 
 ## 6. Database Migrations (`phase-0/`)
-- **Applied on `dev-b1`:** `001`–`010` (`users`, `login_attempts`, `books` with `source`, `is_recommendable`, `content_note`, `cover_id`, `owner_id`, `embedding vector(768)`, `user_books` with `want_to_read` / `stopping_spot` / `finish_feeling`, `reflections`, `activity_events`, `daily_goals`, `ai_usage` with nullable `user_id` + `anon_key`).
-- **Pending approval (NOT run yet):** `011_cookie_jar_and_pages.sql` (adds nullable `user_books.total_pages`).
+- **Applied on `dev-b1`:** `001`–`011` (`users`, `login_attempts`, `books` with `source`, `is_recommendable`, `content_note`, `cover_id`, `owner_id`, `embedding vector(768)`, `user_books` with `want_to_read` / `stopping_spot` / `finish_feeling` / `total_pages`, `reflections`, `activity_events`, `daily_goals`, `ai_usage` with nullable `user_id` + `anon_key`).
 
 ## 7. Verification & Rollback
 - **Unit tests:** `npm test` runs **10 test files / 59 tests** covering PII, distress, spend caps, recommendation filtering, taste extraction, restart coach, word/line explainer, cookie math, auto page ranges, and shelf isolation.
