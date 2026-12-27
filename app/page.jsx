@@ -515,6 +515,9 @@ export default function SaarApp() {
   const [quoteDraft, setQuoteDraft] = useState("");
   const [restartQuoteMode, setRestartQuoteMode] = useState("type"); // "type" | "photo" | "voice"
   const [restartQuotePage, setRestartQuotePage] = useState("");
+  const [captureTab, setCaptureTab] = useState("quote"); // "quote" | "reflection"
+  const [restartReflectionDraft, setRestartReflectionDraft] = useState("");
+  const [restartReflectionSavedMsg, setRestartReflectionSavedMsg] = useState("");
   const [quoteSavedMsg, setQuoteSavedMsg] = useState("");
   const [showQuoteBox, setShowQuoteBox] = useState(false);
   const [pagePromptOpen, setPagePromptOpen] = useState(false);
@@ -1273,6 +1276,8 @@ export default function SaarApp() {
         }
         if (target === "restart_quote") {
           setQuoteDraft((prev) => (prev.trim() ? `${prev.trim()} ${heard}` : heard));
+        } else if (target === "restart_reflection") {
+          setRestartReflectionDraft((prev) => (prev.trim() ? `${prev.trim()} ${heard}` : heard).slice(0, 280));
         } else {
           setRestartOther((prev) => (prev.trim() ? `${prev.trim()} ${heard}` : heard));
         }
@@ -4815,111 +4820,219 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* RESTART RESULT: warm goal screen with I need some help + Add a quote */}
-        {screen === "restart_done" && (
-          <section style={{ ...s.block, paddingBottom: 24 }}>
-            <button
-              type="button"
-              onClick={() => setScreen("restart")}
-              style={{ ...s.skipBtn, alignSelf: "flex-start", paddingLeft: 0, marginBottom: 6 }}
-            >
-              ← Back
-            </button>
+        {/* RESTART RESULT — Notion/Google/Sarvam-crafted Your reading goal screen */}
+        {screen === "restart_done" && (() => {
+          const goalMins = Number(restartTimeToday) || 5;
+          const goalPages = estimatePagesFromMinutes(goalMins);
+          const donePages = restartDoneToday ? goalPages : 0;
+          const progressPctGoal = restartDoneToday ? 100 : 0;
+          const qWords = quoteDraft.trim() ? quoteDraft.trim().split(/\s+/).filter(Boolean).length : 0;
+          const qOver = qWords > 100;
 
-            {/* 1. Heading + calm reading goal */}
-            <h1 className="saar-heading" style={{ margin: "0 0 4px", fontSize: 24 }}>
-              Your reading goal
-            </h1>
-            <p style={{ margin: "0 0 10px", fontSize: 13, color: MUTED, fontWeight: 500 }}>
-              {restartTitle.trim() ? restartTitle.trim() : "Your book"}
-              {restartSpot.trim() ? ` · ${restartSpot.trim()}` : ""}
-            </p>
-
-            {coachLoading ? (
-              <div style={s.heroCard}>
-                <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Putting your step together...</p>
-              </div>
-            ) : coachResult ? (
-              <div style={{ display: "grid", gap: 12 }}>
-                {coachResult.fallback && coachResult.fallbackNotice && (
-                  <p style={{ margin: 0, fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
-                    {coachResult.fallbackNotice}
-                  </p>
-                )}
-
-                <div style={{ ...s.heroCard, padding: 14, display: "flex", gap: 14, alignItems: "center" }}>
-                  <BookCover
-                    book={{
-                      title: restartTitle.trim() || "Your book",
-                      author: restartAuthor || "",
-                      cover_id: restartCoverId ?? null,
-                      coverUrl: restartCoverUrl ?? null,
-                    }}
-                    width={58}
-                    height={86}
-                  />
-                  <div style={{ width: 1, alignSelf: "stretch", background: BORDER, flexShrink: 0 }} />
-                  <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: INK, flex: 1 }}>
-                    {coachResult.do_this}
+          return (
+            <section style={{ ...s.block, paddingBottom: 28 }}>
+              {/* Top header with circular back button */}
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+                <button
+                  type="button"
+                  onClick={() => setScreen("restart")}
+                  aria-label="Back"
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: "50%",
+                    borderWidth: 1,
+                    borderStyle: "solid",
+                    borderColor: BORDER,
+                    background: CARD,
+                    color: INK,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                    boxShadow: "0 1px 2px rgba(46, 33, 18, 0.05)",
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <line x1="19" y1="12" x2="5" y2="12" />
+                    <polyline points="12 19 5 12 12 5" />
+                  </svg>
+                </button>
+                <div style={{ minWidth: 0 }}>
+                  <h1 className="saar-heading" style={{ margin: 0, fontSize: 22, lineHeight: 1.2 }}>
+                    Your reading goal
+                  </h1>
+                  <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {restartTitle.trim() || "Your book"}
+                    {restartSpot.trim() ? ` · ${restartSpot.trim()}` : ""}
                   </p>
                 </div>
+              </div>
 
-                {/* Today's progress bar card (clean borderless-stripe secondary card) */}
-                <div style={{ ...s.otherCard, padding: "12px 14px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <div
-                        aria-hidden="true"
-                        style={{
-                          width: 34,
-                          height: 34,
-                          borderRadius: 10,
-                          background: MARIGOLD_SOFT,
-                          display: "grid",
-                          placeItems: "center",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={MARIGOLD} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <line x1="6" y1="20" x2="6" y2="14" />
-                          <line x1="12" y1="20" x2="12" y2="8" />
-                          <line x1="18" y1="20" x2="18" y2="4" />
-                        </svg>
-                      </div>
-                      <div>
-                        <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: INK }}>
-                          Today&apos;s progress
-                        </p>
-                        <p style={{ margin: "1px 0 0", fontSize: 12, color: MUTED }}>
-                          {restartDoneToday ? "1 of 1 task completed" : "0 of 1 task completed"}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      style={{
-                        padding: "4px 10px",
-                        borderRadius: 999,
-                        background: MARIGOLD_SOFT,
-                        color: MARIGOLD,
-                        fontSize: 12,
-                        fontWeight: 700,
-                      }}
-                    >
-                      {restartDoneToday ? "100%" : "0%"}
-                    </span>
-                  </div>
-                  <div style={{ height: 7, borderRadius: 999, background: "#ece2cf", marginTop: 10, overflow: "hidden" }}>
+              {coachLoading ? (
+                <div style={{ ...s.otherCard, padding: 18 }}>
+                  <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Putting your reading goal together...</p>
+                </div>
+              ) : coachResult ? (
+                <div style={{ display: "grid", gap: 12 }}>
+                  {coachResult.fallback && coachResult.fallbackNotice && (
+                    <p style={{ margin: 0, fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
+                      {coachResult.fallbackNotice}
+                    </p>
+                  )}
+
+                  {/* Book context card */}
+                  <button
+                    type="button"
+                    onClick={() => setScreen("restart")}
+                    style={{
+                      ...s.otherCard,
+                      width: "100%",
+                      padding: 12,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                      textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
                     <div
                       style={{
-                        height: "100%",
-                        width: restartDoneToday ? "100%" : "0%",
-                        background: MARIGOLD,
-                        borderRadius: 999,
-                        transition: "width 0.3s ease",
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderStyle: "solid",
+                        borderColor: "rgba(30, 27, 22, 0.09)",
+                        boxShadow: "0 4px 10px rgba(46, 33, 18, 0.1)",
+                        overflow: "hidden",
+                        lineHeight: 0,
+                        flexShrink: 0,
                       }}
-                    />
+                    >
+                      <BookCover
+                        book={{
+                          title: restartTitle.trim() || "Your book",
+                          author: restartAuthor || "",
+                          cover_id: restartCoverId ?? null,
+                          coverUrl: restartCoverUrl ?? null,
+                        }}
+                        width={50}
+                        height={72}
+                      />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                        {restartTitle.trim() || "Your book"}
+                      </p>
+                      {isDisplayableAuthor(restartAuthor) && (
+                        <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
+                          {restartAuthor}
+                        </p>
+                      )}
+                      {restartSpot.trim() && (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            marginTop: 6,
+                            padding: "2px 8px",
+                            borderRadius: 999,
+                            background: MARIGOLD_SOFT,
+                            color: MARIGOLD,
+                            fontSize: 11,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {restartSpot.trim()}
+                        </span>
+                      )}
+                    </div>
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={MUTED} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                      <polyline points="9 18 15 12 9 6" />
+                    </svg>
+                  </button>
+
+                  {/* Hero Today's goal card (warm gradient, tactile progress) */}
+                  <div
+                    style={{
+                      padding: 15,
+                      borderRadius: 16,
+                      background: "linear-gradient(135deg, #fdf6e7 0%, #f7ebd2 100%)",
+                      borderWidth: 1,
+                      borderStyle: "solid",
+                      borderColor: "rgba(154, 91, 14, 0.24)",
+                      boxShadow: "0 4px 14px rgba(154, 91, 14, 0.08)",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: 36,
+                            height: 36,
+                            borderRadius: 10,
+                            background: restartDoneToday ? "#4a6b53" : MARIGOLD,
+                            color: "#fffdf8",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <circle cx="12" cy="12" r="5" />
+                            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+                          </svg>
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
+                            Today&apos;s goal
+                          </p>
+                          <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED }}>
+                            Read {goalPages} {goalPages === 1 ? "page" : "pages"} (≈ {goalMins} min)
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          padding: "4px 9px",
+                          borderRadius: 999,
+                          background: CARD,
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: "rgba(154, 91, 14, 0.2)",
+                          color: restartDoneToday ? "#2f5737" : MARIGOLD,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          fontVariantNumeric: "tabular-nums",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {donePages} / {goalPages} pages
+                      </span>
+                    </div>
+
+                    {coachResult.do_this && (
+                      <p style={{ margin: "10px 0 0", fontSize: 13.5, lineHeight: 1.48, color: INK }}>
+                        {coachResult.do_this}
+                      </p>
+                    )}
+
+                    <div style={{ height: 7, borderRadius: 999, background: "rgba(154, 91, 14, 0.14)", marginTop: 12, overflow: "hidden" }}>
+                      <div
+                        style={{
+                          height: "100%",
+                          width: `${progressPctGoal}%`,
+                          background: restartDoneToday ? "#4a6b53" : MARIGOLD,
+                          borderRadius: 999,
+                          transition: "width 0.35s ease",
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
 
                 {/* Primary "Mark done" + AI "Ask Saar" side-by-side */}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
@@ -5035,7 +5148,7 @@ export default function SaarApp() {
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
-                    <span>{restartDoneToday ? "Done today" : "Mark done"}</span>
+                    <span>{restartDoneToday ? "Done today" : "Mark as done"}</span>
                   </button>
                   <button
                     type="button"
@@ -5070,443 +5183,561 @@ export default function SaarApp() {
                   </button>
                 </div>
 
-                {/* Add a quote card — matches Home's 3-option Quote capture */}
+                {/* Capture what mattered card — Quote | Reflection (no Question tab, no duplicate card below) */}
                 <div style={{ ...s.otherCard, padding: 15 }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuoteSavedMsg("");
-                      setShowQuoteBox((v) => !v);
-                    }}
-                    aria-expanded={showQuoteBox}
-                    style={{
-                      width: "100%",
-                      borderWidth: 0,
-                      background: "transparent",
-                      padding: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 10,
-                      cursor: "pointer",
-                      textAlign: "left",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                      <div
-                        aria-hidden="true"
-                        style={{
-                          width: 38,
-                          height: 38,
-                          borderRadius: 999,
-                          background: MARIGOLD_SOFT,
-                          borderWidth: 1,
-                          borderStyle: "solid",
-                          borderColor: "rgba(154, 91, 14, 0.25)",
-                          color: MARIGOLD,
-                          display: "grid",
-                          placeItems: "center",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                          <path d="M7.17 17c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1H5c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94zm10 0c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94z" />
-                        </svg>
-                      </div>
-                      <div>
-                        <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
-                          Add a quote
-                        </p>
-                        <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
-                          Save a line from this page.
-                        </p>
-                      </div>
-                    </div>
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke={MARIGOLD}
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                  <div style={{ display: "flex", alignItems: "center", gap: 11, marginBottom: 12 }}>
+                    <span
                       aria-hidden="true"
                       style={{
-                        transform: showQuoteBox ? "rotate(180deg)" : "rotate(0deg)",
-                        transition: "transform 160ms ease",
+                        width: 36,
+                        height: 36,
+                        borderRadius: 10,
+                        background: MARIGOLD_SOFT,
+                        color: MARIGOLD,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
                         flexShrink: 0,
                       }}
                     >
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </button>
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 20V10" />
+                        <path d="M12 10C12 6 8.5 3.5 4.5 4c.3 4 3 6.8 7.5 6Z" />
+                        <path d="M12 13c0-3.5 3.2-5.8 7-5.5-.3 3.6-2.8 6-7 5.5Z" />
+                      </svg>
+                    </span>
+                    <div>
+                      <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
+                        Capture what mattered
+                      </p>
+                      <p style={{ margin: "1px 0 0", fontSize: 12, color: MUTED }}>
+                        Save a quote or a reflection from this reading.
+                      </p>
+                    </div>
+                  </div>
 
-                  {showQuoteBox && (() => {
-                    const qWords = quoteDraft.trim() ? quoteDraft.trim().split(/\s+/).filter(Boolean).length : 0;
-                    const qOver = qWords > 100;
-                    return (
-                      <div style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: BORDER }}>
-                        {/* Unified segmented control: Type | Photo | Say it */}
-                        <div
-                          role="tablist"
-                          aria-label="Quote input mode"
+                  {/* 2-tab switcher: Quote | Reflection */}
+                  <div
+                    role="tablist"
+                    aria-label="Capture type"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: 4,
+                      padding: 4,
+                      borderRadius: 11,
+                      background: PAPER,
+                      borderWidth: 1,
+                      borderStyle: "solid",
+                      borderColor: BORDER,
+                      marginBottom: 12,
+                    }}
+                  >
+                    {[
+                      {
+                        id: "quote",
+                        label: "Quote",
+                        icon: (
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M7.17 17c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1H5c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94zm10 0c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94z" />
+                          </svg>
+                        ),
+                      },
+                      {
+                        id: "reflection",
+                        label: "Reflection",
+                        icon: (
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 20V10" />
+                            <path d="M12 10C12 6 8.5 3.5 4.5 4c.3 4 3 6.8 7.5 6Z" />
+                            <path d="M12 13c0-3.5 3.2-5.8 7-5.5-.3 3.6-2.8 6-7 5.5Z" />
+                          </svg>
+                        ),
+                      },
+                    ].map((t) => {
+                      const active = captureTab === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => {
+                            setCaptureTab(t.id);
+                            setQuoteSavedMsg("");
+                            setRestartReflectionSavedMsg("");
+                          }}
                           style={{
-                            display: "grid",
-                            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                            gap: 4,
-                            padding: 4,
-                            borderRadius: 11,
-                            background: PAPER,
-                            borderWidth: 1,
-                            borderStyle: "solid",
-                            borderColor: BORDER,
-                            marginBottom: 10,
+                            minHeight: 36,
+                            borderRadius: 8,
+                            borderWidth: 0,
+                            background: active ? MARIGOLD_SOFT : "transparent",
+                            color: active ? MARIGOLD : MUTED,
+                            fontSize: 13,
+                            fontWeight: active ? 700 : 500,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 6,
                           }}
                         >
-                          {[
-                            {
-                              id: "type",
-                              label: "Type",
-                              icon: (
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M12 20h9" />
-                                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                                </svg>
-                              ),
-                            },
-                            {
-                              id: "photo",
-                              label: "Photo",
-                              icon: (
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
-                                  <circle cx="12" cy="13" r="3" />
-                                </svg>
-                              ),
-                            },
-                            {
-                              id: "voice",
-                              label: "Say it",
-                              icon: (
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <rect x="9" y="2" width="6" height="12" rx="3" />
-                                  <path d="M5 10a7 7 0 0 0 14 0" />
-                                  <line x1="12" y1="17" x2="12" y2="21" />
-                                </svg>
-                              ),
-                            },
-                          ].map((m) => {
-                            const active = restartQuoteMode === m.id;
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                role="tab"
-                                aria-selected={active}
-                                onClick={() => {
-                                  setRestartQuoteMode(m.id);
-                                  setPhotoError("");
-                                  setVoiceError("");
-                                }}
-                                style={{
-                                  minHeight: 36,
-                                  padding: "6px 6px",
-                                  borderRadius: 8,
-                                  borderWidth: 0,
-                                  background: active ? CARD : "transparent",
-                                  color: active ? MARIGOLD : MUTED,
-                                  fontSize: 12,
-                                  fontWeight: active ? 700 : 500,
-                                  cursor: "pointer",
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  gap: 5,
-                                  boxShadow: active ? "0 1px 3px rgba(46, 33, 18, 0.08)" : "none",
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                {m.icon}
-                                <span>{m.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                          {t.icon}
+                          <span>{t.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                        {restartQuoteMode === "photo" && (
-                          <div style={{ marginBottom: 10 }}>
-                            <input
-                              ref={quotePhotoInputRef}
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              style={{ display: "none" }}
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (!file) return;
+                  {captureTab === "quote" ? (
+                    <div>
+                      {/* 3-mode input bar: Type | Photo | Say it */}
+                      <div
+                        role="tablist"
+                        aria-label="Quote input mode"
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                          gap: 4,
+                          padding: 3,
+                          borderRadius: 10,
+                          background: PAPER,
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: BORDER,
+                          marginBottom: 10,
+                        }}
+                      >
+                        {[
+                          {
+                            id: "type",
+                            label: "Type",
+                            icon: (
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                              </svg>
+                            ),
+                          },
+                          {
+                            id: "photo",
+                            label: "Photo",
+                            icon: (
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+                                <circle cx="12" cy="13" r="3" />
+                              </svg>
+                            ),
+                          },
+                          {
+                            id: "voice",
+                            label: "Say it",
+                            icon: (
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <rect x="9" y="2" width="6" height="12" rx="3" />
+                                <path d="M5 10a7 7 0 0 0 14 0" />
+                                <line x1="12" y1="17" x2="12" y2="21" />
+                              </svg>
+                            ),
+                          },
+                        ].map((m) => {
+                          const active = restartQuoteMode === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={active}
+                              onClick={() => {
+                                setRestartQuoteMode(m.id);
                                 setPhotoError("");
-                                setPhotoLines([]);
-                                setPhotoSelectedIdx([]);
-                                setPhotoLoading(true);
-                                try {
-                                  const fd = new FormData();
-                                  fd.append("file", file);
-                                  fd.append("language", "en-IN");
-                                  if (user?.id) fd.append("userId", String(user.id));
-                                  const res = await fetch("/api/quote-photo", { method: "POST", body: fd });
-                                  const data = await res.json().catch(() => ({}));
-                                  if (typeof data.remainingToday === "number") setPhotoRemaining(data.remainingToday);
-                                  if (!res.ok) {
-                                    setPhotoError(data.error || "Couldn't read that photo. You can type instead.");
-                                    return;
-                                  }
-                                  const lines = Array.isArray(data.lines) ? data.lines : [];
-                                  if (lines.length === 0) {
-                                    setPhotoError("No readable text found. Try a clearer page or type instead.");
-                                    return;
-                                  }
-                                  setPhotoLines(lines);
-                                  setPhotoSelectedIdx(lines.map((_, i) => i));
-                                  setQuoteDraft(lines.join("\n"));
-                                } catch {
-                                  setPhotoError("Network issue while reading the photo. You can type instead.");
-                                } finally {
-                                  setPhotoLoading(false);
-                                  if (quotePhotoInputRef.current) quotePhotoInputRef.current.value = "";
-                                }
+                                setVoiceError("");
                               }}
-                            />
-                            <button
-                              type="button"
-                              disabled={photoLoading}
-                              onClick={() => quotePhotoInputRef.current?.click()}
                               style={{
-                                width: "100%",
-                                minHeight: 42,
-                                borderRadius: 10,
-                                borderWidth: 1.5,
-                                borderStyle: "dashed",
-                                borderColor: "rgba(154, 91, 14, 0.4)",
-                                background: PAPER,
-                                color: MARIGOLD,
-                                fontSize: 13,
-                                fontWeight: 600,
-                                cursor: photoLoading ? "wait" : "pointer",
-                              }}
-                            >
-                              {photoLoading ? "Reading page..." : "Choose or take 1 page photo"}
-                            </button>
-                            <p style={{ margin: "4px 0 0", fontSize: 11, color: MUTED }}>
-                              Photo is not stored · private to you
-                              {photoRemaining !== null ? ` · ${photoRemaining} scans left today` : " · max 5/day"}
-                            </p>
-                            {photoError && (
-                              <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f" }}>{photoError}</p>
-                            )}
-                            {photoLines.length > 0 && (
-                              <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
-                                {photoLines.map((line, idx) => {
-                                  const checked = photoSelectedIdx.includes(idx);
-                                  return (
-                                    <label
-                                      key={`r-${idx}-${line.slice(0, 12)}`}
-                                      style={{
-                                        display: "flex",
-                                        alignItems: "flex-start",
-                                        gap: 8,
-                                        padding: "7px 9px",
-                                        borderRadius: 9,
-                                        background: checked ? MARIGOLD_SOFT : PAPER,
-                                        borderWidth: 1,
-                                        borderStyle: "solid",
-                                        borderColor: checked ? "rgba(154, 91, 14, 0.35)" : BORDER,
-                                        fontSize: 12,
-                                        color: INK,
-                                        lineHeight: 1.4,
-                                        cursor: "pointer",
-                                      }}
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={checked}
-                                        onChange={() => {
-                                          setPhotoSelectedIdx((prev) => {
-                                            const next = prev.includes(idx)
-                                              ? prev.filter((i) => i !== idx)
-                                              : [...prev, idx].sort((a, b) => a - b);
-                                            setQuoteDraft(next.map((i) => photoLines[i]).filter(Boolean).join("\n"));
-                                            return next;
-                                          });
-                                        }}
-                                        style={{ marginTop: 2 }}
-                                      />
-                                      <span>{line}</span>
-                                    </label>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {restartQuoteMode === "voice" && (
-                          <div style={{ marginBottom: 10 }}>
-                            <button
-                              type="button"
-                              disabled={voiceLoading && voiceTarget !== "restart_quote"}
-                              onClick={() => toggleRestartVoice("restart_quote")}
-                              style={{
-                                width: "100%",
-                                minHeight: 42,
-                                borderRadius: 10,
-                                borderWidth: 1.5,
-                                borderStyle: "solid",
-                                borderColor: voiceTarget === "restart_quote" ? "#b33a3a" : "rgba(154, 91, 14, 0.35)",
-                                background: voiceTarget === "restart_quote" ? "#fff1ef" : PAPER,
-                                color: voiceTarget === "restart_quote" ? "#9e2f2f" : MARIGOLD,
-                                fontSize: 13,
-                                fontWeight: 600,
+                                minHeight: 33,
+                                padding: "4px 6px",
+                                borderRadius: 7,
+                                borderWidth: 0,
+                                background: active ? CARD : "transparent",
+                                color: active ? MARIGOLD : MUTED,
+                                fontSize: 12,
+                                fontWeight: active ? 700 : 500,
                                 cursor: "pointer",
                                 display: "inline-flex",
                                 alignItems: "center",
                                 justifyContent: "center",
-                                gap: 8,
+                                gap: 5,
+                                boxShadow: active ? "0 1px 3px rgba(46, 33, 18, 0.08)" : "none",
+                                whiteSpace: "nowrap",
                               }}
                             >
-                              {voiceTarget === "restart_quote" ? (
-                                <>
-                                  <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 2, background: "#b33a3a", display: "inline-block" }} />
-                                  <span>Stop recording (0:{String(voiceSecondsLeft).padStart(2, "0")})</span>
-                                </>
-                              ) : (
-                                <>
-                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <rect x="9" y="2" width="6" height="12" rx="3" />
-                                    <path d="M5 10a7 7 0 0 0 14 0" />
-                                    <line x1="12" y1="17" x2="12" y2="21" />
-                                  </svg>
-                                  <span>{voiceLoading ? "Transcribing..." : "Record up to 30 seconds"}</span>
-                                </>
-                              )}
+                              {m.icon}
+                              <span>{m.label}</span>
                             </button>
-                            <p style={{ margin: "4px 0 0", fontSize: 11, color: MUTED }}>
-                              Audio is not stored · private to you
-                              {voiceRemaining !== null ? ` · ${voiceRemaining} left today` : " · max 10/day"}
-                            </p>
-                            {voiceError && (
-                              <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f" }}>{voiceError}</p>
-                            )}
-                          </div>
-                        )}
+                          );
+                        })}
+                      </div>
 
-                        <textarea
-                          rows={2}
-                          value={quoteDraft}
-                          onChange={(e) => {
-                            setQuoteDraft(e.target.value);
-                            if (quoteSavedMsg) setQuoteSavedMsg("");
-                          }}
-                          placeholder="Exact words from this page..."
-                          style={{
-                            ...s.input,
-                            minHeight: 72,
-                            fontFamily: "var(--font-lora), Georgia, serif",
-                            fontStyle: quoteDraft ? "italic" : "normal",
-                          }}
-                        />
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <label htmlFor="saar-restart-quote-page" style={{ fontSize: 12, color: MUTED }}>
-                              Page
-                            </label>
-                            <input
-                              id="saar-restart-quote-page"
-                              type="text"
-                              inputMode="numeric"
-                              value={restartQuotePage}
-                              onChange={(e) => setRestartQuotePage(e.target.value.slice(0, 12))}
-                              placeholder={restartSpot.trim() || "e.g. 12"}
-                              style={{ ...s.input, width: 78, minHeight: 32, padding: "4px 8px", fontSize: 13 }}
-                            />
-                          </div>
-                          <p style={{ margin: 0, fontSize: 11, color: qOver ? "#9e2f2f" : MUTED, fontWeight: qOver ? 700 : 400 }}>
-                            {qWords} / 100 words
+                      {restartQuoteMode === "photo" && (
+                        <div style={{ marginBottom: 10 }}>
+                          <input
+                            ref={quotePhotoInputRef}
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            style={{ display: "none" }}
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setPhotoError("");
+                              setPhotoLines([]);
+                              setPhotoSelectedIdx([]);
+                              setPhotoLoading(true);
+                              try {
+                                const fd = new FormData();
+                                fd.append("file", file);
+                                fd.append("language", "en-IN");
+                                if (user?.id) fd.append("userId", String(user.id));
+                                const res = await fetch("/api/quote-photo", { method: "POST", body: fd });
+                                const data = await res.json().catch(() => ({}));
+                                if (typeof data.remainingToday === "number") setPhotoRemaining(data.remainingToday);
+                                if (!res.ok) {
+                                  setPhotoError(data.error || "Couldn't read that photo. You can type instead.");
+                                  return;
+                                }
+                                const lines = Array.isArray(data.lines) ? data.lines : [];
+                                if (lines.length === 0) {
+                                  setPhotoError("No readable text found. Try a clearer page or type instead.");
+                                  return;
+                                }
+                                setPhotoLines(lines);
+                                setPhotoSelectedIdx(lines.map((_, i) => i));
+                                setQuoteDraft(lines.join("\n"));
+                              } catch {
+                                setPhotoError("Network issue while reading the photo. You can type instead.");
+                              } finally {
+                                setPhotoLoading(false);
+                                if (quotePhotoInputRef.current) quotePhotoInputRef.current.value = "";
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            disabled={photoLoading}
+                            onClick={() => quotePhotoInputRef.current?.click()}
+                            style={{
+                              width: "100%",
+                              minHeight: 40,
+                              borderRadius: 10,
+                              borderWidth: 1.5,
+                              borderStyle: "dashed",
+                              borderColor: "rgba(154, 91, 14, 0.4)",
+                              background: PAPER,
+                              color: MARIGOLD,
+                              fontSize: 13,
+                              fontWeight: 600,
+                              cursor: photoLoading ? "wait" : "pointer",
+                            }}
+                          >
+                            {photoLoading ? "Reading page..." : "Choose or take 1 page photo"}
+                          </button>
+                          <p style={{ margin: "4px 0 0", fontSize: 11, color: MUTED }}>
+                            Photo not stored · private to you{photoRemaining !== null ? ` · ${photoRemaining} left today` : " · max 5/day"}
                           </p>
+                          {photoError && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f" }}>{photoError}</p>}
+                          {photoLines.length > 0 && (
+                            <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+                              {photoLines.map((line, idx) => {
+                                const checked = photoSelectedIdx.includes(idx);
+                                return (
+                                  <label
+                                    key={`r-${idx}-${line.slice(0, 12)}`}
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "flex-start",
+                                      gap: 8,
+                                      padding: "7px 9px",
+                                      borderRadius: 9,
+                                      background: checked ? MARIGOLD_SOFT : PAPER,
+                                      borderWidth: 1,
+                                      borderStyle: "solid",
+                                      borderColor: checked ? "rgba(154, 91, 14, 0.35)" : BORDER,
+                                      fontSize: 12,
+                                      color: INK,
+                                      lineHeight: 1.4,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => {
+                                        setPhotoSelectedIdx((prev) => {
+                                          const next = prev.includes(idx)
+                                            ? prev.filter((i) => i !== idx)
+                                            : [...prev, idx].sort((a, b) => a - b);
+                                          setQuoteDraft(next.map((i) => photoLines[i]).filter(Boolean).join("\n"));
+                                          return next;
+                                        });
+                                      }}
+                                      style={{ marginTop: 2 }}
+                                    />
+                                    <span>{line}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
+                      )}
+
+                      {restartQuoteMode === "voice" && (
+                        <div style={{ marginBottom: 10 }}>
+                          <button
+                            type="button"
+                            disabled={voiceLoading && voiceTarget !== "restart_quote"}
+                            onClick={() => toggleRestartVoice("restart_quote")}
+                            style={{
+                              width: "100%",
+                              minHeight: 40,
+                              borderRadius: 10,
+                              borderWidth: 1.5,
+                              borderStyle: "solid",
+                              borderColor: voiceTarget === "restart_quote" ? "#b33a3a" : "rgba(154, 91, 14, 0.35)",
+                              background: voiceTarget === "restart_quote" ? "#fff1ef" : PAPER,
+                              color: voiceTarget === "restart_quote" ? "#9e2f2f" : MARIGOLD,
+                              fontSize: 13,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: 8,
+                            }}
+                          >
+                            {voiceTarget === "restart_quote" ? (
+                              <>
+                                <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 2, background: "#b33a3a", display: "inline-block" }} />
+                                <span>Stop recording (0:{String(voiceSecondsLeft).padStart(2, "0")})</span>
+                              </>
+                            ) : (
+                              <>
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <rect x="9" y="2" width="6" height="12" rx="3" />
+                                  <path d="M5 10a7 7 0 0 0 14 0" />
+                                  <line x1="12" y1="17" x2="12" y2="21" />
+                                </svg>
+                                <span>{voiceLoading ? "Transcribing..." : "Record up to 30 seconds"}</span>
+                              </>
+                            )}
+                          </button>
+                          <p style={{ margin: "4px 0 0", fontSize: 11, color: MUTED }}>
+                            Audio not stored · private to you{voiceRemaining !== null ? ` · ${voiceRemaining} left today` : " · max 10/day"}
+                          </p>
+                          {voiceError && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f" }}>{voiceError}</p>}
+                        </div>
+                      )}
+
+                      <textarea
+                        rows={3}
+                        value={quoteDraft}
+                        onChange={(e) => {
+                          setQuoteDraft(e.target.value);
+                          if (quoteSavedMsg) setQuoteSavedMsg("");
+                        }}
+                        placeholder="Write an exact quote from this page..."
+                        style={{
+                          ...s.input,
+                          minHeight: 76,
+                          fontFamily: "var(--font-lora), Georgia, serif",
+                          fontStyle: quoteDraft ? "italic" : "normal",
+                        }}
+                      />
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <label htmlFor="saar-restart-quote-page" style={{ fontSize: 12, color: MUTED }}>Page</label>
+                          <input
+                            id="saar-restart-quote-page"
+                            type="text"
+                            inputMode="numeric"
+                            value={restartQuotePage}
+                            onChange={(e) => setRestartQuotePage(e.target.value.slice(0, 12))}
+                            placeholder={restartSpot.trim() || "e.g. 12"}
+                            style={{ ...s.input, width: 78, minHeight: 32, padding: "4px 8px", fontSize: 13 }}
+                          />
+                        </div>
+                        <p style={{ margin: 0, fontSize: 11, color: qOver ? "#9e2f2f" : MUTED, fontWeight: qOver ? 700 : 400 }}>
+                          {qWords} / 100 words
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!quoteDraft.trim() || qOver}
+                        onClick={async () => {
+                          const pii = filterPii(quoteDraft.trim());
+                          const d = detectDistress(pii.sanitized);
+                          if (d.distress) {
+                            setDistress({ emergency: d.emergency || "112", helpline: d.helpline || "14416", message: d.message.en });
+                            setScreen("results");
+                            return;
+                          }
+                          const noteText = pii.sanitized.trim();
+                          if (!noteText) return;
+                          const rawP = restartQuotePage.trim();
+                          const pageLabel = rawP ? (/^page\b/i.test(rawP) ? rawP : `Page ${rawP}`) : restartSpot.trim() || null;
+                          const localQuote = {
+                            id: `quote-${Date.now()}`,
+                            entry_type: "quote",
+                            book_title: restartTitle.trim() || "Your book",
+                            book_author: isDisplayableAuthor(restartAuthor) ? restartAuthor.trim() : null,
+                            chapter_or_page: pageLabel,
+                            user_text: noteText,
+                            created_at: new Date().toISOString(),
+                          };
+                          setSavedNotes((prev) => [localQuote, ...prev]);
+                          try {
+                            const existing = JSON.parse(window.localStorage.getItem("saar_local_quotes_v1") || "[]");
+                            window.localStorage.setItem("saar_local_quotes_v1", JSON.stringify([localQuote, ...existing]));
+                          } catch {}
+                          if (user && restartSavedBookId) {
+                            await fetch("/api/reflections", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ bookId: restartSavedBookId, chapterOrPage: pageLabel, userText: noteText, saveOnly: true }),
+                            }).catch(() => {});
+                          }
+                          setQuoteDraft("");
+                          setRestartQuotePage("");
+                          setPhotoLines([]);
+                          setPhotoSelectedIdx([]);
+                          setQuoteSavedMsg("Saved to Quotes.");
+                        }}
+                        style={{
+                          ...s.primaryBtn,
+                          width: "100%",
+                          marginTop: 10,
+                          minHeight: 42,
+                          fontSize: 14,
+                          background: quoteDraft.trim() && !qOver ? MARIGOLD : "#cbbba5",
+                          cursor: quoteDraft.trim() && !qOver ? "pointer" : "not-allowed",
+                        }}
+                      >
+                        Save quote
+                      </button>
+                      {quoteSavedMsg && (
+                        <p style={{ margin: "8px 0 0", fontSize: 12.5, color: "#2f5737", fontWeight: 600 }}>{quoteSavedMsg}</p>
+                      )}
+                    </div>
+                  ) : (
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+                        <p style={{ margin: 0, fontSize: 12.5, color: MUTED }}>
+                          What stayed with you? Your own thought or takeaway.
+                        </p>
                         <button
                           type="button"
-                          disabled={!quoteDraft.trim() || qOver}
-                          onClick={async () => {
-                            const pii = filterPii(quoteDraft.trim());
-                            const d = detectDistress(pii.sanitized);
-                            if (d.distress) {
-                              setDistress({
-                                emergency: d.emergency || "112",
-                                helpline: d.helpline || "14416",
-                                message: d.message.en,
-                              });
-                              setScreen("results");
-                              return;
-                            }
-                            const noteText = pii.sanitized.trim();
-                            if (!noteText) return;
-                            const rawP = restartQuotePage.trim();
-                            const pageLabel = rawP
-                              ? /^page\b/i.test(rawP) ? rawP : `Page ${rawP}`
-                              : restartSpot.trim() || null;
-                            const localQuote = {
-                              id: `quote-${Date.now()}`,
-                              entry_type: "quote",
-                              book_title: restartTitle.trim() || "Your book",
-                              book_author: isDisplayableAuthor(restartAuthor) ? restartAuthor.trim() : null,
-                              chapter_or_page: pageLabel,
-                              user_text: noteText,
-                              created_at: new Date().toISOString(),
-                            };
-                            setSavedNotes((prev) => [localQuote, ...prev]);
-                            try {
-                              const existing = JSON.parse(window.localStorage.getItem("saar_local_quotes_v1") || "[]");
-                              window.localStorage.setItem("saar_local_quotes_v1", JSON.stringify([localQuote, ...existing]));
-                            } catch {}
-                            if (user && restartSavedBookId) {
-                              await fetch("/api/reflections", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({
-                                  bookId: restartSavedBookId,
-                                  chapterOrPage: pageLabel,
-                                  userText: noteText,
-                                  saveOnly: true,
-                                }),
-                              }).catch(() => {});
-                            }
-                            setQuoteDraft("");
-                            setRestartQuotePage("");
-                            setPhotoLines([]);
-                            setPhotoSelectedIdx([]);
-                            setQuoteSavedMsg("Saved to Quotes.");
-                          }}
+                          onClick={() => toggleRestartVoice("restart_reflection")}
+                          disabled={voiceLoading && voiceTarget !== "restart_reflection"}
+                          aria-label={voiceTarget === "restart_reflection" ? "Stop recording reflection" : "Speak reflection"}
                           style={{
-                            ...s.primaryBtn,
-                            width: "100%",
-                            marginTop: 10,
-                            minHeight: 42,
-                            fontSize: 14,
-                            background: quoteDraft.trim() && !qOver ? MARIGOLD : "#cbbba5",
-                            cursor: quoteDraft.trim() && !qOver ? "pointer" : "not-allowed",
+                            minWidth: voiceTarget === "restart_reflection" ? 78 : 34,
+                            height: 34,
+                            padding: voiceTarget === "restart_reflection" ? "0 10px" : 0,
+                            borderRadius: 999,
+                            borderWidth: 1.5,
+                            borderStyle: "solid",
+                            borderColor: voiceTarget === "restart_reflection" ? "#b33a3a" : "rgba(154, 91, 14, 0.3)",
+                            background: voiceTarget === "restart_reflection" ? "#fff1ef" : MARIGOLD_SOFT,
+                            color: voiceTarget === "restart_reflection" ? "#9e2f2f" : MARIGOLD,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 5,
+                            flexShrink: 0,
                           }}
                         >
-                          Save quote
+                          {voiceTarget === "restart_reflection" ? (
+                            <>
+                              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 2, background: "#b33a3a", display: "inline-block" }} />
+                              <span>0:{String(voiceSecondsLeft).padStart(2, "0")}</span>
+                            </>
+                          ) : (
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <rect x="9" y="2" width="6" height="12" rx="3" />
+                              <path d="M5 10a7 7 0 0 0 14 0" />
+                              <line x1="12" y1="17" x2="12" y2="21" />
+                              <line x1="8" y1="21" x2="16" y2="21" />
+                            </svg>
+                          )}
                         </button>
                       </div>
-                    );
-                  })()}
-
-                  {quoteSavedMsg && (
-                    <p style={{ margin: "8px 0 0", fontSize: 12.5, color: "#2f5737", fontWeight: 600 }}>
-                      {quoteSavedMsg}
-                    </p>
+                      <textarea
+                        rows={3}
+                        maxLength={280}
+                        value={restartReflectionDraft}
+                        onChange={(e) => {
+                          setRestartReflectionDraft(e.target.value.slice(0, 280));
+                          if (restartReflectionSavedMsg) setRestartReflectionSavedMsg("");
+                        }}
+                        placeholder="Write or say a short reflection..."
+                        style={{ ...s.input, minHeight: 84 }}
+                      />
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6 }}>
+                        <span style={{ fontSize: 11, color: MUTED }}>
+                          {voiceLoading ? "Transcribing..." : "Private · linked to this book"}
+                        </span>
+                        <span style={{ fontSize: 11, color: MUTED }}>{restartReflectionDraft.length} / 280</span>
+                      </div>
+                      {voiceError && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f" }}>{voiceError}</p>}
+                      <button
+                        type="button"
+                        disabled={!restartReflectionDraft.trim()}
+                        onClick={async () => {
+                          const pii = filterPii(restartReflectionDraft.trim());
+                          const d = detectDistress(pii.sanitized);
+                          if (d.distress) {
+                            setDistress({ emergency: d.emergency || "112", helpline: d.helpline || "14416", message: d.message.en });
+                            setScreen("results");
+                            return;
+                          }
+                          const noteText = pii.sanitized.trim();
+                          if (!noteText) return;
+                          const entry = {
+                            id: `reflection-${Date.now()}`,
+                            entry_type: "reflection",
+                            book_title: restartTitle.trim() || "Your book",
+                            book_author: isDisplayableAuthor(restartAuthor) ? restartAuthor.trim() : null,
+                            chapter_or_page: restartSpot.trim() || null,
+                            user_text: noteText,
+                            created_at: new Date().toISOString(),
+                          };
+                          setSavedNotes((prev) => [entry, ...prev]);
+                          try {
+                            const existing = JSON.parse(window.localStorage.getItem("saar_local_quotes_v1") || "[]");
+                            window.localStorage.setItem("saar_local_quotes_v1", JSON.stringify([entry, ...existing]));
+                          } catch {}
+                          setRestartReflectionDraft("");
+                          setRestartReflectionSavedMsg("Saved to Reflections.");
+                        }}
+                        style={{
+                          ...s.primaryBtn,
+                          width: "100%",
+                          marginTop: 10,
+                          minHeight: 42,
+                          fontSize: 14,
+                          background: restartReflectionDraft.trim() ? MARIGOLD : "#cbbba5",
+                          cursor: restartReflectionDraft.trim() ? "pointer" : "not-allowed",
+                        }}
+                      >
+                        Save reflection
+                      </button>
+                      {restartReflectionSavedMsg && (
+                        <p style={{ margin: "8px 0 0", fontSize: 12.5, color: "#2f5737", fontWeight: 600 }}>{restartReflectionSavedMsg}</p>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -5718,8 +5949,9 @@ export default function SaarApp() {
                 </div>
               </div>
             )}
-          </section>
-        )}
+            </section>
+          );
+        })()}
 
         {/* Q2 (step 5 of 5 — final step before Show my books) */}
         {screen === "q2" && (
