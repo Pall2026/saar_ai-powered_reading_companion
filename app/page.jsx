@@ -1178,6 +1178,122 @@ export default function SaarApp() {
     setSentenceInput("");
   }
 
+  async function toggleRestartVoice() {
+    setVoiceError("");
+    if (voiceTarget === "restart") {
+      if (voiceTimerRef.current) {
+        clearInterval(voiceTimerRef.current);
+        voiceTimerRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        try { mediaRecorderRef.current.stop(); } catch {}
+      }
+      return;
+    }
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceError("Your browser doesn't support voice recording here. You can type instead.");
+      return;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      try { mediaRecorderRef.current.stop(); } catch {}
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
+      setVoiceError(
+        denied
+          ? "Microphone access is blocked. Allow mic permission in your browser, or just type instead."
+          : "Couldn't open the microphone. You can type instead."
+      );
+      return;
+    }
+    mediaStreamRef.current = stream;
+    voiceChunksRef.current = [];
+    const recorder = new MediaRecorder(stream);
+    mediaRecorderRef.current = recorder;
+    setVoiceTarget("restart");
+    setVoiceSecondsLeft(30);
+
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) voiceChunksRef.current.push(e.data);
+    };
+    recorder.onstop = async () => {
+      if (voiceTimerRef.current) {
+        clearInterval(voiceTimerRef.current);
+        voiceTimerRef.current = null;
+      }
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+      }
+      const cleanMime = String(recorder.mimeType || "audio/webm").split(";")[0].trim().toLowerCase() || "audio/webm";
+      const ext = cleanMime.includes("mp4") ? "mp4" : cleanMime.includes("ogg") ? "ogg" : cleanMime.includes("wav") ? "wav" : "webm";
+      const blob = new Blob(voiceChunksRef.current, { type: cleanMime });
+      voiceChunksRef.current = [];
+      setVoiceTarget(null);
+      if (blob.size === 0) {
+        setVoiceError("Nothing was recorded. Try again or type instead.");
+        return;
+      }
+      setVoiceLoading(true);
+      try {
+        const fd = new FormData();
+        fd.append("file", blob, `voice.${ext}`);
+        fd.append("languageCode", "hi-IN");
+        fd.append("mode", "codemix");
+        if (user?.id) fd.append("userId", String(user.id));
+        const res = await fetch("/api/voice-transcribe", { method: "POST", body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (typeof data.remainingToday === "number") setVoiceRemaining(data.remainingToday);
+        if (!res.ok) {
+          setVoiceError(data.error || "Couldn't transcribe that clip. You can type instead.");
+          return;
+        }
+        if (data.distress) {
+          setDistress({
+            emergency: data.emergency || "112",
+            helpline: data.helpline || "14416",
+            message: data.supportMessage,
+          });
+          setScreen("results");
+          return;
+        }
+        const heard = String(data.transcript || "").trim();
+        if (!heard) {
+          setVoiceError("Couldn't catch clear words. Try speaking closer to the mic or type instead.");
+          return;
+        }
+        setRestartOther((prev) => (prev.trim() ? `${prev.trim()} ${heard}` : heard));
+      } catch {
+        setVoiceError("Network issue while transcribing voice. You can type instead.");
+      } finally {
+        setVoiceLoading(false);
+      }
+    };
+
+    recorder.start();
+    let remaining = 30;
+    voiceTimerRef.current = setInterval(() => {
+      remaining -= 1;
+      setVoiceSecondsLeft(Math.max(0, remaining));
+      if (remaining <= 0) {
+        if (voiceTimerRef.current) {
+          clearInterval(voiceTimerRef.current);
+          voiceTimerRef.current = null;
+        }
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+          try { mediaRecorderRef.current.stop(); } catch {}
+        }
+      }
+    }, 1000);
+  }
+
   function resetFlow() {
     clearRestartState();
     setScreen("q1");
@@ -4346,14 +4462,90 @@ export default function SaarApp() {
         {screen === "restart_problem" && (
           <section style={s.block}>
             <p style={s.stepLabel}>2 of 3 · Your snag</p>
-            <h1 style={s.heading}>What made you stop?</h1>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+              <h1 style={{ ...s.heading, margin: 0 }}>What made you stop?</h1>
+              <button
+                type="button"
+                onClick={toggleRestartVoice}
+                disabled={voiceLoading && voiceTarget !== "restart"}
+                aria-label={voiceTarget === "restart" ? "Stop recording" : "Speak what made you stop"}
+                title={voiceTarget === "restart" ? "Stop recording" : "Speak your answer (max 30s)"}
+                style={{
+                  minWidth: voiceTarget === "restart" ? 86 : 40,
+                  height: 40,
+                  padding: voiceTarget === "restart" ? "0 12px" : 0,
+                  borderRadius: 999,
+                  borderWidth: 1.5,
+                  borderStyle: "solid",
+                  borderColor: voiceTarget === "restart" ? "#b33a3a" : "rgba(154, 91, 14, 0.3)",
+                  background: voiceTarget === "restart" ? "#fff1ef" : MARIGOLD_SOFT,
+                  color: voiceTarget === "restart" ? "#9e2f2f" : MARIGOLD,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  flexShrink: 0,
+                  boxShadow: voiceTarget === "restart"
+                    ? "0 0 0 3px rgba(179, 58, 58, 0.14)"
+                    : "0 1px 2px rgba(46, 33, 18, 0.06)",
+                }}
+              >
+                {voiceTarget === "restart" ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: 2,
+                        background: "#b33a3a",
+                        display: "inline-block",
+                      }}
+                    />
+                    <span>0:{String(voiceSecondsLeft).padStart(2, "0")}</span>
+                  </>
+                ) : (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="9" y="2" width="6" height="12" rx="3" />
+                    <path d="M5 10a7 7 0 0 0 14 0" />
+                    <line x1="12" y1="17" x2="12" y2="21" />
+                    <line x1="8" y1="21" x2="16" y2="21" />
+                  </svg>
+                )}
+              </button>
+            </div>
             <textarea
               rows={4}
               value={restartOther}
               onChange={(e) => setRestartOther(e.target.value)}
-              placeholder="Write in your own words — e.g. English felt hard, phone kept buzzing, lost interest..."
-              style={{ ...s.input, minHeight: 112 }}
+              placeholder="Write or speak — e.g. English felt hard, phone kept buzzing, lost interest..."
+              style={{ ...s.input, minHeight: 112, marginTop: 12 }}
             />
+            <p style={{ margin: "6px 0 0", fontSize: 11, color: MUTED }}>
+              {voiceLoading
+                ? "Transcribing your voice note..."
+                : voiceRemaining !== null
+                  ? `${voiceRemaining} voice notes left today · edit before continuing`
+                  : "Tap the mic to speak (max 30s, Hinglish/Hindi/English) or type."}
+            </p>
+            {voiceError && (
+              <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f", lineHeight: 1.4 }}>
+                {voiceError}
+              </p>
+            )}
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("restart")} style={s.backBtn}>Back</button>
               <button
