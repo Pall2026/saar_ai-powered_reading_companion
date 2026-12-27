@@ -18,6 +18,71 @@ function getAnonKey(req) {
   return hashAnonIdentifier(`${forwarded || "local"}::${ua}`);
 }
 
+const IMAGE_UA =
+  process.env.OPEN_LIBRARY_USER_AGENT ||
+  "SaarReadingCompanion/0.1 (single-title-lookup; contact: team@saar.local)";
+
+async function fetchWithTimeout(url, opts = {}, ms = 2500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchTasteImageUrl(title, type) {
+  const cleanTitle = String(title ?? "").trim();
+  if (!cleanTitle || type === "unknown") return null;
+
+  try {
+    if (type === "book") {
+      const res = await fetchWithTimeout(
+        `https://openlibrary.org/search.json?title=${encodeURIComponent(cleanTitle)}&limit=1&fields=cover_i`,
+        { headers: { "User-Agent": IMAGE_UA } }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const coverId = data?.docs?.[0]?.cover_i;
+        if (Number.isInteger(coverId) && coverId > 0) {
+          return `https://covers.openlibrary.org/b/id/${coverId}-M.jpg?default=false`;
+        }
+      }
+    }
+
+    if (type === "series") {
+      const res = await fetchWithTimeout(
+        `https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(cleanTitle)}`,
+        { headers: { "User-Agent": IMAGE_UA } }
+      );
+      if (res.ok) {
+        const show = await res.json();
+        const img = show?.image?.medium || show?.image?.original;
+        if (typeof img === "string" && img.startsWith("http")) {
+          return img.replace(/^http:\/\//i, "https://");
+        }
+      }
+    }
+
+    // Fallback for films, videos/channels, or when primary source misses
+    const wikiRes = await fetchWithTimeout(
+      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(cleanTitle.replace(/\s+/g, "_"))}`,
+      { headers: { "User-Agent": IMAGE_UA } }
+    );
+    if (wikiRes.ok) {
+      const wiki = await wikiRes.json();
+      const thumb = wiki?.thumbnail?.source;
+      if (typeof thumb === "string" && thumb.startsWith("https://")) {
+        return thumb;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function makeFallback(title) {
   return {
     title,
@@ -139,8 +204,11 @@ export async function POST(req) {
       });
     }
 
+    const imageUrl = await fetchTasteImageUrl(result.data.title, result.data.type);
+
     return NextResponse.json({
       ...result.data,
+      imageUrl,
       distress: false,
       fallback: false,
       piiRedacted: !pii.safe,

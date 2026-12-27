@@ -1230,6 +1230,7 @@ export default function SaarApp() {
         type: data.type || "unknown",
         confidence: data.confidence || "low",
         qualities: Array.isArray(data.qualities) ? data.qualities.map(capitalizeFirst).filter(Boolean) : [],
+        imageUrl: data.imageUrl || null,
         fallback: Boolean(data.fallback),
       });
       setTasteEditing(false);
@@ -3394,20 +3395,27 @@ export default function SaarApp() {
                 <div style={{ ...s.heroCard, marginTop: 14, padding: 12 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                     <div
-                      aria-hidden="true"
                       style={{
                         width: 48,
-                        height: 48,
-                        borderRadius: 12,
+                        height: 64,
+                        borderRadius: 10,
                         background: MARIGOLD_SOFT,
                         border: "1px solid rgba(154,91,14,0.22)",
                         display: "grid",
                         placeItems: "center",
                         flexShrink: 0,
                         fontSize: 22,
+                        overflow: "hidden",
                       }}
                     >
-                      {tasteTag.type === "series"
+                      {tasteTag.imageUrl ? (
+                        <img
+                          src={tasteTag.imageUrl}
+                          alt={tasteTag.title}
+                          onError={() => setTasteTag((prev) => (prev ? { ...prev, imageUrl: null } : prev))}
+                          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                        />
+                      ) : tasteTag.type === "series"
                         ? "📺"
                         : tasteTag.type === "film"
                           ? "🎬"
