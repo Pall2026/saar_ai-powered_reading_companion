@@ -430,11 +430,16 @@ export default function SaarApp() {
   const [readToday, setReadToday] = useState(false);
   const [daysReadThisWeek, setDaysReadThisWeek] = useState(0);
   const [totalDaysRead, setTotalDaysRead] = useState(0);
-  const [celebrationCard, setCelebrationCard] = useState(null); // { title, subtitle, page, startPage, totalPages, chips, daysThisWeek, finished, bookId, bookTitle }
+  const [celebrationCard, setCelebrationCard] = useState(null); // { title, subtitle, page, startPage, totalPages, chips, daysThisWeek, finished, bookId, bookTitle, bookAuthor }
   const [completionReflection, setCompletionReflection] = useState("");
   const [completionQuote, setCompletionQuote] = useState("");
+  const [completionQuotePage, setCompletionQuotePage] = useState("");
   const [showCompletionQuote, setShowCompletionQuote] = useState(false);
   const [completionSaving, setCompletionSaving] = useState(false);
+  const [savedTab, setSavedTab] = useState("quotes"); // "quotes" | "reflections"
+  const [showNewReflection, setShowNewReflection] = useState(false);
+  const [newReflectionText, setNewReflectionText] = useState("");
+  const [newReflectionBook, setNewReflectionBook] = useState("");
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState("signup");
   const [username, setUsername] = useState("");
@@ -1730,9 +1735,11 @@ export default function SaarApp() {
                     : null;
               const hasDraft = Boolean(completionReflection.trim() || completionQuote.trim());
               const bookTitleLabel = celebrationCard.bookTitle || currentBook?.title || "Your book";
+              const bookAuthorLabel = celebrationCard.bookAuthor ?? currentBook?.author ?? null;
               const closeCelebration = () => {
                 setCompletionReflection("");
                 setCompletionQuote("");
+                setCompletionQuotePage("");
                 setShowCompletionQuote(false);
                 setCompletionSaving(false);
                 setCelebrationCard(null);
@@ -1753,23 +1760,42 @@ export default function SaarApp() {
                   return;
                 }
                 setCompletionSaving(true);
-                const itemsToSave = [];
+                const nowIso = new Date().toISOString();
+                const newNotes = [];
                 if (completionReflection.trim()) {
-                  itemsToSave.push(filterPii(completionReflection.trim()).sanitized.trim());
+                  const cleanRefl = filterPii(completionReflection.trim()).sanitized.trim();
+                  if (cleanRefl) {
+                    newNotes.push({
+                      id: `reflection-${Date.now()}-r`,
+                      entry_type: "reflection",
+                      book_title: bookTitleLabel,
+                      book_author: isDisplayableAuthor(bookAuthorLabel) ? bookAuthorLabel : null,
+                      chapter_or_page: chapterOrPageLabel,
+                      user_text: cleanRefl,
+                      created_at: nowIso,
+                    });
+                  }
                 }
                 if (completionQuote.trim()) {
-                  itemsToSave.push(filterPii(completionQuote.trim()).sanitized.trim());
+                  const cleanQuote = filterPii(completionQuote.trim()).sanitized.trim();
+                  const rawPageNum = completionQuotePage.trim();
+                  const quotePageLabel = rawPageNum
+                    ? /^page\b/i.test(rawPageNum)
+                      ? rawPageNum
+                      : `Page ${rawPageNum}`
+                    : chapterOrPageLabel;
+                  if (cleanQuote) {
+                    newNotes.push({
+                      id: `quote-${Date.now()}-q`,
+                      entry_type: "quote",
+                      book_title: bookTitleLabel,
+                      book_author: isDisplayableAuthor(bookAuthorLabel) ? bookAuthorLabel : null,
+                      chapter_or_page: quotePageLabel,
+                      user_text: cleanQuote,
+                      created_at: nowIso,
+                    });
+                  }
                 }
-                const nowIso = new Date().toISOString();
-                const newNotes = itemsToSave
-                  .filter(Boolean)
-                  .map((text, idx) => ({
-                    id: `quote-${Date.now()}-${idx}`,
-                    book_title: bookTitleLabel,
-                    chapter_or_page: chapterOrPageLabel,
-                    user_text: text,
-                    created_at: nowIso,
-                  }));
                 if (newNotes.length > 0) {
                   setSavedNotes((prev) => [...newNotes, ...prev]);
                   try {
@@ -1784,7 +1810,7 @@ export default function SaarApp() {
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
                           bookId: targetBookId,
-                          chapterOrPage: chapterOrPageLabel,
+                          chapterOrPage: noteItem.chapter_or_page,
                           userText: noteItem.user_text,
                           saveOnly: true,
                         }),
@@ -1955,7 +1981,7 @@ export default function SaarApp() {
                           aria-label="Add a quote from this reading"
                           value={completionQuote}
                           onChange={(e) => setCompletionQuote(e.target.value.slice(0, 280))}
-                          placeholder="Type or paste a line from this page..."
+                          placeholder="Exact words from this page..."
                           rows={2}
                           maxLength={280}
                           style={{
@@ -1969,9 +1995,31 @@ export default function SaarApp() {
                             fontFamily: "inherit",
                           }}
                         />
-                        <p style={{ margin: "6px 0 0", fontSize: 11, color: MUTED, textAlign: "right" }}>
-                          {completionQuote.length} / 280
-                        </p>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+                            <label htmlFor="saar-quote-page" style={{ fontSize: 12, color: MUTED, whiteSpace: "nowrap" }}>
+                              Page
+                            </label>
+                            <input
+                              id="saar-quote-page"
+                              type="text"
+                              inputMode="numeric"
+                              value={completionQuotePage}
+                              onChange={(e) => setCompletionQuotePage(e.target.value.slice(0, 12))}
+                              placeholder={celebrationCard.page > 0 ? String(celebrationCard.page) : "e.g. 12"}
+                              style={{
+                                ...s.input,
+                                width: 84,
+                                minHeight: 34,
+                                padding: "4px 8px",
+                                fontSize: 13,
+                              }}
+                            />
+                          </div>
+                          <p style={{ margin: 0, fontSize: 11, color: MUTED }}>
+                            {completionQuote.length} / 280
+                          </p>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -2176,6 +2224,7 @@ export default function SaarApp() {
                                 finished: finishedBook,
                                 bookId: currentBook.book_id,
                                 bookTitle: currentBook.title,
+                                bookAuthor: currentBook.author || null,
                               });
                             }}
                             style={{ ...s.primaryBtn, width: "100%", marginTop: 12, minHeight: 48, fontSize: 16 }}
@@ -2378,37 +2427,285 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* SAVED NOTES & QUOTES (M3 Tab) */}
-        {screen === "saved" && (
-          <section style={{ ...s.block, paddingBottom: 88 }}>
-            <h1 className="saar-heading" style={{ margin: "0 0 14px" }}>Saved notes</h1>
-            {savedLoading ? (
-              <div style={s.otherCard}>
-                <p style={{ margin: 0, fontSize: 14, color: MUTED }}>Loading your notes...</p>
+        {/* SAVED — Separate tabs for Quotes & Reflections */}
+        {screen === "saved" && (() => {
+          const quoteItems = savedNotes.filter((n) => (n.entry_type || "quote") === "quote");
+          const reflectionItems = savedNotes.filter((n) => n.entry_type === "reflection");
+          const activeItems = savedTab === "quotes" ? quoteItems : reflectionItems;
+
+          const saveStandaloneReflection = async () => {
+            const raw = newReflectionText.trim();
+            if (!raw) return;
+            const pii = filterPii(raw);
+            const d = detectDistress(pii.sanitized);
+            if (d.distress) {
+              setDistress({
+                emergency: d.emergency || "112",
+                helpline: d.helpline || "14416",
+                message: d.message.en,
+              });
+              setScreen("results");
+              return;
+            }
+            const cleanText = pii.sanitized.trim();
+            if (!cleanText) return;
+            const linkedBook = newReflectionBook
+              ? shelf.find((b) => String(b.book_id) === String(newReflectionBook))
+              : null;
+            const entry = {
+              id: `reflection-${Date.now()}`,
+              entry_type: "reflection",
+              book_title: linkedBook ? linkedBook.title : null,
+              book_author: linkedBook && isDisplayableAuthor(linkedBook.author) ? linkedBook.author : null,
+              chapter_or_page: null,
+              user_text: cleanText,
+              created_at: new Date().toISOString(),
+            };
+            setSavedNotes((prev) => [entry, ...prev]);
+            try {
+              const existing = JSON.parse(window.localStorage.getItem("saar_local_quotes_v1") || "[]");
+              window.localStorage.setItem("saar_local_quotes_v1", JSON.stringify([entry, ...existing]));
+            } catch {}
+            setNewReflectionText("");
+            setNewReflectionBook("");
+            setShowNewReflection(false);
+          };
+
+          return (
+            <section style={{ ...s.block, paddingBottom: 92 }}>
+              <h1 className="saar-heading" style={{ margin: "0 0 12px" }}>Saved</h1>
+
+              {/* Segmented tabs: Quotes | Reflections */}
+              <div
+                role="tablist"
+                aria-label="Saved categories"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 6,
+                  padding: 4,
+                  borderRadius: 12,
+                  background: MARIGOLD_SOFT,
+                  borderWidth: 1,
+                  borderStyle: "solid",
+                  borderColor: "rgba(154, 91, 14, 0.18)",
+                  marginBottom: 14,
+                }}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={savedTab === "quotes"}
+                  onClick={() => setSavedTab("quotes")}
+                  style={{
+                    minHeight: 38,
+                    borderRadius: 9,
+                    borderWidth: 0,
+                    background: savedTab === "quotes" ? CARD : "transparent",
+                    color: savedTab === "quotes" ? INK : MUTED,
+                    fontSize: 14,
+                    fontWeight: savedTab === "quotes" ? 700 : 500,
+                    cursor: "pointer",
+                    boxShadow: savedTab === "quotes" ? "0 1px 4px rgba(46, 33, 18, 0.08)" : "none",
+                  }}
+                >
+                  Quotes ({quoteItems.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={savedTab === "reflections"}
+                  onClick={() => setSavedTab("reflections")}
+                  style={{
+                    minHeight: 38,
+                    borderRadius: 9,
+                    borderWidth: 0,
+                    background: savedTab === "reflections" ? CARD : "transparent",
+                    color: savedTab === "reflections" ? INK : MUTED,
+                    fontSize: 14,
+                    fontWeight: savedTab === "reflections" ? 700 : 500,
+                    cursor: "pointer",
+                    boxShadow: savedTab === "reflections" ? "0 1px 4px rgba(46, 33, 18, 0.08)" : "none",
+                  }}
+                >
+                  Reflections ({reflectionItems.length})
+                </button>
               </div>
-            ) : savedNotes.length === 0 ? (
-              <div style={s.heroCard}>
-                <p style={{ margin: 0, fontSize: 15, color: MUTED, lineHeight: 1.5 }}>
-                  No saved notes yet. After you tap &ldquo;I did it&rdquo;, leave a short thought or quote here.
-                </p>
-              </div>
-            ) : (
-              <div style={{ display: "grid", gap: 12 }}>
-                {savedNotes.map((n) => (
-                  <article key={n.id} style={s.otherCard}>
-                    <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: INK }}>
-                      &ldquo;{n.user_text}&rdquo;
-                    </p>
-                    <p style={{ margin: "8px 0 0", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
-                      {n.book_title}
-                      {n.chapter_or_page ? ` · ${n.chapter_or_page}` : ""}
-                    </p>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
+
+              {/* Standalone reflection composer on Reflections tab */}
+              {savedTab === "reflections" && (
+                <div style={{ marginBottom: 14 }}>
+                  {!showNewReflection ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowNewReflection(true)}
+                      style={{
+                        width: "100%",
+                        minHeight: 44,
+                        borderRadius: 12,
+                        borderWidth: 1.5,
+                        borderStyle: "dashed",
+                        borderColor: "rgba(154, 91, 14, 0.35)",
+                        background: CARD,
+                        color: MARIGOLD,
+                        fontSize: 14,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      + Add a reflection
+                    </button>
+                  ) : (
+                    <div style={{ ...s.heroCard, padding: 14 }}>
+                      <label htmlFor="saar-new-reflection" style={{ display: "block", fontSize: 14, fontWeight: 700, color: INK }}>
+                        What&apos;s on your mind?
+                      </label>
+                      <p style={{ margin: "2px 0 8px", fontSize: 12, color: MUTED }}>
+                        Your own thought, opinion, question, or realisation.
+                      </p>
+                      <textarea
+                        id="saar-new-reflection"
+                        value={newReflectionText}
+                        onChange={(e) => setNewReflectionText(e.target.value.slice(0, 280))}
+                        placeholder="Write a reflection..."
+                        rows={3}
+                        maxLength={280}
+                        style={{
+                          ...s.input,
+                          width: "100%",
+                          minHeight: 80,
+                          padding: "10px 12px",
+                          fontSize: 14,
+                          lineHeight: 1.45,
+                          resize: "vertical",
+                          fontFamily: "inherit",
+                        }}
+                      />
+                      <select
+                        aria-label="Link to a book (optional)"
+                        value={newReflectionBook}
+                        onChange={(e) => setNewReflectionBook(e.target.value)}
+                        style={{ ...s.input, marginTop: 8, minHeight: 38, padding: "6px 10px", fontSize: 13 }}
+                      >
+                        <option value="">No book (general reflection)</option>
+                        {shelf.map((b) => (
+                          <option key={b.book_id} value={b.book_id}>{b.title}</option>
+                        ))}
+                      </select>
+                      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNewReflection(false);
+                            setNewReflectionText("");
+                            setNewReflectionBook("");
+                          }}
+                          style={{ ...s.backBtn, minHeight: 40, padding: "0 14px", fontSize: 13 }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!newReflectionText.trim()}
+                          onClick={saveStandaloneReflection}
+                          style={{
+                            ...s.primaryBtn,
+                            flex: 1,
+                            minHeight: 40,
+                            fontSize: 14,
+                            background: newReflectionText.trim() ? MARIGOLD : "#cbbba5",
+                            cursor: newReflectionText.trim() ? "pointer" : "not-allowed",
+                          }}
+                        >
+                          Save reflection
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {savedLoading ? (
+                <div style={s.otherCard}>
+                  <p style={{ margin: 0, fontSize: 14, color: MUTED }}>Loading your saved items...</p>
+                </div>
+              ) : activeItems.length === 0 ? (
+                <div style={s.heroCard}>
+                  <p style={{ margin: 0, fontSize: 15, color: MUTED, lineHeight: 1.5 }}>
+                    {savedTab === "quotes"
+                      ? "No quotes saved yet. Save exact lines from a book along with its title, author, and page number."
+                      : "No reflections yet. Share what stayed with you after reading—or add a thought anytime above."}
+                  </p>
+                </div>
+              ) : (
+                <div style={{ display: "grid", gap: 12 }}>
+                  {activeItems.map((n) =>
+                    savedTab === "quotes" ? (
+                      <article key={n.id} style={s.otherCard}>
+                        <p
+                          style={{
+                            margin: 0,
+                            fontFamily: "var(--font-lora), Georgia, serif",
+                            fontStyle: "italic",
+                            fontSize: 15,
+                            lineHeight: 1.55,
+                            color: INK,
+                          }}
+                        >
+                          &ldquo;{n.user_text}&rdquo;
+                        </p>
+                        <p style={{ margin: "10px 0 0", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
+                          {n.book_title || "Book"}
+                          {isDisplayableAuthor(n.book_author) ? ` · ${n.book_author}` : ""}
+                          {n.chapter_or_page ? ` · ${n.chapter_or_page}` : ""}
+                        </p>
+                      </article>
+                    ) : (
+                      <article key={n.id} style={s.otherCard}>
+                        <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: INK }}>
+                          {n.user_text}
+                        </p>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                          {n.book_title ? (
+                            <span
+                              style={{
+                                padding: "3px 9px",
+                                borderRadius: 999,
+                                background: MARIGOLD_SOFT,
+                                color: MARIGOLD,
+                                fontSize: 11,
+                                fontWeight: 600,
+                              }}
+                            >
+                              {n.book_title}
+                              {n.chapter_or_page ? ` · ${n.chapter_or_page}` : ""}
+                            </span>
+                          ) : (
+                            <span
+                              style={{
+                                padding: "3px 9px",
+                                borderRadius: 999,
+                                background: PAPER,
+                                borderWidth: 1,
+                                borderStyle: "solid",
+                                borderColor: BORDER,
+                                color: MUTED,
+                                fontSize: 11,
+                                fontWeight: 500,
+                              }}
+                            >
+                              Personal reflection
+                            </span>
+                          )}
+                        </div>
+                      </article>
+                    )
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* PROFILE (M3 Tab — connected to Home challenge, Reading Jar, Library & Saved) */}
         {screen === "profile" && (() => {
@@ -3453,6 +3750,7 @@ export default function SaarApp() {
                           finished: range.isLastChunk,
                           bookId: restartSavedBookId || null,
                           bookTitle: restartTitle.trim() || "Your book",
+                          bookAuthor: restartAuthor.trim() || null,
                         });
                         setScreen("home");
                         return;
@@ -3478,6 +3776,7 @@ export default function SaarApp() {
                           finished: range.isLastChunk,
                           bookId: savedId,
                           bookTitle: restartTitle.trim() || "Your book",
+                          bookAuthor: restartAuthor.trim() || null,
                         });
                         setScreen("home");
                       }
@@ -3599,7 +3898,9 @@ export default function SaarApp() {
                           if (!noteText) return;
                           const localQuote = {
                             id: `quote-${Date.now()}`,
+                            entry_type: "quote",
                             book_title: restartTitle.trim() || "Your book",
+                            book_author: isDisplayableAuthor(restartAuthor) ? restartAuthor.trim() : null,
                             chapter_or_page: restartSpot.trim() || null,
                             user_text: noteText,
                             created_at: new Date().toISOString(),
