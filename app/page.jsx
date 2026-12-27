@@ -430,7 +430,11 @@ export default function SaarApp() {
   const [readToday, setReadToday] = useState(false);
   const [daysReadThisWeek, setDaysReadThisWeek] = useState(0);
   const [totalDaysRead, setTotalDaysRead] = useState(0);
-  const [celebrationCard, setCelebrationCard] = useState(null); // { title, subtitle, page, totalPages, chips, daysThisWeek, finished }
+  const [celebrationCard, setCelebrationCard] = useState(null); // { title, subtitle, page, startPage, totalPages, chips, daysThisWeek, finished, bookId, bookTitle }
+  const [completionReflection, setCompletionReflection] = useState("");
+  const [completionQuote, setCompletionQuote] = useState("");
+  const [showCompletionQuote, setShowCompletionQuote] = useState(false);
+  const [completionSaving, setCompletionSaving] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState("signup");
   const [username, setUsername] = useState("");
@@ -1712,67 +1716,303 @@ export default function SaarApp() {
                 ? Math.max(1, Math.min(100, Math.round((celebrationCard.page / celebrationCard.totalPages) * 100)))
                 : 0;
               const progressRatio = computeCookieProgress(celebrationCard.page, celebrationCard.totalPages);
-              const earnedHeadline = celebrationCard.finished
-                ? "You earned a full cookie!"
-                : progressRatio >= 0.5
-                  ? "Over halfway to a full cookie!"
-                  : celebrationCard.totalPages > 0
-                    ? `${pct}% of your cookie baked`
-                    : "Your cookie is baking!";
+              const rangeLabel =
+                celebrationCard.startPage && celebrationCard.page && celebrationCard.startPage < celebrationCard.page
+                  ? `pages ${celebrationCard.startPage}–${celebrationCard.page}`
+                  : celebrationCard.page > 0
+                    ? `page ${celebrationCard.page}`
+                    : "today's reading";
+              const chapterOrPageLabel =
+                celebrationCard.startPage && celebrationCard.page && celebrationCard.startPage < celebrationCard.page
+                  ? `Pages ${celebrationCard.startPage}–${celebrationCard.page}`
+                  : celebrationCard.page > 0
+                    ? `Page ${celebrationCard.page}`
+                    : null;
+              const hasDraft = Boolean(completionReflection.trim() || completionQuote.trim());
+              const bookTitleLabel = celebrationCard.bookTitle || currentBook?.title || "Your book";
+              const closeCelebration = () => {
+                setCompletionReflection("");
+                setCompletionQuote("");
+                setShowCompletionQuote(false);
+                setCompletionSaving(false);
+                setCelebrationCard(null);
+              };
+              const saveCompletionNotes = async () => {
+                if (!hasDraft || completionSaving) return;
+                const combinedRaw = [completionReflection, completionQuote].filter(Boolean).join("\n");
+                const checkPii = filterPii(combinedRaw);
+                const d = detectDistress(checkPii.sanitized);
+                if (d.distress) {
+                  setDistress({
+                    emergency: d.emergency || "112",
+                    helpline: d.helpline || "14416",
+                    message: d.message.en,
+                  });
+                  closeCelebration();
+                  setScreen("results");
+                  return;
+                }
+                setCompletionSaving(true);
+                const itemsToSave = [];
+                if (completionReflection.trim()) {
+                  itemsToSave.push(filterPii(completionReflection.trim()).sanitized.trim());
+                }
+                if (completionQuote.trim()) {
+                  itemsToSave.push(filterPii(completionQuote.trim()).sanitized.trim());
+                }
+                const nowIso = new Date().toISOString();
+                const newNotes = itemsToSave
+                  .filter(Boolean)
+                  .map((text, idx) => ({
+                    id: `quote-${Date.now()}-${idx}`,
+                    book_title: bookTitleLabel,
+                    chapter_or_page: chapterOrPageLabel,
+                    user_text: text,
+                    created_at: nowIso,
+                  }));
+                if (newNotes.length > 0) {
+                  setSavedNotes((prev) => [...newNotes, ...prev]);
+                  try {
+                    const existing = JSON.parse(window.localStorage.getItem("saar_local_quotes_v1") || "[]");
+                    window.localStorage.setItem("saar_local_quotes_v1", JSON.stringify([...newNotes, ...existing]));
+                  } catch {}
+                  if (user && (celebrationCard.bookId || currentBook?.book_id)) {
+                    const targetBookId = celebrationCard.bookId || currentBook.book_id;
+                    for (const noteItem of newNotes) {
+                      await fetch("/api/reflections", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          bookId: targetBookId,
+                          chapterOrPage: chapterOrPageLabel,
+                          userText: noteItem.user_text,
+                          saveOnly: true,
+                        }),
+                      }).catch(() => {});
+                    }
+                  }
+                }
+                closeCelebration();
+              };
+
               return (
-              <div className="saar-celebrate" style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
-                <div style={{ ...s.heroCard, padding: 18 }}>
-                  <p style={{ margin: 0, fontSize: 20, fontWeight: 700, color: INK }}>
-                    {celebrationCard.finished ? "You finished a book!" : "Today's reading done!"}
-                  </p>
-                  <p style={{ margin: "4px 0 14px", fontSize: 14, color: MUTED }}>
-                    {celebrationCard.finished
-                      ? `${currentBook?.title || "Your book"} is complete.`
-                      : celebrationCard.totalPages > 0
-                        ? `Page ${celebrationCard.page} of ${celebrationCard.totalPages}`
-                        : `Page ${celebrationCard.page}`}
-                  </p>
-                  <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                <div className="saar-celebrate" style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
+                  {/* Header with check badge */}
+                  <div style={{ textAlign: "center", paddingTop: 4 }}>
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: "50%",
+                        background: MARIGOLD,
+                        color: "#fffdf8",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: 22,
+                        fontWeight: 700,
+                        marginBottom: 10,
+                        boxShadow: "0 4px 12px rgba(154, 91, 14, 0.22)",
+                      }}
+                    >
+                      ✓
+                    </div>
+                    <h1 className="saar-heading" style={{ margin: 0, fontSize: 24 }}>
+                      {celebrationCard.finished ? "You finished a book!" : "Nice progress!"}
+                    </h1>
+                    <p style={{ margin: "4px 0 0", fontSize: 14, color: MUTED }}>
+                      {celebrationCard.finished
+                        ? `${bookTitleLabel} is complete.`
+                        : `You've read ${rangeLabel}.`}
+                    </p>
+                  </div>
+
+                  {/* Compact Cookie & Tomorrow strip */}
+                  <div
+                    style={{
+                      ...s.otherCard,
+                      padding: "12px 14px",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                    }}
+                  >
                     <RoundCookieSvg
                       progress={celebrationCard.finished ? 1 : progressRatio}
                       chipCount={celebrationCard.chips}
                       celebrating={Boolean(celebrationCard.finished)}
-                      size={78}
+                      size={50}
                     />
-                    <div>
-                      <p style={{ margin: 0, fontSize: 17, fontWeight: 700, color: INK }}>
-                        {earnedHeadline}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: INK }}>
+                        {celebrationCard.finished
+                          ? "Earned 1 full cookie in your jar"
+                          : celebrationCard.totalPages > 0
+                            ? `${pct}% of your cookie · ${celebrationCard.daysThisWeek} ${celebrationCard.daysThisWeek === 1 ? "day" : "days"} this week`
+                            : `${celebrationCard.daysThisWeek} ${celebrationCard.daysThisWeek === 1 ? "day" : "days"} this week`}
                       </p>
-                      <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
-                        {celebrationCard.daysThisWeek} {celebrationCard.daysThisWeek === 1 ? "day" : "days"} this week
-                      </p>
-                      {!celebrationCard.finished && celebrationCard.nextRange && (
-                        <p style={{ margin: "8px 0 0", fontSize: 13, fontWeight: 600, color: MARIGOLD }}>
-                          Tomorrow: Pages {celebrationCard.nextRange.startPage}–{celebrationCard.nextRange.endPage}
+                      {!celebrationCard.finished && celebrationCard.nextRange ? (
+                        <p style={{ margin: "2px 0 0", fontSize: 12, fontWeight: 600, color: MARIGOLD }}>
+                          Next up: Pages {celebrationCard.nextRange.startPage}–{celebrationCard.nextRange.endPage}
                         </p>
-                      )}
+                      ) : celebrationCard.finished ? (
+                        <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
+                          {countCookiesInJar(shelf)} / 5 books in your Reading Jar
+                        </p>
+                      ) : null}
                     </div>
                   </div>
-                </div>
 
-                <div style={{ ...s.heroCard, padding: 16, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                  <div>
-                    <p style={{ margin: 0, fontSize: 16, fontWeight: 700, color: INK }}>Your Reading Jar</p>
-                    <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED }}>
-                      {countCookiesInJar(shelf)} / 5 books
+                  {/* Reflection card */}
+                  <div style={{ ...s.heroCard, padding: 16 }}>
+                    <label
+                      htmlFor="saar-completion-reflection"
+                      style={{ display: "block", fontSize: 16, fontWeight: 700, color: INK }}
+                    >
+                      What stayed with you?
+                    </label>
+                    <p style={{ margin: "3px 0 10px", fontSize: 13, color: MUTED, lineHeight: 1.4 }}>
+                      A thought, idea, or feeling from what you just read.
+                    </p>
+                    <textarea
+                      id="saar-completion-reflection"
+                      value={completionReflection}
+                      onChange={(e) => setCompletionReflection(e.target.value.slice(0, 280))}
+                      placeholder="Write a short reflection..."
+                      rows={3}
+                      maxLength={280}
+                      style={{
+                        ...s.input,
+                        width: "100%",
+                        minHeight: 86,
+                        padding: "10px 12px",
+                        fontSize: 14,
+                        lineHeight: 1.45,
+                        resize: "vertical",
+                        fontFamily: "inherit",
+                      }}
+                    />
+                    <p style={{ margin: "6px 0 0", fontSize: 11, color: MUTED, textAlign: "right" }}>
+                      {completionReflection.length} / 280
                     </p>
                   </div>
-                  <ReadingJarSvg cookies={countCookiesInJar(shelf)} halfCookie={false} width={72} height={86} />
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setCelebrationCard(null)}
-                  style={{ ...s.primaryBtn, width: "100%", minHeight: 50, fontSize: 16 }}
-                >
-                  Nice
-                </button>
-              </div>
+                  {/* Divider */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <div style={{ flex: 1, height: 1, background: BORDER }} />
+                    <span style={{ fontSize: 12, color: MUTED, fontWeight: 500 }}>or</span>
+                    <div style={{ flex: 1, height: 1, background: BORDER }} />
+                  </div>
+
+                  {/* Add a quote card */}
+                  <div style={{ ...s.otherCard, padding: 14, background: showCompletionQuote ? CARD : MARIGOLD_SOFT }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowCompletionQuote((prev) => !prev)}
+                      style={{
+                        width: "100%",
+                        borderWidth: 0,
+                        background: "transparent",
+                        padding: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 12,
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          fontFamily: "var(--font-lora), Georgia, serif",
+                          fontSize: 28,
+                          fontWeight: 700,
+                          lineHeight: 1,
+                          color: MARIGOLD,
+                          width: 24,
+                          textAlign: "center",
+                        }}
+                      >
+                        &ldquo;
+                      </span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
+                          Add a quote
+                        </p>
+                        <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
+                          Save a line or passage you liked.
+                        </p>
+                      </div>
+                      <span style={{ fontSize: 18, color: MARIGOLD, fontWeight: 700 }} aria-hidden="true">
+                        {showCompletionQuote ? "−" : "›"}
+                      </span>
+                    </button>
+
+                    {showCompletionQuote && (
+                      <div style={{ marginTop: 10 }}>
+                        <textarea
+                          aria-label="Add a quote from this reading"
+                          value={completionQuote}
+                          onChange={(e) => setCompletionQuote(e.target.value.slice(0, 280))}
+                          placeholder="Type or paste a line from this page..."
+                          rows={2}
+                          maxLength={280}
+                          style={{
+                            ...s.input,
+                            width: "100%",
+                            minHeight: 72,
+                            padding: "10px 12px",
+                            fontSize: 14,
+                            lineHeight: 1.45,
+                            resize: "vertical",
+                            fontFamily: "inherit",
+                          }}
+                        />
+                        <p style={{ margin: "6px 0 0", fontSize: 11, color: MUTED, textAlign: "right" }}>
+                          {completionQuote.length} / 280
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Actions */}
+                  <button
+                    type="button"
+                    disabled={!hasDraft || completionSaving}
+                    onClick={saveCompletionNotes}
+                    style={{
+                      ...s.primaryBtn,
+                      width: "100%",
+                      minHeight: 50,
+                      fontSize: 16,
+                      background: hasDraft ? MARIGOLD : "#cbbba5",
+                      color: "#fffdf8",
+                      cursor: hasDraft && !completionSaving ? "pointer" : "not-allowed",
+                      opacity: 1,
+                    }}
+                  >
+                    {completionSaving ? "Saving..." : "Save and continue"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeCelebration}
+                    style={{
+                      borderWidth: 0,
+                      background: "transparent",
+                      color: MUTED,
+                      fontSize: 14,
+                      fontWeight: 500,
+                      textDecoration: "underline",
+                      textUnderlineOffset: 3,
+                      padding: "4px 8px",
+                      cursor: "pointer",
+                      alignSelf: "center",
+                    }}
+                  >
+                    Maybe later
+                  </button>
+                </div>
               );
             })() : currentBook ? (
               (() => {
@@ -1927,12 +2167,15 @@ export default function SaarApp() {
                               setCelebrationCard({
                                 title: finishedBook ? "You finished a book!" : "Today's reading done!",
                                 subtitle: finishedBook ? "Added to your jar." : "You earned ½ a cookie!",
+                                startPage: range.startPage,
                                 page: newPage,
                                 totalPages: bookTotalPages,
                                 nextRange,
                                 chips: nextChips,
                                 daysThisWeek: nextWeekDays,
                                 finished: finishedBook,
+                                bookId: currentBook.book_id,
+                                bookTitle: currentBook.title,
                               });
                             }}
                             style={{ ...s.primaryBtn, width: "100%", marginTop: 12, minHeight: 48, fontSize: 16 }}
@@ -3201,12 +3444,15 @@ export default function SaarApp() {
                         setCelebrationCard({
                           title: range.isLastChunk ? "You finished a book!" : "Today's reading done!",
                           subtitle: range.isLastChunk ? "Added to your jar." : "Nice work showing up today.",
+                          startPage: range.startPage,
                           page: range.endPage,
                           totalPages,
                           nextRange,
                           chips: nextChips,
                           daysThisWeek: nextWeekDays,
                           finished: range.isLastChunk,
+                          bookId: restartSavedBookId || null,
+                          bookTitle: restartTitle.trim() || "Your book",
                         });
                         setScreen("home");
                         return;
@@ -3223,12 +3469,15 @@ export default function SaarApp() {
                         setCelebrationCard({
                           title: range.isLastChunk ? "You finished a book!" : "Today's reading done!",
                           subtitle: range.isLastChunk ? "Added to your jar." : "Nice work showing up today.",
+                          startPage: range.startPage,
                           page: range.endPage,
                           totalPages,
                           nextRange,
                           chips: nextChips,
                           daysThisWeek: nextWeekDays,
                           finished: range.isLastChunk,
+                          bookId: savedId,
+                          bookTitle: restartTitle.trim() || "Your book",
                         });
                         setScreen("home");
                       }
