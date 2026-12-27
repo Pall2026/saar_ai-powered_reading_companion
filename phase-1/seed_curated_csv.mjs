@@ -97,6 +97,10 @@ export const KNOWN_GENRES = [
   "business",
   "hindi_classics",
   "biography",
+  "mythology_epic",
+  "historical_fiction",
+  "fantasy_scifi",
+  "history_science",
 ];
 
 export function filterEligibleBooks(rows) {
