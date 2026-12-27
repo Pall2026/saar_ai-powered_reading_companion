@@ -8,6 +8,7 @@ import {
   enforceMaxWords,
   extractTextFromDocAiResults,
   MAX_QUOTE_WORDS,
+  normalizeAudioMimeType,
   splitExtractedLines,
 } from "../phase-3/media_capture.mjs";
 
@@ -86,4 +87,19 @@ test("extractTextFromDocAiResults reads markdown/text from nested page blocks an
     "Chapter 1",
     "Small steps every day build a lasting reading habit.",
   ]);
+});
+
+test("normalizeAudioMimeType strips codec suffixes for browser MediaRecorder blobs", () => {
+  assert.deepEqual(normalizeAudioMimeType("audio/webm;codecs=opus", "voice.webm"), {
+    mimeType: "audio/webm",
+    fileName: "voice.webm",
+  });
+  assert.deepEqual(normalizeAudioMimeType("audio/ogg; codecs=opus", "clip.ogg"), {
+    mimeType: "audio/ogg",
+    fileName: "clip.ogg",
+  });
+  assert.deepEqual(normalizeAudioMimeType("audio/mp4;codecs=mp4a.40.2", "note.webm"), {
+    mimeType: "audio/mp4",
+    fileName: "note.mp4",
+  });
 });

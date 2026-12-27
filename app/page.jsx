@@ -1883,7 +1883,9 @@ export default function SaarApp() {
                     mediaStreamRef.current.getTracks().forEach((t) => t.stop());
                     mediaStreamRef.current = null;
                   }
-                  const blob = new Blob(voiceChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+                  const cleanMime = String(recorder.mimeType || "audio/webm").split(";")[0].trim().toLowerCase() || "audio/webm";
+                  const ext = cleanMime.includes("mp4") ? "mp4" : cleanMime.includes("ogg") ? "ogg" : cleanMime.includes("wav") ? "wav" : "webm";
+                  const blob = new Blob(voiceChunksRef.current, { type: cleanMime });
                   voiceChunksRef.current = [];
                   setVoiceTarget(null);
                   if (blob.size === 0) {
@@ -1893,7 +1895,7 @@ export default function SaarApp() {
                   setVoiceLoading(true);
                   try {
                     const fd = new FormData();
-                    fd.append("file", blob, "voice.webm");
+                    fd.append("file", blob, `voice.${ext}`);
                     fd.append("languageCode", "hi-IN");
                     fd.append("mode", "codemix");
                     if (user?.id) fd.append("userId", String(user.id));
@@ -2099,25 +2101,64 @@ export default function SaarApp() {
                         type="button"
                         onClick={() => startVoiceRecording("reflection")}
                         disabled={voiceLoading && voiceTarget !== "reflection"}
+                        aria-label={voiceTarget === "reflection" ? "Stop recording voice reflection" : "Record voice reflection"}
+                        title={voiceTarget === "reflection" ? "Stop recording" : "Speak your reflection (max 30s)"}
                         style={{
-                          padding: "5px 10px",
+                          minWidth: voiceTarget === "reflection" ? 86 : 38,
+                          height: 38,
+                          padding: voiceTarget === "reflection" ? "0 12px" : 0,
                           borderRadius: 999,
-                          borderWidth: 1,
+                          borderWidth: 1.5,
                           borderStyle: "solid",
-                          borderColor: voiceTarget === "reflection" ? "#9e2f2f" : "rgba(154, 91, 14, 0.35)",
+                          borderColor: voiceTarget === "reflection" ? "#b33a3a" : "rgba(154, 91, 14, 0.3)",
                           background: voiceTarget === "reflection" ? "#fff1ef" : MARIGOLD_SOFT,
                           color: voiceTarget === "reflection" ? "#9e2f2f" : MARIGOLD,
                           fontSize: 12,
-                          fontWeight: 600,
+                          fontWeight: 700,
                           cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 6,
                           whiteSpace: "nowrap",
+                          boxShadow: voiceTarget === "reflection"
+                            ? "0 0 0 3px rgba(179, 58, 58, 0.14)"
+                            : "0 1px 2px rgba(46, 33, 18, 0.06)",
+                          transition: "all 150ms ease",
                         }}
                       >
-                        {voiceTarget === "reflection"
-                          ? `Stop (0:${String(voiceSecondsLeft).padStart(2, "0")})`
-                          : voiceLoading && voiceTarget === null
-                            ? "Listening..."
-                            : "Mic"}
+                        {voiceTarget === "reflection" ? (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: 2,
+                                background: "#b33a3a",
+                                display: "inline-block",
+                              }}
+                            />
+                            <span>0:{String(voiceSecondsLeft).padStart(2, "0")}</span>
+                          </>
+                        ) : (
+                          <svg
+                            width="18"
+                            height="18"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect x="9" y="2" width="6" height="12" rx="3" />
+                            <path d="M5 10a7 7 0 0 0 14 0" />
+                            <line x1="12" y1="17" x2="12" y2="21" />
+                            <line x1="8" y1="21" x2="16" y2="21" />
+                          </svg>
+                        )}
                       </button>
                     </div>
                     <p style={{ margin: "3px 0 10px", fontSize: 13, color: MUTED, lineHeight: 1.4 }}>
@@ -2331,23 +2372,38 @@ export default function SaarApp() {
                               onClick={() => startVoiceRecording("quote")}
                               style={{
                                 width: "100%",
-                                minHeight: 42,
+                                minHeight: 44,
                                 borderRadius: 10,
                                 borderWidth: 1.5,
                                 borderStyle: "solid",
-                                borderColor: voiceTarget === "quote" ? "#9e2f2f" : "rgba(154, 91, 14, 0.4)",
+                                borderColor: voiceTarget === "quote" ? "#b33a3a" : "rgba(154, 91, 14, 0.35)",
                                 background: voiceTarget === "quote" ? "#fff1ef" : PAPER,
                                 color: voiceTarget === "quote" ? "#9e2f2f" : MARIGOLD,
                                 fontSize: 13,
                                 fontWeight: 600,
                                 cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                gap: 8,
                               }}
                             >
-                              {voiceTarget === "quote"
-                                ? `Stop recording (0:${String(voiceSecondsLeft).padStart(2, "0")})`
-                                : voiceLoading
-                                  ? "Transcribing..."
-                                  : "Record up to 30 seconds"}
+                              {voiceTarget === "quote" ? (
+                                <>
+                                  <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 2, background: "#b33a3a", display: "inline-block" }} />
+                                  <span>Stop recording (0:{String(voiceSecondsLeft).padStart(2, "0")})</span>
+                                </>
+                              ) : (
+                                <>
+                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <rect x="9" y="2" width="6" height="12" rx="3" />
+                                    <path d="M5 10a7 7 0 0 0 14 0" />
+                                    <line x1="12" y1="17" x2="12" y2="21" />
+                                    <line x1="8" y1="21" x2="16" y2="21" />
+                                  </svg>
+                                  <span>{voiceLoading ? "Transcribing..." : "Record up to 30 seconds"}</span>
+                                </>
+                              )}
                             </button>
                             <p style={{ margin: "4px 0 0", fontSize: 11, color: MUTED }}>
                               Audio is not stored · private to you

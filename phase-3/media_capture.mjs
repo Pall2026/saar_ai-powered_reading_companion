@@ -280,6 +280,35 @@ export async function extractTextWithSarvam({
 }
 
 /**
+ * Strips browser codec suffixes like `audio/webm;codecs=opus` -> `audio/webm`
+ * so Sarvam Speech-to-Text accepts browser MediaRecorder blobs.
+ */
+export function normalizeAudioMimeType(rawMimeType, fileName = "voice.webm") {
+  const base = String(rawMimeType || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  const mime = base || "audio/webm";
+  const extByMime = {
+    "audio/webm": "webm",
+    "audio/mp4": "mp4",
+    "audio/m4a": "m4a",
+    "audio/x-m4a": "m4a",
+    "audio/ogg": "ogg",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/wave": "wav",
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "audio/aac": "aac",
+    "audio/flac": "flac",
+  };
+  const ext = extByMime[mime] || "webm";
+  const baseName = String(fileName || "voice").replace(/\.[^.]+$/, "") || "voice";
+  return { mimeType: mime, fileName: `${baseName}.${ext}` };
+}
+
+/**
  * Calls Sarvam Speech-to-Text REST API (Saaras v4, max 30 seconds).
  * Docs: https://docs.sarvam.ai/ — POST /speech-to-text
  */
@@ -299,9 +328,10 @@ export async function transcribeAudioWithSarvam({
     throw err;
   }
 
+  const normalized = normalizeAudioMimeType(mimeType, fileName);
   const form = new FormData();
-  const blob = new Blob([fileBuffer], { type: mimeType || "audio/webm" });
-  form.append("file", blob, fileName);
+  const blob = new Blob([fileBuffer], { type: normalized.mimeType });
+  form.append("file", blob, normalized.fileName);
   form.append("model", "saaras:v4");
   if (languageCode) form.append("language_code", languageCode);
   if (mode) form.append("mode", mode);
