@@ -4808,32 +4808,80 @@ export default function SaarApp() {
                       setScreen("results");
                       return;
                     }
+                    const cleanTitle = filterPii(restartTitle).sanitized;
+                    const cleanSpot = filterPii(restartSpot).sanitized;
+                    const cleanProblem = filterPii(restartOther).sanitized;
                     setRestartTimeToday(activeMinutes);
-                    setRestartTitle(filterPii(restartTitle).sanitized);
-                    setRestartSpot(filterPii(restartSpot).sanitized);
-                    setRestartOther(filterPii(restartOther).sanitized);
+                    setRestartTitle(cleanTitle);
+                    setRestartSpot(cleanSpot);
+                    setRestartOther(cleanProblem);
                     setFollowupDraft("");
                     setPushbackDraft("");
-                    // Plain-code step based on chosen minutes (no AI call)
-                    const chosenPages = estimatePagesFromMinutes(activeMinutes);
-                    setCoachResult({
-                      problem_line: restartOther.trim() || "Getting started again.",
-                      do_this: `Read ${chosenPages} ${chosenPages === 1 ? "page" : "pages"} today (approximately ${activeMinutes} minutes). Take a break whenever you need one.`,
-                      if_stuck: "Read just the first 2 lines and see if you want to keep going.",
-                      done_when: `Stop after ${activeMinutes} min.`,
-                      hard_language: false,
-                      distress: false,
-                      fallback: false,
-                    });
-                    if (user && restartSavedBookId) {
-                      await handleGoalAction(
-                        { book_id: restartSavedBookId },
-                        "upsert",
-                        "pages",
-                        chosenPages
-                      );
-                    }
+                    const basePages = estimatePagesFromMinutes(activeMinutes);
+                    setCoachLoading(true);
+                    setCoachResult(null);
                     setScreen("restart_done");
+                    try {
+                      const res = await fetch("/api/restart-coach", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          title: cleanTitle.trim(),
+                          stoppingSpot: cleanSpot.trim(),
+                          timeToday: activeMinutes,
+                          problem: cleanProblem.trim(),
+                        }),
+                      });
+                      const data = await res.json().catch(() => ({}));
+                      if (data.distress) {
+                        setDistress({
+                          emergency: data.emergency || "112",
+                          helpline: data.helpline || "14416",
+                          message: data.supportMessage,
+                        });
+                        setScreen("results");
+                        return;
+                      }
+                      const tailoredPages =
+                        Number.isFinite(Number(data.target_pages)) && Number(data.target_pages) >= 1
+                          ? Math.max(1, Math.min(basePages, Math.round(Number(data.target_pages))))
+                          : basePages;
+                      if (res.ok && data.do_this) {
+                        setCoachResult({ ...data, target_pages: tailoredPages });
+                      } else {
+                        setCoachResult({
+                          problem_line: cleanProblem.trim() || "Getting started again.",
+                          do_this: `Open ${cleanTitle.trim() || "your book"} to ${cleanSpot.trim() || "where you stopped"} and read ${basePages} ${basePages === 1 ? "page" : "pages"}.`,
+                          if_stuck: "Read just the first 2 lines and see if you want to keep going.",
+                          done_when: `Stop after ${activeMinutes} min.`,
+                          target_pages: basePages,
+                          hard_language: false,
+                          distress: false,
+                          fallback: true,
+                        });
+                      }
+                      if (user && restartSavedBookId) {
+                        await handleGoalAction(
+                          { book_id: restartSavedBookId },
+                          "upsert",
+                          "pages",
+                          tailoredPages
+                        );
+                      }
+                    } catch {
+                      setCoachResult({
+                        problem_line: cleanProblem.trim() || "Getting started again.",
+                        do_this: `Open ${cleanTitle.trim() || "your book"} to ${cleanSpot.trim() || "where you stopped"} and read ${basePages} ${basePages === 1 ? "page" : "pages"}.`,
+                        if_stuck: "Read just the first 2 lines and see if you want to keep going.",
+                        done_when: `Stop after ${activeMinutes} min.`,
+                        target_pages: basePages,
+                        hard_language: false,
+                        distress: false,
+                        fallback: true,
+                      });
+                    } finally {
+                      setCoachLoading(false);
+                    }
                   }}
                   style={{ ...s.primaryBtn, flex: 1 }}
                 >
@@ -4935,7 +4983,13 @@ export default function SaarApp() {
         {/* RESTART RESULT — Notion/Google/Sarvam-crafted Your reading goal screen */}
         {screen === "restart_done" && (() => {
           const goalMins = Number(restartTimeToday) || 5;
-          const goalPages = estimatePagesFromMinutes(goalMins);
+          const baseGoalPages = estimatePagesFromMinutes(goalMins);
+          const aiTargetPages =
+            Number.isFinite(Number(coachResult?.target_pages)) && Number(coachResult?.target_pages) >= 1
+              ? Math.max(1, Math.min(baseGoalPages, Math.round(Number(coachResult.target_pages))))
+              : null;
+          const goalPages = aiTargetPages ?? baseGoalPages;
+          const isTailoredPace = goalPages < baseGoalPages || Boolean(coachResult?.hard_language);
           const donePages = restartDoneToday ? goalPages : 0;
           const progressPctGoal = restartDoneToday ? 100 : 0;
           const qWords = quoteDraft.trim() ? quoteDraft.trim().split(/\s+/).filter(Boolean).length : 0;
@@ -5142,13 +5196,44 @@ export default function SaarApp() {
                         </svg>
                         <span>≈ {goalMins} min</span>
                       </span>
+                      {isTailoredPace && (
+                        <span
+                          style={{
+                            padding: "4px 9px",
+                            borderRadius: 999,
+                            background: "rgba(154, 91, 14, 0.12)",
+                            color: MARIGOLD,
+                            fontSize: 11,
+                            fontWeight: 700,
+                          }}
+                        >
+                          Tailored to you
+                        </span>
+                      )}
                     </div>
 
-                    <p style={{ margin: "10px 0 0", fontSize: 13.5, lineHeight: 1.48, color: MUTED }}>
-                      {coachResult.do_this && !/^read\s+\d+\s+pages?\b/i.test(coachResult.do_this.trim())
-                        ? coachResult.do_this
-                        : "Take it slowly — pause or take a break whenever you need one."}
+                    <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.5, color: INK }}>
+                      {coachResult.do_this || "Take it slowly — pause or take a break whenever you need one."}
                     </p>
+
+                    {coachResult.if_stuck && (
+                      <div
+                        style={{
+                          marginTop: 10,
+                          padding: "8px 11px",
+                          borderRadius: 10,
+                          background: "rgba(255, 253, 248, 0.72)",
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: "rgba(154, 91, 14, 0.16)",
+                          fontSize: 12.5,
+                          lineHeight: 1.45,
+                          color: MUTED,
+                        }}
+                      >
+                        <strong style={{ color: MARIGOLD }}>If stuck:</strong> {coachResult.if_stuck}
+                      </div>
+                    )}
 
                     <div style={{ height: 8, borderRadius: 999, background: "rgba(154, 91, 14, 0.14)", marginTop: 14, overflow: "hidden" }}>
                       <div
@@ -5176,7 +5261,7 @@ export default function SaarApp() {
                         pageCount: restartPages,
                         stoppingSpot: restartSpot.trim(),
                       };
-                      const chosenPages = estimatePagesFromMinutes(restartTimeToday || 5);
+                      const chosenPages = goalPages;
                       const totalPages = Number(restartPages) || 0;
                       const range = computeChallengeRange(0, chosenPages, totalPages);
                       const nextRange = range.isLastChunk

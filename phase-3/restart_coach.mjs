@@ -9,6 +9,13 @@ export const DEFAULT_RESTART_MODEL = "sarvam-105b-conversations";
 
 const REQUIRED_FIELDS = ["problem_line", "do_this", "if_stuck", "done_when"];
 
+export function clampTargetPages(rawPages, timeToday) {
+  const maxForTime = Math.max(1, Math.round((Number(timeToday) || 5) * 0.7));
+  const num = Number(rawPages);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.max(1, Math.min(maxForTime, Math.round(num)));
+}
+
 export function buildRestartCoachPrompt({
   title = "",
   stoppingSpot = "",
@@ -16,10 +23,17 @@ export function buildRestartCoachPrompt({
   problem = "",
   isRetry = false,
 }) {
+  const maxPages = Math.max(1, Math.round((Number(timeToday) || 5) * 0.7));
   const system = [
     "You are Saar, a calm reading helper for adults in India restarting an unfinished book.",
-    "Use simple, everyday words. Be concise and specific.",
+    "Use simple, everyday words. Be concise, warm, and genuinely specific to the reader's EXACT problem.",
     `Use the reader's exact book title, stopping place, problem, and chosen time (${timeToday} minutes).`,
+    `Choose target_pages (integer between 1 and ${maxPages}) tailored to the reader's problem — NOT always the maximum:`,
+    "- Hard English / dense vocabulary / complex ideas: lower target_pages (e.g. 1-2 in 5 min) and suggest pausing on hard words to tap Ask Saar.",
+    "- Phone / distractions / low focus: slightly smaller target_pages and give a concrete physical cue (e.g. phone face down or in another room for those minutes).",
+    "- Busy / tired / sleepy / overwhelmed: very gentle small target_pages (e.g. 1-2) and stop right when the timer ends without guilt.",
+    "- Lost interest / bored / forgot where they left off: short test target_pages and suggest skimming the last paragraph first or giving just 1-2 pages a fair try.",
+    "- Any other problem the reader mentions: tailor BOTH target_pages and your step directly to what they said.",
     "NEVER invent plot details, characters, or content about the book.",
     "NEVER write the literal label 'stoppingPlace' or 'timeToday'.",
     'Avoid filler/vague words: "continue", "keep reading", "comfort", "window", "ease back in".',
@@ -27,9 +41,9 @@ export function buildRestartCoachPrompt({
     "If the reader mentions eye strain, headaches, or health issues, gently suggest seeing a doctor or eye specialist.",
     "ONLY set distress=true for explicit self-harm, suicidal thoughts, or severe personal crisis — NEVER for reading frustration such as feeling stupid, slow, or confused by a book.",
     "Set hard_language=true if the reader says English/language/vocabulary is hard to understand, else false.",
-    "if_stuck MUST give a concrete way to keep going — NEVER just say 'stop'.",
+    "if_stuck MUST give a concrete way to keep going tailored to their exact problem — NEVER just say 'stop'.",
     "done_when MUST state clearly when to stop using the reader's chosen time or which part of the book.",
-    'Respond with ONLY valid JSON containing ALL 4 non-empty strings: {"problem_line":"...","do_this":"...","if_stuck":"...","done_when":"...","hard_language":false,"distress":false}',
+    `Respond with ONLY valid JSON containing ALL required fields: {"problem_line":"...","do_this":"...","if_stuck":"...","done_when":"...","target_pages":${Math.min(2, maxPages)},"hard_language":false,"distress":false}`,
     isRetry ? "IMPORTANT: Your previous reply was missing a required field. Include non-empty problem_line, do_this, if_stuck, and done_when." : "",
   ].filter(Boolean).join(" ");
 
@@ -43,7 +57,7 @@ export function buildRestartCoachPrompt({
   return { system, user };
 }
 
-export function parseCoachJson(rawText) {
+export function parseCoachJson(rawText, { timeToday = 5 } = {}) {
   const cleaned = String(rawText ?? "")
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
@@ -68,6 +82,7 @@ export function parseCoachJson(rawText) {
         do_this: "",
         if_stuck: "",
         done_when: "",
+        target_pages: null,
         hard_language: false,
         distress: true,
       },
@@ -90,6 +105,7 @@ export function parseCoachJson(rawText) {
       do_this: parsed.do_this.trim(),
       if_stuck: parsed.if_stuck.trim(),
       done_when: parsed.done_when.trim(),
+      target_pages: clampTargetPages(parsed?.target_pages, timeToday),
       hard_language: Boolean(parsed?.hard_language),
       distress: false,
     },
@@ -123,7 +139,7 @@ async function singleAttempt({ title, stoppingSpot, timeToday, problem, isRetry,
   const data = await res.json();
   const rawContent = data?.choices?.[0]?.message?.content ?? "";
   const usage = data?.usage ?? { prompt_tokens: 0, completion_tokens: 0 };
-  const parsed = parseCoachJson(rawContent);
+  const parsed = parseCoachJson(rawContent, { timeToday });
   return {
     ...parsed,
     elapsedMs,
