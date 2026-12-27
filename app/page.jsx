@@ -524,6 +524,8 @@ export default function SaarApp() {
   const [readerName, setReaderName] = useState("");
   const [justAddedTitle, setJustAddedTitle] = useState("");
   const [justAddedBook, setJustAddedBook] = useState(null);
+  const [libraryFilter, setLibraryFilter] = useState("all");
+  const [primaryChallengeId, setPrimaryChallengeId] = useState(null);
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [troubleMessage, setTroubleMessage] = useState("");
   const [addingTheme, setAddingTheme] = useState(false);
@@ -1074,7 +1076,7 @@ export default function SaarApp() {
         page_count: book.page_count ?? null,
         summary: book.summary ?? "",
         content_note: book.content_note ?? null,
-        status: "reading",
+        status: "want_to_read",
         current_page: 0,
         todayGoal: {
           goal_day_ist: getIstDateString(),
@@ -1087,7 +1089,7 @@ export default function SaarApp() {
       setScreen("book_added");
       return;
     }
-    const ok = await saveBookToShelf(book.id, "reading");
+    const ok = await saveBookToShelf(book.id, "want_to_read");
     if (ok) {
       await handleGoalAction({ book_id: book.id }, "upsert", "pages", startTarget);
       setScreen("book_added");
@@ -1358,10 +1360,12 @@ export default function SaarApp() {
   }
 
   const visiblePicks = picks.filter((b) => !dismissedIds.includes(b.id));
-  // Active Home book: never show dropped (abandoned) or finished (completed) books on Home
+  // Active Reading Challenges: ONLY books the user explicitly started (status === "reading").
+  // Want-to-read, paused, abandoned, and completed books live in Library and never clutter Home.
+  const activeChallenges = shelf.filter((b) => b.status === "reading");
   const currentBook =
-    shelf.find((b) => b.status === "reading") ??
-    shelf.find((b) => b.status === "want_to_read") ??
+    activeChallenges.find((b) => b.book_id === primaryChallengeId) ??
+    activeChallenges[0] ??
     null;
 
   const isRestartFlow = ["restart", "restart_problem", "restart_time"].includes(screen);
@@ -1626,16 +1630,29 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* ADDED TO SHELF CONFIRMATION (matches left mockup screen) */}
+        {/* ADDED TO LIBRARY — Ask whether to start a Reading Challenge or just keep in Library */}
         {screen === "book_added" && (() => {
-          const addedBook = justAddedBook ?? currentBook;
+          const addedBook = justAddedBook ?? shelf[0] ?? null;
+          const startChallengeForAdded = async () => {
+            if (!addedBook) {
+              setScreen("home");
+              return;
+            }
+            if (!user) {
+              upsertLocalBook({ ...addedBook, status: "reading" });
+            } else {
+              await saveBookToShelf(addedBook.book_id, "reading");
+            }
+            setPrimaryChallengeId(addedBook.book_id);
+            setScreen("home");
+          };
           return (
             <section style={{ ...s.block, alignItems: "center", textAlign: "center", paddingTop: 18 }}>
-              <div style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 18 }}>
+              <div style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
                 {addedBook ? (
-                  <BookCover book={addedBook} width={116} height={170} />
+                  <BookCover book={addedBook} width={104} height={152} />
                 ) : (
-                  <div style={{ width: 116, height: 170, borderRadius: 12, background: MARIGOLD_SOFT }} />
+                  <div style={{ width: 104, height: 152, borderRadius: 12, background: MARIGOLD_SOFT }} />
                 )}
                 <span
                   aria-hidden="true"
@@ -1643,15 +1660,17 @@ export default function SaarApp() {
                     position: "absolute",
                     right: -10,
                     bottom: 8,
-                    width: 34,
-                    height: 34,
+                    width: 32,
+                    height: 32,
                     borderRadius: "50%",
                     background: MARIGOLD,
                     color: "#fff",
-                    border: "3px solid " + PAPER,
+                    borderWidth: 3,
+                    borderStyle: "solid",
+                    borderColor: PAPER,
                     display: "grid",
                     placeItems: "center",
-                    fontSize: 16,
+                    fontSize: 15,
                     fontWeight: 700,
                     boxShadow: "0 4px 12px rgba(154,91,14,0.28)",
                   }}
@@ -1660,71 +1679,62 @@ export default function SaarApp() {
                 </span>
               </div>
 
-              <h1 className="saar-heading" style={{ margin: 0, fontSize: 28 }}>
-                Added to your shelf!
+              <h1 className="saar-heading" style={{ margin: 0, fontSize: 25 }}>
+                Added to your Library!
               </h1>
-              <p style={{ margin: "6px 0 22px", fontSize: 15, color: MUTED }}>
-                {addedBook?.title || "Your book"} is now in your library.
+              <p style={{ margin: "6px 0 18px", fontSize: 14, color: MUTED, lineHeight: 1.45, maxWidth: 300 }}>
+                Do you want to start a reading challenge with <strong style={{ color: INK }}>{addedBook?.title || "this book"}</strong>?
               </p>
 
-              <button
-                type="button"
-                onClick={() => setScreen("home")}
-                style={{ ...s.primaryBtn, width: "100%", minHeight: 52, fontSize: 16 }}
-              >
-                Start a reading challenge →
-              </button>
+              <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={startChallengeForAdded}
+                  style={{
+                    ...s.heroCard,
+                    width: "100%",
+                    padding: "14px 16px",
+                    textAlign: "left",
+                    cursor: "pointer",
+                    background: MARIGOLD_SOFT,
+                    borderColor: "rgba(154, 91, 14, 0.35)",
+                  }}
+                >
+                  <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: MARIGOLD }}>
+                    Yes, start a challenge →
+                  </p>
+                  <p style={{ margin: "3px 0 0", fontSize: 12, color: MUTED }}>
+                    Shows up on Home with daily reading goals and progress.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setScreen("library")}
+                  style={{
+                    ...s.otherCard,
+                    width: "100%",
+                    padding: "14px 16px",
+                    textAlign: "left",
+                    cursor: "pointer",
+                  }}
+                >
+                  <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
+                    No, just keep in Library
+                  </p>
+                  <p style={{ margin: "3px 0 0", fontSize: 12, color: MUTED }}>
+                    Save it for later. You can start or pause a challenge anytime.
+                  </p>
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setScreen("results")}
-                style={{ ...s.optionBtn, width: "100%", marginTop: 10, textAlign: "center", fontWeight: 600 }}
+                style={{ ...s.skipBtn, marginTop: 14, fontSize: 13, color: MUTED, textDecoration: "underline" }}
               >
-                Add another book
+                Add another book from picks
               </button>
-
-              {shelf.length > 0 && (
-                <div style={{ width: "100%", marginTop: 26, textAlign: "left" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                    <span style={{ fontSize: 14, fontWeight: 700, color: INK }}>
-                      Your shelf ({shelf.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setScreen("library")}
-                      style={{ ...s.skipBtn, fontSize: 13, color: MARIGOLD, padding: 0, fontWeight: 600 }}
-                    >
-                      View all
-                    </button>
-                  </div>
-                  <div style={{ ...s.heroCard, padding: 12, display: "flex", gap: 12, alignItems: "center" }}>
-                    <BookCover book={addedBook ?? shelf[0]} width={44} height={64} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
-                        {(addedBook ?? shelf[0]).title}
-                      </p>
-                      {isDisplayableAuthor((addedBook ?? shelf[0]).author) && (
-                        <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
-                          {(addedBook ?? shelf[0]).author}
-                        </p>
-                      )}
-                      <span
-                        style={{
-                          display: "inline-block",
-                          marginTop: 5,
-                          padding: "2px 9px",
-                          borderRadius: 999,
-                          background: MARIGOLD_SOFT,
-                          color: MARIGOLD,
-                          fontSize: 11,
-                          fontWeight: 600,
-                        }}
-                      >
-                        To read
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
             </section>
           );
         })()}
@@ -2943,6 +2953,103 @@ export default function SaarApp() {
                       );
                     })()}
 
+                    {/* Other active challenges (when user has 2+ active) */}
+                    {activeChallenges.length > 1 && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        <p style={{ margin: "2px 0 0", fontSize: 14, fontWeight: 700, color: INK }}>
+                          Other active challenges ({activeChallenges.length - 1})
+                        </p>
+                        {activeChallenges
+                          .filter((b) => b.book_id !== currentBook.book_id)
+                          .map((b) => {
+                            const bTotal = totalPagesOverrides[b.book_id] ?? b.page_count ?? 0;
+                            const bPage = Number(b.current_page) || 0;
+                            const bPct = bTotal > 0 ? Math.min(100, Math.round((bPage / bTotal) * 100)) : 0;
+                            return (
+                              <div
+                                key={b.book_id}
+                                style={{
+                                  ...s.otherCard,
+                                  padding: 12,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 12,
+                                }}
+                              >
+                                <BookCover book={b} width={40} height={58} />
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: INK, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                    {b.title}
+                                  </p>
+                                  <p style={{ margin: "2px 0 6px", fontSize: 12, color: MUTED }}>
+                                    {bTotal > 0 ? `Page ${bPage} of ${bTotal} · ${bPct}%` : `Page ${bPage}`}
+                                  </p>
+                                  <div style={{ height: 5, borderRadius: 999, background: BORDER, overflow: "hidden" }}>
+                                    <div style={{ width: `${bPct}%`, height: "100%", background: MARIGOLD, borderRadius: 999 }} />
+                                  </div>
+                                </div>
+                                <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPrimaryChallengeId(b.book_id)}
+                                    style={{
+                                      padding: "6px 10px",
+                                      borderRadius: 8,
+                                      borderWidth: 1,
+                                      borderStyle: "solid",
+                                      borderColor: MARIGOLD,
+                                      background: MARIGOLD_SOFT,
+                                      color: MARIGOLD,
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    Open
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => saveBookToShelf(b.book_id, "paused")}
+                                    style={{
+                                      padding: "4px 8px",
+                                      borderWidth: 0,
+                                      background: "transparent",
+                                      color: MUTED,
+                                      fontSize: 11,
+                                      fontWeight: 600,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    Pause
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+
+                    {/* Add another challenge from Library */}
+                    <button
+                      type="button"
+                      onClick={() => setScreen("library")}
+                      style={{
+                        width: "100%",
+                        minHeight: 42,
+                        borderRadius: 12,
+                        borderWidth: 1.5,
+                        borderStyle: "dashed",
+                        borderColor: "rgba(154, 91, 14, 0.35)",
+                        background: CARD,
+                        color: MARIGOLD,
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      + Start another challenge from Library
+                    </button>
+
                     {/* Your Reading Jar card */}
                     <div
                       style={{
@@ -3002,78 +3109,278 @@ export default function SaarApp() {
                   </div>
                 );
               })()
-            ) : (
-              <div style={{ ...s.heroCard, marginTop: 24, width: "100%", textAlign: "center" }}>
-                <h1 style={{ ...s.heading, fontSize: 22, marginBottom: 8 }}>Your shelf is ready.</h1>
-                <p style={{ margin: 0, fontSize: 14, color: MUTED, lineHeight: 1.5 }}>
-                  Add one gentle book to start your daily reading challenge.
-                </p>
-                <button type="button" onClick={resetFlow} style={{ ...s.primaryBtn, width: "100%", marginTop: 16 }}>
-                  Find a book
-                </button>
-              </div>
-            )}
+            ) : (() => {
+              const jarCount = countCookiesInJar(shelf);
+              return (
+                <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
+                  <div>
+                    <h1 className="saar-heading" style={{ margin: 0, fontSize: 25 }}>
+                      {getTimeGreeting(readerName)}
+                    </h1>
+                    <p style={{ margin: "3px 0 0", fontSize: 14, color: MUTED }}>
+                      Ready for today&apos;s reading?
+                    </p>
+                  </div>
+
+                  <div style={{ ...s.heroCard, padding: 20, textAlign: "center" }}>
+                    <h2 style={{ ...s.heading, fontSize: 20, marginBottom: 8 }}>
+                      No active challenge right now
+                    </h2>
+                    <p style={{ margin: 0, fontSize: 14, color: MUTED, lineHeight: 1.5 }}>
+                      {shelf.length > 0
+                        ? `You have ${shelf.length} ${shelf.length === 1 ? "book" : "books"} in your Library. Pick one to start a daily challenge.`
+                        : "Add a book to your Library and choose when to start a reading challenge."}
+                    </p>
+                    <div style={{ display: "grid", gap: 8, marginTop: 16 }}>
+                      {shelf.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setScreen("library")}
+                          style={{ ...s.primaryBtn, width: "100%" }}
+                        >
+                          Choose from Library
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={resetFlow}
+                        style={shelf.length > 0 ? { ...s.optionBtn, textAlign: "center", fontWeight: 600 } : { ...s.primaryBtn, width: "100%" }}
+                      >
+                        Find a book
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: 16,
+                      borderRadius: 16,
+                      background: MARIGOLD_SOFT,
+                      borderWidth: 1,
+                      borderStyle: "solid",
+                      borderColor: "rgba(154, 91, 14, 0.2)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 12,
+                    }}
+                  >
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p style={{ margin: 0, fontSize: 16, fontWeight: 700, color: INK }}>Your Reading Jar</p>
+                      <p style={{ margin: "4px 0 0", fontSize: 12, color: MUTED }}>
+                        {jarCount} / 5 books completed
+                      </p>
+                    </div>
+                    <ReadingJarSvg cookies={jarCount} halfCookie={false} width={60} height={72} />
+                  </div>
+                </div>
+              );
+            })()}
           </section>
         )}
 
-        {/* LIBRARY (M3 Tab) */}
-        {screen === "library" && (
-          <section style={{ ...s.block, paddingBottom: 88 }}>
-            <h1 className="saar-heading" style={{ margin: "0 0 14px" }}>Library</h1>
-            {shelf.length === 0 ? (
-              <div style={s.heroCard}>
-                <p style={{ margin: 0, fontSize: 15, color: MUTED, lineHeight: 1.5 }}>
-                  Your library is empty. Save a book to track it here.
+        {/* LIBRARY — Every book lives here; start or pause challenges anytime */}
+        {screen === "library" && (() => {
+          const filterTabs = [
+            { id: "all", label: `All (${shelf.length})` },
+            { id: "reading", label: `Active (${shelf.filter((b) => b.status === "reading").length})` },
+            { id: "want_to_read", label: `To read (${shelf.filter((b) => b.status === "want_to_read").length})` },
+            { id: "paused", label: `Paused (${shelf.filter((b) => b.status === "paused").length})` },
+            { id: "completed", label: `Done (${shelf.filter((b) => b.status === "completed").length})` },
+          ];
+          const filteredBooks =
+            libraryFilter === "all"
+              ? shelf
+              : shelf.filter((b) => b.status === libraryFilter);
+
+          return (
+            <section style={{ ...s.block, paddingBottom: 92 }}>
+              <div style={{ marginBottom: 12 }}>
+                <h1 className="saar-heading" style={{ margin: 0 }}>Library</h1>
+                <p style={{ margin: "3px 0 0", fontSize: 13, color: MUTED }}>
+                  All your books in one place. Start or pause a challenge anytime.
                 </p>
-                <button type="button" onClick={resetFlow} style={{ ...s.primaryBtn, width: "100%", marginTop: 14 }}>
-                  Find a book
-                </button>
               </div>
-            ) : (
-              <div style={{ display: "grid", gap: 16 }}>
-                {SHELF_GROUPS.map(({ key, label }) => {
-                  const items = shelf.filter((b) => b.status === key);
-                  if (items.length === 0) return null;
-                  return (
-                    <div key={key}>
-                      <p style={s.subLabel}>{label} ({items.length})</p>
-                      <div style={{ display: "grid", gap: 10 }}>
-                        {items.map((book) => (
-                          <article key={book.book_id} style={s.otherCard}>
-                            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+
+              {shelf.length === 0 ? (
+                <div style={s.heroCard}>
+                  <p style={{ margin: 0, fontSize: 15, color: MUTED, lineHeight: 1.5 }}>
+                    Your library is empty. Save a book to keep it here.
+                  </p>
+                  <button type="button" onClick={resetFlow} style={{ ...s.primaryBtn, width: "100%", marginTop: 14 }}>
+                    Find a book
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Filter pills */}
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 6,
+                      overflowX: "auto",
+                      paddingBottom: 6,
+                      marginBottom: 12,
+                      WebkitOverflowScrolling: "touch",
+                    }}
+                  >
+                    {filterTabs.map((t) => {
+                      const active = libraryFilter === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setLibraryFilter(t.id)}
+                          style={{
+                            padding: "6px 12px",
+                            borderRadius: 999,
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: active ? MARIGOLD : BORDER,
+                            background: active ? MARIGOLD_SOFT : CARD,
+                            color: active ? MARIGOLD : MUTED,
+                            fontSize: 12,
+                            fontWeight: active ? 700 : 500,
+                            whiteSpace: "nowrap",
+                            cursor: "pointer",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {filteredBooks.length === 0 ? (
+                    <div style={{ ...s.otherCard, textAlign: "center", padding: 18 }}>
+                      <p style={{ margin: 0, fontSize: 14, color: MUTED }}>
+                        No books in this view yet.
+                      </p>
+                    </div>
+                  ) : (
+                    <div style={{ display: "grid", gap: 10 }}>
+                      {filteredBooks.map((book) => {
+                        const isActiveChallenge = book.status === "reading";
+                        const isPausedOrDropped = book.status === "paused" || book.status === "abandoned";
+                        const isDone = book.status === "completed";
+                        const bTotal = totalPagesOverrides[book.book_id] ?? book.page_count ?? 0;
+                        const bPage = Number(book.current_page) || 0;
+                        return (
+                          <article key={book.book_id} style={{ ...s.otherCard, padding: 12 }}>
+                            <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
                               <BookCover book={book} width={48} height={70} />
                               <div style={{ flex: 1, minWidth: 0 }}>
-                                <h3 style={{ margin: 0, fontSize: 15 }}>{book.title}</h3>
+                                <h3 style={{ margin: 0, fontSize: 15, color: INK, lineHeight: 1.3 }}>
+                                  {book.title}
+                                </h3>
                                 {isDisplayableAuthor(book.author) && (
-                                  <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>{book.author}</p>
+                                  <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
+                                    {book.author}
+                                    {bTotal > 0 ? ` · ${bPage}/${bTotal}p` : ""}
+                                  </p>
                                 )}
-                                <select
-                                  aria-label={`Status for ${book.title}`}
-                                  value={book.status}
-                                  onChange={(e) => {
-                                    const next = e.target.value;
-                                    if (next === "completed") setFinishModalBook(book);
-                                    else if (next === "abandoned") setDropModalBook(book);
-                                    else saveBookToShelf(book.book_id, next);
-                                  }}
-                                  style={{ ...s.input, marginTop: 8, minHeight: 38, padding: "6px 10px", fontSize: 13 }}
-                                >
-                                  {SHELF_GROUPS.map((st) => (
-                                    <option key={st.key} value={st.key}>{st.label}</option>
-                                  ))}
-                                </select>
+                                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                                  {isActiveChallenge ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setPrimaryChallengeId(book.book_id);
+                                          setScreen("home");
+                                        }}
+                                        style={{
+                                          padding: "5px 10px",
+                                          borderRadius: 999,
+                                          borderWidth: 1,
+                                          borderStyle: "solid",
+                                          borderColor: "rgba(154, 91, 14, 0.35)",
+                                          background: MARIGOLD_SOFT,
+                                          color: MARIGOLD,
+                                          fontSize: 11,
+                                          fontWeight: 700,
+                                          cursor: "pointer",
+                                        }}
+                                      >
+                                        Active challenge ›
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => saveBookToShelf(book.book_id, "paused")}
+                                        style={{
+                                          padding: "5px 10px",
+                                          borderRadius: 999,
+                                          borderWidth: 1,
+                                          borderStyle: "solid",
+                                          borderColor: BORDER,
+                                          background: PAPER,
+                                          color: MUTED,
+                                          fontSize: 11,
+                                          fontWeight: 600,
+                                          cursor: "pointer",
+                                        }}
+                                      >
+                                        Pause
+                                      </button>
+                                    </>
+                                  ) : isDone ? (
+                                    <span
+                                      style={{
+                                        padding: "4px 10px",
+                                        borderRadius: 999,
+                                        background: MARIGOLD_SOFT,
+                                        color: MARIGOLD,
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      Completed ✓
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        saveBookToShelf(book.book_id, "reading");
+                                        setPrimaryChallengeId(book.book_id);
+                                        setScreen("home");
+                                      }}
+                                      style={{
+                                        padding: "6px 11px",
+                                        borderRadius: 999,
+                                        borderWidth: 1,
+                                        borderStyle: "solid",
+                                        borderColor: MARIGOLD,
+                                        background: MARIGOLD,
+                                        color: "#fffdf8",
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      {isPausedOrDropped ? "Resume challenge" : "Start challenge"}
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           </article>
-                        ))}
-                      </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        )}
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={resetFlow}
+                    style={{ ...s.primaryBtn, width: "100%", marginTop: 14 }}
+                  >
+                    + Add a book
+                  </button>
+                </>
+              )}
+            </section>
+          );
+        })()}
 
         {/* SAVED — Separate tabs for Quotes & Reflections */}
         {screen === "saved" && (() => {
