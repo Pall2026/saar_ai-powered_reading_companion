@@ -12,9 +12,12 @@ Saar is built for **adults (18+) in India** who want to rebuild a calm, steady r
 
 ---
 
-## What works
+## What works today
 
-*Only features verified by live runs or unit tests (`npm test` → 59 / 59 passing):*
+*Only features verified by live runs or unit tests (`npm test` → 64 / 64 passing):*
+
+- **Photo quotes (`POST /api/quote-photo`):** Verified live with English and Hindi book pages via Sarvam Document AI (`/doc-ai/v1/job/parse`). Returns selectable lines to pick and edit (max 100 words, private, photo never stored), runs PII & distress checks, and enforces 5 scans/day logged in `ai_usage`.
+- **Voice notes (`POST /api/voice-transcribe`):** Verified live with a Hinglish clip via Sarvam Speech-to-Text (`saaras:v4`, `mode=codemix`, max 30 seconds). Used for quotes (`Say it`) and `"What stayed with you?"` reflections with editable transcript before saving (audio never stored), runs PII & distress checks, and enforces 10 voice notes/day logged in `ai_usage`.
 
 - **Taste extraction (`POST /api/taste-extract`):** Verified live with `Panchayat`, `Dark`, `You`, `Atomic Habits`, `Friends`, `dil chahta hai`, `Kurzgesagt`, and a made-up title (`unknown`, no invented details). Returns `{ title, type, confidence, qualities }` using `sarvam-105b-conversations`.
 - **DB-only recommendations (`POST /api/recommendations`):** Verified live against **154 verified books** across **19 genres** (all 154 embedded with `embeddinggemma-2` 768-dim vectors and Open Library covers, 0 duplicates). Returns up to 3 books with one-line reasons and labels weak matches `"Something different"`.
@@ -50,7 +53,7 @@ See [architecture.md](./architecture.md) for routes, migrations, and architectur
 - **Not deployed:** No production Vercel deployment yet.
 - **Full login & account sync:** Auth API exists (`/api/auth`), but the UI currently saves shelf/quotes locally in `localStorage` without a login popup (migration `011` is applied on `dev-b1` for per-user `total_pages` when account sync is wired up).
 - **Hindi book catalog:** Current **154 verified books** are English only; Hindi/Indian titles still need curation and embedding.
-- **Planned features:** Real push/reminder notifications, password recovery flow, voice input for reflections, and broader book coverage.
+- **Planned features:** Real push/reminder notifications, password recovery flow, and broader book coverage.
 
 ---
 
