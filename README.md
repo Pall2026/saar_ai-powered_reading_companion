@@ -8,17 +8,16 @@ Saar is built for **adults (18+) in India** who want to rebuild a calm, steady r
 
 ## Demo video
 
-- Placeholder link: `[Add demo video link here]`
+https://github.com/user-attachments/assets/7446faf8-3487-4d96-89fd-91f8b03575d7
 
 ---
 
 ## What works today
 
-*Only features verified by live runs or unit tests (`npm test` → 64 / 64 passing):*
+*Only features verified by live runs or unit tests (`npm test` → 66 / 66 passing):*
 
-- **Photo quotes (`POST /api/quote-photo`):** Verified live with English and Hindi book pages via Sarvam Document AI (`/doc-ai/v1/job/parse`). Returns selectable lines to pick and edit (max 100 words, private, photo never stored), runs PII & distress checks, and enforces 5 scans/day logged in `ai_usage`.
-- **Voice notes (`POST /api/voice-transcribe`):** Verified live with a Hinglish clip via Sarvam Speech-to-Text (`saaras:v4`, `mode=codemix`, max 30 seconds). Used for quotes (`Say it`) and `"What stayed with you?"` reflections with editable transcript before saving (audio never stored), runs PII & distress checks, and enforces 10 voice notes/day logged in `ai_usage`.
-
+- **Photo quotes (`POST /api/quote-photo`):** Verified live with English and Hindi book pages via Sarvam Document AI (`/doc-ai/v1/job/parse`). Returns selectable lines to pick and edit (max 100 words, private, photo never stored), runs PII & distress checks, shrinks photos in the browser before upload, and enforces 5 scans/day per caller and 30/day app-wide logged in `ai_usage`.
+- **Voice notes (`POST /api/voice-transcribe`):** Verified live with a Hinglish clip via Sarvam Speech-to-Text (`saaras:v4`, `mode=codemix`, max 30 seconds). Used for quotes (`Say it`), `"What stayed with you?"` reflections, and `"What made you stop?"` with editable transcript before saving (audio never stored), runs PII & distress checks, and enforces 10 voice notes/day per caller and 60/day app-wide logged in `ai_usage`.
 - **Taste extraction (`POST /api/taste-extract`):** Verified live with `Panchayat`, `Dark`, `You`, `Atomic Habits`, `Friends`, `dil chahta hai`, `Kurzgesagt`, and a made-up title (`unknown`, no invented details). Returns `{ title, type, confidence, qualities }` using `sarvam-105b-conversations`.
 - **DB-only recommendations (`POST /api/recommendations`):** Verified live against **154 verified books** across **19 genres** (all 154 embedded with `embeddinggemma-2` 768-dim vectors and Open Library covers, 0 duplicates). Returns up to 3 books with one-line reasons and labels weak matches `"Something different"`.
 - **Restart coach (`POST /api/restart-coach`):** Verified live returning strict 4-field JSON (`problem_line`, `do_this`, `if_stuck`, `done_when`) with structured fallback logging.
@@ -32,7 +31,7 @@ Saar is built for **adults (18+) in India** who want to rebuild a calm, steady r
 
 - **App & API:** Next.js 15 (App Router)
 - **Database:** Neon Postgres (`dev-b1`) + `pgvector`
-- **AI:** Sarvam `sarvam-105b-conversations` (`/v1/chat/completions`) and `embeddinggemma-2` (`/v2/embeddings`, 768-dim)
+- **AI:** Sarvam `sarvam-105b-conversations` (`/v1/chat/completions`), `embeddinggemma-2` (`/v2/embeddings`, 768-dim), Document AI (`/doc-ai/v1/job/parse`), and Speech-to-Text (`saaras:v4`)
 - **Book metadata & covers:** **154 verified books** sourced from **[Open Library](https://openlibrary.org/)**
 
 See [architecture.md](./architecture.md) for routes, migrations, and architecture details.
