@@ -425,7 +425,7 @@ Potential future improvements include:
 - **Database and vector search:** Neon Postgres and pgvector.
 - **Application framework:** Next.js.
 
-Book metadata and cover images are attributed to Open Library. Saar is an independent project and is not affiliated with Open Library or Sarvam AI.
+
 
 ---
 
