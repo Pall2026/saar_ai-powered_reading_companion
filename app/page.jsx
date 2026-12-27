@@ -2568,40 +2568,27 @@ export default function SaarApp() {
                       clearRestartState();
                       setScreen("restart");
                     }}
-                    style={s.optionBtn}
-                  >
-                    Restart a book I left
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!window.confirm("Remove all saved books and quotes from this device? Our catalog books stay safe.")) return;
-                      try {
-                        window.localStorage.removeItem("saar_local_shelf_v1");
-                        window.localStorage.removeItem("saar_local_quotes_v1");
-                        window.localStorage.removeItem("saar_total_pages_v1");
-                        window.localStorage.removeItem("saar_challenge_accepted_day_v1");
-                      } catch {}
-                      setShelf([]);
-                      setSavedNotes([]);
-                      setTotalPagesOverrides({});
-                      setChallengeAcceptedDay("");
-                      setReadToday(false);
-                      setDaysReadThisWeek(0);
-                      setTotalDaysRead(0);
-                      setCelebrationCard(null);
-                      setJustAddedBook(null);
-                      setJustAddedTitle("");
-                      setScreen("home");
-                    }}
                     style={{
-                      ...s.backBtn,
-                      color: "#9e2f2f",
-                      borderColor: "#e8c4c4",
-                      background: "#fff8f6",
+                      minHeight: 50,
+                      width: "100%",
+                      padding: "0 18px",
+                      borderRadius: 12,
+                      borderWidth: 1.5,
+                      borderStyle: "solid",
+                      borderColor: "rgba(154, 91, 14, 0.35)",
+                      background: MARIGOLD_SOFT,
+                      color: MARIGOLD,
+                      fontSize: 15,
+                      fontWeight: 600,
+                      textAlign: "center",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
                     }}
                   >
-                    Clear library &amp; saved quotes
+                    <span>Restart a book I left</span>
                   </button>
                   <button type="button" onClick={handleLogout} style={s.backBtn}>
                     Log out
