@@ -2279,7 +2279,7 @@ export default function SaarApp() {
                 {
                   value: "fiction",
                   label: "Fiction (novels, fantasy, mystery, romance)",
-                  genres: ["light_fiction", "thriller", "short_stories", "mythology_epic", "historical_fiction", "fantasy_scifi", "romance", "dystopian", "horror", "action_adventure", "magical_realism", "literary_fiction", "poetry_drama", "graphic_novels_manga"],
+                  genres: ["light_fiction", "thriller", "short_stories", "mythology_epic", "historical_fiction", "fantasy_scifi", "romance", "dystopian", "horror", "action_adventure", "magical_realism", "literary_fiction", "poetry_drama", "graphic_novels_manga", "political_satire"],
                 },
                 {
                   value: "non_fiction",

@@ -110,6 +110,7 @@ export const KNOWN_GENRES = [
   "food_travel_arts",
   "poetry_drama",
   "graphic_novels_manga",
+  "political_satire",
 ];
 
 export function filterEligibleBooks(rows) {
