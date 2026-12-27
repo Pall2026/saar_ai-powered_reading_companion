@@ -436,6 +436,22 @@ export default function SaarApp() {
   const [completionQuotePage, setCompletionQuotePage] = useState("");
   const [showCompletionQuote, setShowCompletionQuote] = useState(false);
   const [completionSaving, setCompletionSaving] = useState(false);
+  const [quoteInputMode, setQuoteInputMode] = useState("type"); // "type" | "photo" | "voice"
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+  const [photoLines, setPhotoLines] = useState([]);
+  const [photoSelectedIdx, setPhotoSelectedIdx] = useState([]);
+  const [photoRemaining, setPhotoRemaining] = useState(null);
+  const [voiceTarget, setVoiceTarget] = useState(null); // "quote" | "reflection" | null
+  const [voiceSecondsLeft, setVoiceSecondsLeft] = useState(30);
+  const [voiceLoading, setVoiceLoading] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const [voiceRemaining, setVoiceRemaining] = useState(null);
+  const quotePhotoInputRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const voiceTimerRef = useRef(null);
+  const voiceChunksRef = useRef([]);
   const [savedTab, setSavedTab] = useState("quotes"); // "quotes" | "reflections"
   const [showNewReflection, setShowNewReflection] = useState(false);
   const [newReflectionText, setNewReflectionText] = useState("");
@@ -1733,16 +1749,196 @@ export default function SaarApp() {
                   : celebrationCard.page > 0
                     ? `Page ${celebrationCard.page}`
                     : null;
-              const hasDraft = Boolean(completionReflection.trim() || completionQuote.trim());
+              const quoteWordCount = completionQuote.trim()
+                ? completionQuote.trim().split(/\s+/).filter(Boolean).length
+                : 0;
+              const quoteOverLimit = quoteWordCount > 100;
+              const hasDraft = Boolean(completionReflection.trim() || (completionQuote.trim() && !quoteOverLimit));
               const bookTitleLabel = celebrationCard.bookTitle || currentBook?.title || "Your book";
               const bookAuthorLabel = celebrationCard.bookAuthor ?? currentBook?.author ?? null;
+              const stopActiveRecording = () => {
+                if (voiceTimerRef.current) {
+                  clearInterval(voiceTimerRef.current);
+                  voiceTimerRef.current = null;
+                }
+                if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+                  try { mediaRecorderRef.current.stop(); } catch {}
+                }
+                if (mediaStreamRef.current) {
+                  mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+                  mediaStreamRef.current = null;
+                }
+              };
               const closeCelebration = () => {
+                stopActiveRecording();
                 setCompletionReflection("");
                 setCompletionQuote("");
                 setCompletionQuotePage("");
                 setShowCompletionQuote(false);
                 setCompletionSaving(false);
+                setQuoteInputMode("type");
+                setPhotoLoading(false);
+                setPhotoError("");
+                setPhotoLines([]);
+                setPhotoSelectedIdx([]);
+                setVoiceTarget(null);
+                setVoiceLoading(false);
+                setVoiceError("");
+                setVoiceSecondsLeft(30);
                 setCelebrationCard(null);
+              };
+              const handleQuotePhotoUpload = async (file) => {
+                if (!file) return;
+                setPhotoError("");
+                setPhotoLines([]);
+                setPhotoSelectedIdx([]);
+                setPhotoLoading(true);
+                try {
+                  const fd = new FormData();
+                  fd.append("file", file);
+                  fd.append("language", "en-IN");
+                  if (user?.id) fd.append("userId", String(user.id));
+                  const res = await fetch("/api/quote-photo", { method: "POST", body: fd });
+                  const data = await res.json().catch(() => ({}));
+                  if (typeof data.remainingToday === "number") setPhotoRemaining(data.remainingToday);
+                  if (!res.ok) {
+                    setPhotoError(data.error || "Couldn't read that photo. You can type your quote instead.");
+                    return;
+                  }
+                  if (data.distress) {
+                    setDistress({
+                      emergency: data.emergency || "112",
+                      helpline: data.helpline || "14416",
+                      message: data.supportMessage,
+                    });
+                    closeCelebration();
+                    setScreen("results");
+                    return;
+                  }
+                  const lines = Array.isArray(data.lines) ? data.lines : [];
+                  if (lines.length === 0) {
+                    setPhotoError("No readable text found on this photo. Try a clearer page or type instead.");
+                    return;
+                  }
+                  setPhotoLines(lines);
+                  const allIdx = lines.map((_, i) => i);
+                  setPhotoSelectedIdx(allIdx);
+                  setCompletionQuote(lines.join("\n"));
+                } catch {
+                  setPhotoError("Network issue while reading the photo. You can type your quote instead.");
+                } finally {
+                  setPhotoLoading(false);
+                  if (quotePhotoInputRef.current) quotePhotoInputRef.current.value = "";
+                }
+              };
+              const togglePhotoLine = (idx) => {
+                setPhotoSelectedIdx((prev) => {
+                  const next = prev.includes(idx)
+                    ? prev.filter((i) => i !== idx)
+                    : [...prev, idx].sort((a, b) => a - b);
+                  const joined = next.map((i) => photoLines[i]).filter(Boolean).join("\n");
+                  setCompletionQuote(joined);
+                  return next;
+                });
+              };
+              const startVoiceRecording = async (target) => {
+                setVoiceError("");
+                if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+                  setVoiceError("Your browser doesn't support voice recording here. You can type instead.");
+                  return;
+                }
+                if (voiceTarget === target) {
+                  stopActiveRecording();
+                  return;
+                }
+                stopActiveRecording();
+                let stream;
+                try {
+                  stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                } catch (err) {
+                  const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
+                  setVoiceError(
+                    denied
+                      ? "Microphone access is blocked. Allow mic permission in your browser, or just type instead."
+                      : "Couldn't open the microphone. You can type instead."
+                  );
+                  return;
+                }
+                mediaStreamRef.current = stream;
+                voiceChunksRef.current = [];
+                const recorder = new MediaRecorder(stream);
+                mediaRecorderRef.current = recorder;
+                setVoiceTarget(target);
+                setVoiceSecondsLeft(30);
+
+                recorder.ondataavailable = (e) => {
+                  if (e.data && e.data.size > 0) voiceChunksRef.current.push(e.data);
+                };
+                recorder.onstop = async () => {
+                  if (voiceTimerRef.current) {
+                    clearInterval(voiceTimerRef.current);
+                    voiceTimerRef.current = null;
+                  }
+                  if (mediaStreamRef.current) {
+                    mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+                    mediaStreamRef.current = null;
+                  }
+                  const blob = new Blob(voiceChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+                  voiceChunksRef.current = [];
+                  setVoiceTarget(null);
+                  if (blob.size === 0) {
+                    setVoiceError("Nothing was recorded. Try again or type instead.");
+                    return;
+                  }
+                  setVoiceLoading(true);
+                  try {
+                    const fd = new FormData();
+                    fd.append("file", blob, "voice.webm");
+                    fd.append("languageCode", "hi-IN");
+                    fd.append("mode", "codemix");
+                    if (user?.id) fd.append("userId", String(user.id));
+                    const res = await fetch("/api/voice-transcribe", { method: "POST", body: fd });
+                    const data = await res.json().catch(() => ({}));
+                    if (typeof data.remainingToday === "number") setVoiceRemaining(data.remainingToday);
+                    if (!res.ok) {
+                      setVoiceError(data.error || "Couldn't transcribe that clip. You can type instead.");
+                      return;
+                    }
+                    if (data.distress) {
+                      setDistress({
+                        emergency: data.emergency || "112",
+                        helpline: data.helpline || "14416",
+                        message: data.supportMessage,
+                      });
+                      closeCelebration();
+                      setScreen("results");
+                      return;
+                    }
+                    const heard = String(data.transcript || "").trim();
+                    if (!heard) {
+                      setVoiceError("Couldn't catch clear words. Try speaking closer to the mic or type instead.");
+                      return;
+                    }
+                    if (target === "reflection") {
+                      setCompletionReflection((prev) => (prev.trim() ? `${prev.trim()} ${heard}` : heard).slice(0, 280));
+                    } else {
+                      setShowCompletionQuote(true);
+                      setCompletionQuote((prev) => (prev.trim() ? `${prev.trim()} ${heard}` : heard));
+                    }
+                  } catch {
+                    setVoiceError("Network issue while transcribing voice. You can type instead.");
+                  } finally {
+                    setVoiceLoading(false);
+                  }
+                };
+
+                recorder.start();
+                let remaining = 30;
+                voiceTimerRef.current = setInterval(() => {
+                  remaining -= 1;
+                  setVoiceSecondsLeft(Math.max(0, remaining));
+                  if (remaining <= 0) stopActiveRecording();
+                }, 1000);
               };
               const saveCompletionNotes = async () => {
                 if (!hasDraft || completionSaving) return;
@@ -1892,12 +2088,38 @@ export default function SaarApp() {
 
                   {/* Reflection card */}
                   <div style={{ ...s.heroCard, padding: 16 }}>
-                    <label
-                      htmlFor="saar-completion-reflection"
-                      style={{ display: "block", fontSize: 16, fontWeight: 700, color: INK }}
-                    >
-                      What stayed with you?
-                    </label>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <label
+                        htmlFor="saar-completion-reflection"
+                        style={{ display: "block", fontSize: 16, fontWeight: 700, color: INK }}
+                      >
+                        What stayed with you?
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => startVoiceRecording("reflection")}
+                        disabled={voiceLoading && voiceTarget !== "reflection"}
+                        style={{
+                          padding: "5px 10px",
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: voiceTarget === "reflection" ? "#9e2f2f" : "rgba(154, 91, 14, 0.35)",
+                          background: voiceTarget === "reflection" ? "#fff1ef" : MARIGOLD_SOFT,
+                          color: voiceTarget === "reflection" ? "#9e2f2f" : MARIGOLD,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {voiceTarget === "reflection"
+                          ? `Stop (0:${String(voiceSecondsLeft).padStart(2, "0")})`
+                          : voiceLoading && voiceTarget === null
+                            ? "Listening..."
+                            : "Mic"}
+                      </button>
+                    </div>
                     <p style={{ margin: "3px 0 10px", fontSize: 13, color: MUTED, lineHeight: 1.4 }}>
                       A thought, idea, or feeling from what you just read.
                     </p>
@@ -1905,7 +2127,7 @@ export default function SaarApp() {
                       id="saar-completion-reflection"
                       value={completionReflection}
                       onChange={(e) => setCompletionReflection(e.target.value.slice(0, 280))}
-                      placeholder="Write a short reflection..."
+                      placeholder="Write or say a short reflection..."
                       rows={3}
                       maxLength={280}
                       style={{
@@ -1919,9 +2141,19 @@ export default function SaarApp() {
                         fontFamily: "inherit",
                       }}
                     />
-                    <p style={{ margin: "6px 0 0", fontSize: 11, color: MUTED, textAlign: "right" }}>
-                      {completionReflection.length} / 280
-                    </p>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 6 }}>
+                      <p style={{ margin: 0, fontSize: 11, color: MUTED }}>
+                        {voiceLoading ? "Transcribing voice note..." : voiceRemaining !== null ? `${voiceRemaining} voice notes left today` : "Max 30s voice · edit before saving"}
+                      </p>
+                      <p style={{ margin: 0, fontSize: 11, color: MUTED }}>
+                        {completionReflection.length} / 280
+                      </p>
+                    </div>
+                    {voiceError && (
+                      <p style={{ margin: "8px 0 0", fontSize: 12, color: "#9e2f2f", lineHeight: 1.4 }}>
+                        {voiceError}
+                      </p>
+                    )}
                   </div>
 
                   {/* Divider */}
@@ -1976,18 +2208,169 @@ export default function SaarApp() {
                     </button>
 
                     {showCompletionQuote && (
-                      <div style={{ marginTop: 10 }}>
+                      <div style={{ marginTop: 12 }}>
+                        {/* Mode selector: Type | Take a photo | Say it */}
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, marginBottom: 10 }}>
+                          {[
+                            { id: "type", label: "Type" },
+                            { id: "photo", label: "Take a photo" },
+                            { id: "voice", label: "Say it" },
+                          ].map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                setQuoteInputMode(m.id);
+                                setPhotoError("");
+                                setVoiceError("");
+                              }}
+                              style={{
+                                minHeight: 36,
+                                padding: "6px 8px",
+                                borderRadius: 9,
+                                borderWidth: 1,
+                                borderStyle: "solid",
+                                borderColor: quoteInputMode === m.id ? MARIGOLD : BORDER,
+                                background: quoteInputMode === m.id ? MARIGOLD_SOFT : PAPER,
+                                color: quoteInputMode === m.id ? MARIGOLD : MUTED,
+                                fontSize: 12,
+                                fontWeight: quoteInputMode === m.id ? 700 : 500,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {quoteInputMode === "photo" && (
+                          <div style={{ marginBottom: 10 }}>
+                            <input
+                              ref={quotePhotoInputRef}
+                              type="file"
+                              accept="image/*"
+                              capture="environment"
+                              style={{ display: "none" }}
+                              onChange={(e) => handleQuotePhotoUpload(e.target.files?.[0])}
+                            />
+                            <button
+                              type="button"
+                              disabled={photoLoading}
+                              onClick={() => quotePhotoInputRef.current?.click()}
+                              style={{
+                                width: "100%",
+                                minHeight: 42,
+                                borderRadius: 10,
+                                borderWidth: 1.5,
+                                borderStyle: "dashed",
+                                borderColor: "rgba(154, 91, 14, 0.4)",
+                                background: PAPER,
+                                color: MARIGOLD,
+                                fontSize: 13,
+                                fontWeight: 600,
+                                cursor: photoLoading ? "wait" : "pointer",
+                              }}
+                            >
+                              {photoLoading ? "Reading page..." : "Choose or take 1 page photo"}
+                            </button>
+                            <p style={{ margin: "4px 0 0", fontSize: 11, color: MUTED }}>
+                              Photo is not stored · private to you
+                              {photoRemaining !== null ? ` · ${photoRemaining} scans left today` : " · max 5/day"}
+                            </p>
+                            {photoError && (
+                              <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f", lineHeight: 1.4 }}>
+                                {photoError}
+                              </p>
+                            )}
+                            {photoLines.length > 0 && (
+                              <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+                                <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: INK }}>
+                                  Pick the lines you want to save:
+                                </p>
+                                {photoLines.map((line, idx) => {
+                                  const checked = photoSelectedIdx.includes(idx);
+                                  return (
+                                    <label
+                                      key={`${idx}-${line.slice(0, 16)}`}
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "flex-start",
+                                        gap: 8,
+                                        padding: "7px 9px",
+                                        borderRadius: 9,
+                                        background: checked ? MARIGOLD_SOFT : PAPER,
+                                        borderWidth: 1,
+                                        borderStyle: "solid",
+                                        borderColor: checked ? "rgba(154, 91, 14, 0.35)" : BORDER,
+                                        fontSize: 12,
+                                        color: INK,
+                                        lineHeight: 1.4,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => togglePhotoLine(idx)}
+                                        style={{ marginTop: 2 }}
+                                      />
+                                      <span>{line}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {quoteInputMode === "voice" && (
+                          <div style={{ marginBottom: 10 }}>
+                            <button
+                              type="button"
+                              disabled={voiceLoading && voiceTarget !== "quote"}
+                              onClick={() => startVoiceRecording("quote")}
+                              style={{
+                                width: "100%",
+                                minHeight: 42,
+                                borderRadius: 10,
+                                borderWidth: 1.5,
+                                borderStyle: "solid",
+                                borderColor: voiceTarget === "quote" ? "#9e2f2f" : "rgba(154, 91, 14, 0.4)",
+                                background: voiceTarget === "quote" ? "#fff1ef" : PAPER,
+                                color: voiceTarget === "quote" ? "#9e2f2f" : MARIGOLD,
+                                fontSize: 13,
+                                fontWeight: 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {voiceTarget === "quote"
+                                ? `Stop recording (0:${String(voiceSecondsLeft).padStart(2, "0")})`
+                                : voiceLoading
+                                  ? "Transcribing..."
+                                  : "Record up to 30 seconds"}
+                            </button>
+                            <p style={{ margin: "4px 0 0", fontSize: 11, color: MUTED }}>
+                              Audio is not stored · private to you
+                              {voiceRemaining !== null ? ` · ${voiceRemaining} voice notes left today` : " · max 10/day"}
+                            </p>
+                            {voiceError && (
+                              <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f", lineHeight: 1.4 }}>
+                                {voiceError}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
                         <textarea
                           aria-label="Add a quote from this reading"
                           value={completionQuote}
-                          onChange={(e) => setCompletionQuote(e.target.value.slice(0, 280))}
-                          placeholder="Exact words from this page..."
-                          rows={2}
-                          maxLength={280}
+                          onChange={(e) => setCompletionQuote(e.target.value)}
+                          placeholder="Exact words from this page (edit anytime)..."
+                          rows={3}
                           style={{
                             ...s.input,
                             width: "100%",
-                            minHeight: 72,
+                            minHeight: 78,
                             padding: "10px 12px",
                             fontSize: 14,
                             lineHeight: 1.45,
@@ -2016,10 +2399,15 @@ export default function SaarApp() {
                               }}
                             />
                           </div>
-                          <p style={{ margin: 0, fontSize: 11, color: MUTED }}>
-                            {completionQuote.length} / 280
+                          <p style={{ margin: 0, fontSize: 11, color: quoteOverLimit ? "#9e2f2f" : MUTED, fontWeight: quoteOverLimit ? 700 : 400 }}>
+                            {quoteWordCount} / 100 words
                           </p>
                         </div>
+                        {quoteOverLimit && (
+                          <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f" }}>
+                            Quotes can be up to 100 words. Please trim {quoteWordCount - 100} {quoteWordCount - 100 === 1 ? "word" : "words"} before saving.
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
