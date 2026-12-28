@@ -48,39 +48,108 @@ export const SAFE_OPTIONAL_TIPS = {
   hard_language: "Not sure about a word or line? Ask Saar whenever you like.",
   lack_of_time: "Even a few calm minutes with your book count today.",
   overwhelmed: "Focus only on today's small session — the rest of the book can wait.",
-  focus_distraction: "No pressure to read perfectly. Place your phone face down and return gently whenever you drift.",
+  focus_distraction: "Optional: silence notifications or place your phone out of reach for these few minutes.",
   other: "No need to rush. Enjoy the reading at your own pace.",
 };
 
 /**
- * Deterministic classifier for the reader's stated difficulty.
+ * Detects ALL matching difficulty signals in the reader's text and resolves a
+ * structured causal profile: `{ primary, trigger, secondary, matched, hasMultiple, pattern }`.
+ *
+ * This preserves cause -> effect relationships (e.g. difficult terminology triggering
+ * loss of interest and reaching for a mobile phone) without multiplying flat categories.
+ */
+const DIFFICULTY_PATTERNS = {
+  book_switching: /\b(switch|switching|jump|jumping|another book|new book|multiple books|too many books|half[- ]read|start new|abandon)\b/,
+  not_returning: /\b(next day|come back|return|consistency|consistent|streak|forget to read|days? go by|stopped after|skip days?|routine)\b/,
+  hard_language: /\b(english|words?|vocabulary|vocab|language|understand|confus\w*|hard to read|complex|dense|jargon|concepts?|business\s+(?:words?|terms?|jargon|concepts?)|terminology|technical\s+terms?|unfamiliar\s+(?:words?|terms?|concepts?)|difficult\s+(?:words?|terms?|concepts?|language|business)|dialogue)\b/,
+  losing_interest: /\b(boring|bored|lost interest|lose interest|losing interest|dull|slow part|dragging|not interesting|don't like|dont like|uninteresting)\b/,
+  focus_distraction: /\b(phone|mobile|smartphone|instagram|reels?|youtube|shorts?|tiktok|social\s+media|short[- ]form|distract(?:ed|ing|ions?)?|focus(?:ed|ing)?|concentrat(?:e|ed|ing|ion)?|adhd|noise|noisy|roommate|mind\s+wander(?:s|ing)?|scroll(?:ing|ed)?|doomscroll(?:ing)?|notifications?|immersed\s+in\s+(?:it|my\s+(?:phone|mobile)))\b/,
+  lack_of_time: /\b(busy|no time|lack of time|work|schedule|rush|only (?:a few|\d+) minutes|hectic|don't have time|dont have time|short on time)\b/,
+  overwhelmed: /\b(overwhelm\w*|too long|thick|huge|big book|many pages|intimidat\w*|exhausted|scared to start|heavy)\b/,
+};
+
+const PRIORITY_ORDER = [
+  "book_switching",
+  "not_returning",
+  "hard_language",
+  "losing_interest",
+  "focus_distraction",
+  "lack_of_time",
+  "overwhelmed",
+];
+
+export function classifyReadingProfile(problem = "") {
+  const p = String(problem || "").toLowerCase();
+  if (!p.trim()) {
+    return {
+      primary: "other",
+      trigger: "other",
+      secondary: [],
+      matched: [],
+      hasMultiple: false,
+      pattern: null,
+    };
+  }
+
+  const matched = PRIORITY_ORDER.filter((cat) => DIFFICULTY_PATTERNS[cat].test(p));
+  if (matched.length === 0) {
+    return {
+      primary: "other",
+      trigger: "other",
+      secondary: [],
+      matched: [],
+      hasMultiple: false,
+      pattern: null,
+    };
+  }
+
+  const hasHardLang = matched.includes("hard_language");
+  const hasDistraction = matched.includes("focus_distraction");
+  const hasLosingInterest = matched.includes("losing_interest");
+
+  // Preserve causal trigger -> resulting behaviour chains
+  if (hasHardLang && hasDistraction) {
+    const secondary = matched.filter((c) => c !== "hard_language");
+    return {
+      primary: "hard_language",
+      trigger: "hard_language",
+      secondary,
+      matched,
+      hasMultiple: true,
+      pattern: "comprehension_to_distraction",
+    };
+  }
+
+  if (hasHardLang && hasLosingInterest) {
+    const secondary = matched.filter((c) => c !== "hard_language");
+    return {
+      primary: "hard_language",
+      trigger: "hard_language",
+      secondary,
+      matched,
+      hasMultiple: true,
+      pattern: "comprehension_to_losing_interest",
+    };
+  }
+
+  const primary = matched[0];
+  const secondary = matched.slice(1);
+  return {
+    primary,
+    trigger: primary,
+    secondary,
+    matched,
+    hasMultiple: matched.length > 1,
+    pattern: null,
+  };
+}
+
+/**
+ * Backwards-compatible deterministic classifier returning the primary difficulty category.
  */
 export function classifyReadingDifficulty(problem = "") {
-  const p = String(problem || "").toLowerCase();
-  if (!p.trim()) return "other";
-
-  if (/\b(switch|switching|jump|jumping|another book|new book|multiple books|too many books|half[- ]read|start new|abandon)\b/.test(p)) {
-    return "book_switching";
-  }
-  if (/\b(next day|come back|return|consistency|consistent|streak|forget to read|days? go by|stopped after|skip days?|routine)\b/.test(p)) {
-    return "not_returning";
-  }
-  if (/\b(boring|bored|lost interest|lose interest|dull|slow part|dragging|not interesting|don't like|dont like|uninteresting)\b/.test(p)) {
-    return "losing_interest";
-  }
-  if (/\b(english|word|words|vocabulary|vocab|language|understand|confus|hard to read|complex|dense|jargon|concept|dialogue)\b/.test(p)) {
-    return "hard_language";
-  }
-  if (/\b(busy|no time|lack of time|work|schedule|rush|minutes|hectic|don't have time|dont have time|short on time)\b/.test(p)) {
-    return "lack_of_time";
-  }
-  if (/\b(overwhelm|too long|thick|huge|big book|many pages|intimidat|exhausted|scared to start|heavy)\b/.test(p)) {
-    return "overwhelmed";
-  }
-  if (/\b(phone|distract|focus|concentrat|adhd|noise|noisy|roommate|mind wander|scroll|notification)\b/.test(p)) {
-    return "focus_distraction";
-  }
-  return "other";
+  return classifyReadingProfile(problem).primary;
 }
 
 export function userWantsToReconsiderBook(problem = "") {
@@ -123,10 +192,9 @@ export function computeIndependentGoalTarget({
     paceSource = "adjusted_default";
   } else {
     rate = PACE_PREFERENCE_RATES[normalizedPace];
-    // For the default "comfortable" preference, gently soften pace on heavy/dense categories
+    // For the default "comfortable" preference, gently soften pace on heavy/dense categories only
     if (normalizedPace === DEFAULT_PACE_PREFERENCE) {
       if (category === "hard_language" || category === "overwhelmed") rate = Math.min(rate, 0.3);
-      else if (category === "focus_distraction") rate = Math.min(rate, 0.35);
     }
     paceSource = "conservative_estimate";
   }
@@ -275,11 +343,52 @@ export function makeWarmLeisureFallback({
   timeToday = 5,
   category = "other",
   targetPages = null,
+  secondary = [],
+  pattern = null,
 }) {
   const bookName = title.trim() || "your book";
   const mins = Math.max(1, Number(timeToday) || 5);
   const place = stoppingSpot.trim();
   const fromSpot = place ? ` from ${place}` : "";
+
+  // Connected-trigger fallbacks (preserve trigger -> resulting behaviour)
+  const resolvedPattern =
+    pattern ||
+    (category === "hard_language" && secondary.includes("focus_distraction")
+      ? "comprehension_to_distraction"
+      : category === "hard_language" && secondary.includes("losing_interest")
+        ? "comprehension_to_losing_interest"
+        : null);
+
+  if (resolvedPattern === "comprehension_to_distraction") {
+    return {
+      difficulty_category: "hard_language",
+      secondary_categories: secondary.length > 0 ? secondary : ["focus_distraction"],
+      trigger_category: "hard_language",
+      problem_line: "Tough terms can make it tempting to reach for your phone.",
+      do_this: `Spend ${mins} unhurried minutes with ${bookName}${fromSpot}. Stop wherever feels comfortable.`,
+      if_stuck: "Optional: tap Ask Saar if a term blocks understanding, or silence your mobile to avoid scrolling.",
+      done_when: `Stop whenever ${mins} minutes feel right.`,
+      target_pages: targetPages,
+      hard_language: true,
+      distress: false,
+    };
+  }
+
+  if (resolvedPattern === "comprehension_to_losing_interest") {
+    return {
+      difficulty_category: "hard_language",
+      secondary_categories: secondary.length > 0 ? secondary : ["losing_interest"],
+      trigger_category: "hard_language",
+      problem_line: "Unfamiliar concepts can slow momentum quickly.",
+      do_this: `Read ${bookName}${fromSpot} for ${mins} minutes at an easy pace. Tap Ask Saar only when a concept truly stalls you.`,
+      if_stuck: "No need to look up every word — ask only for the idea blocking your flow, then keep going.",
+      done_when: `Stop after ${mins} minutes at a natural pause.`,
+      target_pages: targetPages,
+      hard_language: true,
+      distress: false,
+    };
+  }
 
   const templates = {
     book_switching: {
@@ -319,10 +428,10 @@ export function makeWarmLeisureFallback({
       done_when: `Stop after ${mins} minutes — you did enough today.`,
     },
     focus_distraction: {
-      problem_line: "Settling into a quieter reading moment.",
-      do_this: `Settle in with ${bookName}${fromSpot} for ${mins} distraction-free minutes at your own pace.`,
+      problem_line: "Setting up a calm moment away from phone distractions.",
+      do_this: `Put your phone out of reach or on silent, then read ${bookName}${fromSpot} for ${mins} minutes.`,
       if_stuck: SAFE_OPTIONAL_TIPS.focus_distraction,
-      done_when: `Stop whenever ${mins} minutes feel right.`,
+      done_when: `Stop after ${mins} minutes, then check your phone if you like.`,
     },
     other: {
       problem_line: "Getting back into your book calmly.",
@@ -363,7 +472,7 @@ const LEISURE_FOCUS_BY_CATEGORY = {
   overwhelmed:
     "The reader feels overwhelmed by the book's length. Focus only on enjoying today's short session so the rest of the book doesn't feel heavy.",
   focus_distraction:
-    "The reader struggles with distractions. Offer a warm, simple invitation to settle in for today's short reading session without rigid rules.",
+    "The reader gets distracted by their phone, short-form videos, notifications, or surroundings. Suggest ONE practical, gentle, optional step (like silencing notifications or placing the phone out of reach for today's short session). Keep it non-judgmental — NEVER assume addiction, poor attention span, or clinical issues, and NEVER impose complicated productivity routines. Avoid generic 'enjoy reading' advice.",
   other:
     "Encourage a calm, natural, enjoyable session with their book tailored to what they shared.",
 };
@@ -379,7 +488,8 @@ export function buildRestartCoachPrompt({
   isRetry = false,
   retryReason = "",
 }) {
-  const category = classifyReadingDifficulty(problem);
+  const profile = classifyReadingProfile(problem);
+  const category = profile.primary;
   const calibrated = computeIndependentGoalTarget({
     timeToday,
     category,
@@ -388,25 +498,44 @@ export function buildRestartCoachPrompt({
     pacePreference,
     defaultRate,
   });
-  const focusNote = LEISURE_FOCUS_BY_CATEGORY[category] || LEISURE_FOCUS_BY_CATEGORY.other;
+
+  let focusNote = LEISURE_FOCUS_BY_CATEGORY[category] || LEISURE_FOCUS_BY_CATEGORY.other;
+  if (profile.pattern === "comprehension_to_distraction") {
+    focusNote =
+      "CONNECTED SEQUENCE: The reader hits an unfamiliar term or difficult concept (root trigger: hard_language), which breaks momentum and causes them to reach for their mobile/phone (secondary: focus_distraction). Address the full chain: (1) encourage tapping Ask Saar for a quick, plain-language explanation ONLY when a term truly stalls them (never mandatory lookup of every word), (2) help them return to reading right after, and (3) offer one gentle, optional phone/mobile step (like silencing notifications or keeping it out of reach) in if_stuck. NEVER repeat the main instruction in if_stuck. NEVER suggest skipping paragraphs, jumping to summaries, memorising definitions, academic study, or assume addiction/clinical issues.";
+  } else if (profile.pattern === "comprehension_to_losing_interest") {
+    focusNote =
+      "CONNECTED SEQUENCE: Unfamiliar terms or concepts (root trigger: hard_language) are causing loss of interest/momentum (secondary: losing_interest). Encourage optional Ask Saar explanations ONLY when a concept blocks their flow so they stay engaged without turning reading into homework. NEVER repeat the main instruction in if_stuck.";
+  } else if (profile.hasMultiple) {
+    focusNote += ` Also keep in mind these connected secondary difficulties: ${profile.secondary.join(", ")}. Address the trigger first and make if_stuck add a complementary, non-repetitive optional step.`;
+  }
+
   const pageInstruction = calibrated.targetPages
     ? `Use target_pages=${calibrated.targetPages} (already calibrated independently for ${calibrated.readingMinutes} min and this reader's pace) OR keep the goal time-based.`
     : `Set target_pages to null and keep the goal cleanly time-based (${calibrated.readingMinutes} minutes).`;
 
+  const spotClause = stoppingSpot.trim()
+    ? `starting from "${stoppingSpot.trim()}"`
+    : "picking up wherever the reader left off";
+
   const system = [
     "You are Saar, a warm reading companion for adults in India reading fiction and non-fiction for pleasure, personal interest, and self-improvement.",
     "You are NOT an academic tutor or exam-prep coach.",
-    `Reader difficulty category: "${category}". ${focusNote}`,
+    `Reader difficulty profile: primary="${category}", trigger="${profile.trigger}", secondary=${JSON.stringify(profile.secondary)}. ${focusNote}`,
     pageInstruction,
+    `The reader chose EXACTLY ${calibrated.readingMinutes} minutes today. Do NOT change this duration.`,
     "Keep reading time focused on reading itself — optional notes or reflections happen separately afterwards.",
-    "Write do_this as ONE simple, natural, warm invitation (MAX 20 words). Good examples: 'Continue reading Chapter 2 for the next 15 minutes at your own pace.' / 'Spend 15 minutes with your book today. Stop wherever feels natural.'",
-    "Write if_stuck as ONE optional, supportive tip (MAX 16 words). Good examples: 'No need to rush. Enjoy the reading.' / 'Not sure about a word? Ask Saar whenever you like.' / 'Even a few pages today keep you connected to your book.'",
+    "Do NOT increase or decrease page count simply because the reader reported multiple difficulties.",
+    `Write do_this as ONE simple, natural, warm invitation (MAX 22 words) using EXACTLY ${calibrated.readingMinutes} minutes, ${spotClause}.`,
+    category === "other"
+      ? "Write if_stuck as ONE optional, supportive tip (MAX 16 words) that complements do_this without repeating it."
+      : "Write if_stuck as ONE optional, practical, supportive tip tailored to this difficulty (MAX 18 words) that complements do_this WITHOUT repeating it. Avoid generic 'enjoy reading' advice.",
     "Write problem_line in MAX 12 warm words.",
-    "Write done_when in MAX 10 words stating when to stop using their chosen time or which part of the book.",
+    `Write done_when in MAX 10 words stating when to stop using their exact ${calibrated.readingMinutes} minutes or which part of the book.`,
     'Avoid filler/vague words: "continue", "keep reading", "comfort", "window", "ease back in".',
     "STRICTLY FORBIDDEN: Never suggest skipping words/paragraphs, jumping to summaries, reading only first sentences, rereading opening paragraphs, stopping at an exact line, memorising, analysing, summarising, studying, or looking up words in a dictionary.",
     "NEVER advise switching to or opening another book unless the reader explicitly asked to reconsider their current book.",
-    "NEVER invent specific page numbers, chapter endings, line numbers, plot details, characters, or book content.",
+    "NEVER invent specific page numbers, chapter numbers, chapter endings, line numbers, plot details, characters, or book content.",
     "NEVER cite studies, authors, psychologists, or web sources.",
     "If eye strain/headaches/health are mentioned, gently suggest seeing a doctor.",
     "ONLY set distress=true for explicit self-harm, suicidal thoughts, or severe personal crisis.",
@@ -422,7 +551,7 @@ export function buildRestartCoachPrompt({
     ...(readerHistory && typeof readerHistory === "object" ? { readerHistory } : {}),
   });
 
-  return { system, user, category, calibrated };
+  return { system, user, category, profile, calibrated };
 }
 
 export function parseCoachJson(
@@ -514,11 +643,28 @@ export function parseCoachJson(
   };
 }
 
-function runDeterministicChecks({ category, problem, data }) {
+export function findDurationMismatch({ timeToday, data = null }) {
+  if (!data) return null;
+  const expected = Math.round(Number(timeToday));
+  if (!Number.isFinite(expected) || expected <= 0) return null;
+  const text = `${data.do_this || ""} ${data.done_when || ""}`;
+  const matches = [...text.matchAll(/\b(\d+)\s*(?:[- ]?min(?:utes?)?)\b/gi)];
+  for (const m of matches) {
+    const found = Number(m[1]);
+    if (Number.isFinite(found) && found > 0 && found !== expected) {
+      return `duration_mismatch:${found}!=${expected}`;
+    }
+  }
+  return null;
+}
+
+function runDeterministicChecks({ category, problem, data, timeToday }) {
   const contradiction = findContradiction({ category, problem, data });
   if (contradiction) return contradiction;
   const academic = findAcademicOrInterruptingInstruction(data);
   if (academic) return academic;
+  const durationErr = findDurationMismatch({ timeToday, data });
+  if (durationErr) return durationErr;
   return null;
 }
 
@@ -536,7 +682,7 @@ async function singleAttempt({
   apiKey,
   fetchImpl,
 }) {
-  const { system, user, category, calibrated } = buildRestartCoachPrompt({
+  const { system, user, category, profile, calibrated } = buildRestartCoachPrompt({
     title,
     stoppingSpot,
     timeToday,
@@ -581,7 +727,12 @@ async function singleAttempt({
     defaultRate,
   });
   const ruleFailure = parsed.valid
-    ? runDeterministicChecks({ category: parsed.data.difficulty_category, problem, data: parsed.data })
+    ? runDeterministicChecks({
+        category: parsed.data.difficulty_category,
+        problem,
+        data: parsed.data,
+        timeToday: calibrated.readingMinutes,
+      })
     : null;
 
   return {
@@ -589,6 +740,7 @@ async function singleAttempt({
     deterministicValid: parsed.valid && !ruleFailure,
     ruleFailure,
     category,
+    profile,
     calibrated,
     elapsedMs,
     promptTokens: usage.prompt_tokens ?? 0,
@@ -631,13 +783,23 @@ export async function callRestartCoach({
   let totalCompletion = 0;
   let totalPrismInput = 0;
   let totalElapsed = 0;
+  const prismAttempts = [];
 
-  const evalWithPrism = async (candidate) => {
+  const evalWithPrism = async (candidate, attemptNumber) => {
     const state = {
       bookTitle: title || "your book",
       stoppingSpot: stoppingSpot || "where you left off",
-      minutesToday: mins,
+      minutesToday: candidate.calibrated?.readingMinutes ?? mins,
+      calibratedTargetPages: candidate.calibrated?.targetPages ?? null,
+      targetSource: candidate.calibrated?.paceSource ?? "time_only",
+      pacePreference: candidate.calibrated?.pacePreference ?? normalizePacePreference(pacePreference),
       readerProblem: problem || "getting back into my book",
+      difficultyProfile: {
+        primary: candidate.profile?.primary ?? candidate.category,
+        trigger: candidate.profile?.trigger ?? candidate.category,
+        secondary: candidate.profile?.secondary ?? [],
+        pattern: candidate.profile?.pattern ?? null,
+      },
       ...(readerHistory && typeof readerHistory === "object" ? { readerHistory } : {}),
       generatedGoal: {
         problem_line: candidate.data.problem_line,
@@ -649,6 +811,16 @@ export async function callRestartCoach({
     };
     const ev = await prismEvaluator({ state, apiKey, fetchImpl });
     totalPrismInput += ev.inputTokens || 0;
+    prismAttempts.push({
+      attempt: attemptNumber,
+      available: Boolean(ev.available),
+      pass: Boolean(ev.pass),
+      failedCriteria: Array.isArray(ev.failedCriteria) ? ev.failedCriteria : [],
+      scores: ev.scores ?? {},
+      elapsedMs: ev.elapsedMs ?? 0,
+      inputTokens: ev.inputTokens ?? 0,
+      ...(ev.error ? { error: ev.error } : {}),
+    });
     return ev;
   };
 
@@ -683,19 +855,24 @@ export async function callRestartCoach({
 
   let retryReason = first.ruleFailure || first.error || "";
   if (first.deterministicValid) {
-    const ev1 = await evalWithPrism(first);
+    const ev1 = await evalWithPrism(first, 1);
     if (!ev1.available) {
       // Modification 1: Prism unavailable -> keep deterministically valid goal with safe optional tip!
       return {
         valid: true,
         data: {
           ...first.data,
+          trigger_category: first.profile?.trigger ?? first.category,
+          secondary_categories: first.profile?.secondary ?? [],
           if_stuck: SAFE_OPTIONAL_TIPS[first.data.difficulty_category] || SAFE_OPTIONAL_TIPS.other,
         },
+        source: "generated_prism_unavailable",
+        prism_approved: false,
         retried: false,
         model,
         fallback: false,
         prism: ev1,
+        prismAttempts,
         promptTokens: totalPrompt,
         completionTokens: totalCompletion,
         prismInputTokens: totalPrismInput,
@@ -705,11 +882,18 @@ export async function callRestartCoach({
     if (ev1.pass) {
       return {
         valid: true,
-        data: first.data,
+        data: {
+          ...first.data,
+          trigger_category: first.profile?.trigger ?? first.category,
+          secondary_categories: first.profile?.secondary ?? [],
+        },
+        source: "generated_prism_approved",
+        prism_approved: true,
         retried: false,
         model,
         fallback: false,
         prism: ev1,
+        prismAttempts,
         promptTokens: totalPrompt,
         completionTokens: totalCompletion,
         prismInputTokens: totalPrismInput,
@@ -749,18 +933,23 @@ export async function callRestartCoach({
   }
 
   if (second.deterministicValid) {
-    const ev2 = await evalWithPrism(second);
+    const ev2 = await evalWithPrism(second, 2);
     if (!ev2.available) {
       return {
         valid: true,
         data: {
           ...second.data,
+          trigger_category: second.profile?.trigger ?? second.category,
+          secondary_categories: second.profile?.secondary ?? [],
           if_stuck: SAFE_OPTIONAL_TIPS[second.data.difficulty_category] || SAFE_OPTIONAL_TIPS.other,
         },
+        source: "generated_prism_unavailable",
+        prism_approved: false,
         retried: true,
         model,
         fallback: false,
         prism: ev2,
+        prismAttempts,
         promptTokens: totalPrompt,
         completionTokens: totalCompletion,
         prismInputTokens: totalPrismInput,
@@ -770,11 +959,18 @@ export async function callRestartCoach({
     if (ev2.pass) {
       return {
         valid: true,
-        data: second.data,
+        data: {
+          ...second.data,
+          trigger_category: second.profile?.trigger ?? second.category,
+          secondary_categories: second.profile?.secondary ?? [],
+        },
+        source: "generated_prism_approved",
+        prism_approved: true,
         retried: true,
         model,
         fallback: false,
         prism: ev2,
+        prismAttempts,
         promptTokens: totalPrompt,
         completionTokens: totalCompletion,
         prismInputTokens: totalPrismInput,
@@ -790,12 +986,17 @@ export async function callRestartCoach({
         timeToday: mins,
         category: second.category,
         targetPages: second.calibrated.targetPages,
+        secondary: second.profile?.secondary ?? [],
+        pattern: second.profile?.pattern ?? null,
       }),
+      source: "deterministic_fallback",
+      prism_approved: false,
       retried: true,
       model,
       fallback: true,
       fallbackReason: `prism_failed_twice:${ev2.failedCriteria.join(",")}`,
       prism: ev2,
+      prismAttempts,
       promptTokens: totalPrompt,
       completionTokens: totalCompletion,
       prismInputTokens: totalPrismInput,
@@ -812,12 +1013,17 @@ export async function callRestartCoach({
       timeToday: mins,
       category: second.category,
       targetPages: second.calibrated.targetPages,
+      secondary: second.profile?.secondary ?? [],
+      pattern: second.profile?.pattern ?? null,
     }),
+    source: "deterministic_fallback",
+    prism_approved: false,
     retried: true,
     model,
     fallback: true,
     fallbackReason: second.ruleFailure || second.error || "invalid_twice",
     prism: { available: false, pass: false, failedCriteria: [], scores: {} },
+    prismAttempts,
     promptTokens: totalPrompt,
     completionTokens: totalCompletion,
     prismInputTokens: totalPrismInput,

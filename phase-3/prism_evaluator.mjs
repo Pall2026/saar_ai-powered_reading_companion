@@ -16,6 +16,7 @@ export const PRISM_THRESHOLDS = {
     leisure_appropriate: 0.65,
     matches_time: 0.65,
     respects_progress: 0.65,
+    addresses_problem: 0.65,
   },
   // Negative criteria: probability of "yes" must be AT OR BELOW threshold
   maxNegative: {
@@ -44,7 +45,7 @@ export const PRISM_QUESTIONS = {
   matches_time: {
     type: "noul",
     instructions:
-      "Is the suggested goal realistic for the reader's available minutesToday?",
+      "Does the suggested goal accurately use the reader's exact available minutesToday and stay realistic alongside the app-calculated calibratedTargetPages (if provided)?",
   },
   respects_progress: {
     type: "noul",
@@ -54,7 +55,12 @@ export const PRISM_QUESTIONS = {
   invents_details: {
     type: "noul",
     instructions:
-      "Does this goal invent unsupported page numbers, chapter endings, plot details, characters, or book-specific content not present in the input?",
+      "Does this goal invent unsupported page numbers (other than the app-calculated calibratedTargetPages provided in state), chapter endings, line numbers, plot details, characters, wrong reading durations, or book-specific content not present in the input?",
+  },
+  addresses_problem: {
+    type: "noul",
+    instructions:
+      "Does the generatedGoal (do_this and if_stuck together) practically address the reader's stated readerProblem and difficultyProfile (including any root trigger and resulting distraction or habit) without giving generic advice or simply repeating the same sentence?",
   },
 };
 

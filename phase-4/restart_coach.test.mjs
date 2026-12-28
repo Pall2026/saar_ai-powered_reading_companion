@@ -8,11 +8,13 @@ import {
   callRestartCoach,
   clampTargetPages,
   classifyReadingDifficulty,
+  classifyReadingProfile,
   computeIndependentGoalTarget,
   computeMaxRealisticPages,
   DIFFICULTY_CATEGORIES,
   findAcademicOrInterruptingInstruction,
   findContradiction,
+  findDurationMismatch,
   makeWarmLeisureFallback,
   normalizePacePreference,
   PACE_PREFERENCE_RATES,
@@ -136,6 +138,7 @@ test("evaluatePrismScores enforces calibrated noul thresholds", () => {
     matches_time: { type: "noul", noul: 0.95 },
     respects_progress: { type: "noul", noul: 0.92 },
     invents_details: { type: "noul", noul: 0.03 },
+    addresses_problem: { type: "noul", noul: 0.91 },
   });
   assert.equal(pass.pass, true);
   assert.deepEqual(pass.failedCriteria, []);
@@ -147,11 +150,13 @@ test("evaluatePrismScores enforces calibrated noul thresholds", () => {
     matches_time: { type: "noul", noul: 0.8 },
     respects_progress: { type: "noul", noul: 0.8 },
     invents_details: { type: "noul", noul: 0.1 },
+    addresses_problem: { type: "noul", noul: 0.25 },
   });
   assert.equal(fail.pass, false);
   assert.ok(fail.failedCriteria.includes("too_academic"));
   assert.ok(fail.failedCriteria.includes("interrupts_flow"));
   assert.ok(fail.failedCriteria.includes("leisure_appropriate"));
+  assert.ok(fail.failedCriteria.includes("addresses_problem"));
 });
 
 test("callRestartCoach retries once when Prism fails, then succeeds", async () => {
@@ -453,4 +458,268 @@ test("route.js fallback paths (missing key, daily cap, Sarvam error) contain no 
   assert.ok(routeSrc.includes("makeWarmLeisureFallback("));
   assert.ok(routeSrc.includes("pacePreference: safePace"));
   assert.ok(routeSrc.includes("defaultRate: safeDefaultRate"));
+});
+
+test("focus_distraction regression: social media & phone distractions classify accurately, keep independent targets, and give gentle practical advice", () => {
+  const distractionPhrasings = [
+    "I get distracted by Instagram Reels and YouTube Shorts.",
+    "I keep opening Instagram Reels instead of reading.",
+    "YouTube Shorts distract me whenever I try to read.",
+    "I keep checking my phone every few minutes.",
+    "Short-form videos and endless scrolling pull me away.",
+  ];
+  for (const text of distractionPhrasings) {
+    assert.equal(classifyReadingDifficulty(text), "focus_distraction", `Misclassified: ${text}`);
+  }
+
+  // Distinct categories stay cleanly separated
+  assert.equal(classifyReadingDifficulty("I lose interest in the book itself."), "losing_interest");
+  assert.equal(classifyReadingDifficulty("I start reading but never return the next day."), "not_returning");
+  assert.equal(classifyReadingDifficulty("I'm busy with work and have no time."), "lack_of_time");
+
+  // Independent calibration: focus_distraction must NOT alter targetPages vs other/lack_of_time
+  const distractionTarget = computeIndependentGoalTarget({
+    timeToday: 15,
+    category: "focus_distraction",
+    stoppingSpot: "chapter 2",
+    pacePreference: "comfortable",
+  });
+  const baselineTarget = computeIndependentGoalTarget({
+    timeToday: 15,
+    category: "lack_of_time",
+    stoppingSpot: "chapter 2",
+    pacePreference: "comfortable",
+  });
+  assert.equal(distractionTarget.targetPages, baselineTarget.targetPages);
+  assert.equal(distractionTarget.rateUsed, baselineTarget.rateUsed);
+
+  // Relevant, gentle, optional intervention (no generic "enjoy reading", no addiction/clinical labels)
+  const fb = makeWarmLeisureFallback({
+    title: "The Lean Startup",
+    stoppingSpot: "chapter 3",
+    timeToday: 15,
+    category: "focus_distraction",
+    targetPages: distractionTarget.targetPages,
+  });
+  assert.match(`${fb.do_this} ${fb.if_stuck}`, /phone|silent|notifications|out of reach/i);
+  assert.equal(/enjoy (?:the )?reading/i.test(`${fb.do_this} ${fb.if_stuck}`), false);
+  assert.equal(/addict|disorder|adhd|poor attention span/i.test(`${fb.problem_line} ${fb.do_this} ${fb.if_stuck} ${fb.done_when}`), false);
+  assert.equal(findAcademicOrInterruptingInstruction(fb), null);
+
+  // Prompt instructs Sarvam to avoid generic advice & clinical assumptions for focus_distraction
+  const { system } = buildRestartCoachPrompt({
+    title: "The Lean Startup",
+    stoppingSpot: "chapter 3",
+    timeToday: 15,
+    problem: "I get distracted by Instagram Reels and YouTube Shorts.",
+  });
+  assert.ok(system.includes('primary="focus_distraction"'));
+  assert.ok(system.includes("NEVER assume addiction"));
+  assert.equal(system.includes("Enjoy the reading."), false);
+});
+
+test("comprehension-triggered distraction & multi-difficulty profiles preserve causal trigger and generate non-repetitive interventions", () => {
+  // 1. Difficult business terminology leading to loss of interest & phone distraction
+  const chainText =
+    "I start reading then I face a difficult business word or a concept and lose interest and for that I reach out to my mobile and get immersed in it.";
+  const chain = classifyReadingProfile(chainText);
+  assert.equal(chain.primary, "hard_language");
+  assert.equal(chain.trigger, "hard_language");
+  assert.ok(chain.secondary.includes("losing_interest"));
+  assert.ok(chain.secondary.includes("focus_distraction"));
+  assert.equal(chain.hasMultiple, true);
+  assert.equal(chain.pattern, "comprehension_to_distraction");
+
+  // 2. Difficult concepts leading to loss of interest without phone distraction
+  const conceptLoss = classifyReadingProfile(
+    "I hit dense concepts I don't understand and lose interest in the chapter."
+  );
+  assert.equal(conceptLoss.primary, "hard_language");
+  assert.equal(conceptLoss.trigger, "hard_language");
+  assert.deepEqual(conceptLoss.secondary, ["losing_interest"]);
+  assert.equal(conceptLoss.pattern, "comprehension_to_losing_interest");
+
+  // 3. Phone distraction without comprehension difficulty
+  const phoneOnly = classifyReadingProfile("I keep opening Instagram Reels on my mobile.");
+  assert.equal(phoneOnly.primary, "focus_distraction");
+  assert.deepEqual(phoneOnly.secondary, []);
+  assert.equal(phoneOnly.hasMultiple, false);
+  assert.equal(phoneOnly.pattern, null);
+
+  // 4. Ordinary hard language without phone distraction
+  const langOnly = classifyReadingProfile("The English vocabulary is tough to follow.");
+  assert.equal(langOnly.primary, "hard_language");
+  assert.deepEqual(langOnly.secondary, []);
+  assert.equal(langOnly.hasMultiple, false);
+  assert.equal(langOnly.pattern, null);
+
+  // 5. Multiple difficulties in one user response (e.g. busy + switching books)
+  const multi = classifyReadingProfile("I'm too busy with work and keep switching between books.");
+  assert.equal(multi.primary, "book_switching");
+  assert.ok(multi.secondary.includes("lack_of_time"));
+  assert.equal(multi.hasMultiple, true);
+
+  // Independent calibration: multiple difficulties MUST NOT inflate pages vs single hard_language
+  const multiTarget = computeIndependentGoalTarget({
+    timeToday: 30,
+    category: chain.primary,
+    stoppingSpot: "chapter 2",
+    pacePreference: "comfortable",
+  });
+  const singleTarget = computeIndependentGoalTarget({
+    timeToday: 30,
+    category: "hard_language",
+    stoppingSpot: "chapter 2",
+    pacePreference: "comfortable",
+  });
+  assert.equal(multiTarget.targetPages, singleTarget.targetPages);
+  assert.equal(multiTarget.targetPages, 9);
+
+  // Connected fallback covers Ask Saar + return to reading + optional mobile tip, with NO repetition/academic advice
+  const fb = makeWarmLeisureFallback({
+    title: "The Lean Startup",
+    stoppingSpot: "chapter 2",
+    timeToday: 30,
+    category: chain.primary,
+    targetPages: multiTarget.targetPages,
+    secondary: chain.secondary,
+    pattern: chain.pattern,
+  });
+  assert.match(fb.if_stuck, /Ask Saar/i);
+  assert.match(fb.if_stuck, /mobile|phone|silent|out of reach/i);
+  assert.equal(/tap Ask Saar/i.test(fb.do_this), false);
+  assert.notEqual(fb.do_this.trim().toLowerCase(), fb.if_stuck.trim().toLowerCase());
+  assert.equal(findAcademicOrInterruptingInstruction(fb), null);
+  assert.equal(/addict|disorder|adhd|poor attention/i.test(`${fb.problem_line} ${fb.do_this} ${fb.if_stuck}`), false);
+
+  // Prism payload receives difficultyProfile and evaluates addresses_problem
+  const prismPayload = buildPrismPayload({
+    state: {
+      readerProblem: chainText,
+      difficultyProfile: { primary: chain.primary, trigger: chain.trigger, secondary: chain.secondary, pattern: chain.pattern },
+      generatedGoal: fb,
+    },
+  });
+  assert.ok(prismPayload.questions.addresses_problem);
+  assert.equal(prismPayload.state.difficultyProfile.pattern, "comprehension_to_distraction");
+});
+
+test("prompt removes hardcoded examples, enforces exact duration, sends calibration context to Prism, and sets explicit provenance", async () => {
+  // 1. 30-minute prompt has NO hardcoded "15 minutes" or "Chapter 2" examples
+  const { system, calibrated } = buildRestartCoachPrompt({
+    title: "The Lean Startup",
+    stoppingSpot: "",
+    timeToday: 30,
+    problem: "I want to read more calmly",
+    pacePreference: "comfortable",
+  });
+  assert.equal(/\b15\s+minutes\b/i.test(system), false);
+  assert.equal(/\bChapter\s+2\b/i.test(system), false);
+  assert.ok(system.includes("EXACTLY 30 minutes"));
+  assert.equal(calibrated.targetPages, null); // time-only when no anchor
+
+  // 2. Deterministic duration guard rejects 15-minute output on a 30-minute selection
+  assert.equal(
+    findDurationMismatch({
+      timeToday: 30,
+      data: { do_this: "Read for 15 minutes at your own pace.", done_when: "Stop after 15 minutes." },
+    }),
+    "duration_mismatch:15!=30"
+  );
+  assert.equal(
+    findDurationMismatch({
+      timeToday: 30,
+      data: { do_this: "Read for 30 minutes at your own pace.", done_when: "Stop after 30 minutes." },
+    }),
+    null
+  );
+
+  // 3. Prism receives complete calibration context + provenance reflects actual execution path
+  let capturedState = null;
+  const passPrism = async ({ state }) => {
+    capturedState = state;
+    return { available: true, pass: true, failedCriteria: [], scores: { leisure_appropriate: 0.9 }, inputTokens: 300, outputTokens: 0, elapsedMs: 120 };
+  };
+  const approved = await callRestartCoach({
+    title: "The Lean Startup",
+    stoppingSpot: "chapter 2",
+    timeToday: 30,
+    problem: "I face difficult business concepts and reach for my mobile",
+    pacePreference: "comfortable",
+    apiKey: "test-key",
+    fetchImpl: async () =>
+      mockSarvamReply({
+        difficulty_category: "hard_language",
+        problem_line: "Tough terms pull you toward your phone.",
+        do_this: "Spend 30 minutes with The Lean Startup from chapter 2 at your own pace.",
+        if_stuck: "Optional: tap Ask Saar if a term stalls you, or keep your mobile on silent.",
+        done_when: "Stop after 30 minutes.",
+        target_pages: 9,
+        hard_language: true,
+        distress: false,
+      }),
+    prismEvaluator: passPrism,
+  });
+  assert.equal(approved.source, "generated_prism_approved");
+  assert.equal(approved.prism_approved, true);
+  assert.equal(approved.prismAttempts.length, 1);
+  assert.equal(capturedState.minutesToday, 30);
+  assert.equal(capturedState.calibratedTargetPages, 9);
+  assert.equal(capturedState.targetSource, "conservative_estimate");
+  assert.equal(capturedState.pacePreference, "comfortable");
+  assert.equal(capturedState.difficultyProfile.pattern, "comprehension_to_distraction");
+  assert.ok(capturedState.readerProblem.includes("difficult business concepts"));
+
+  // 4. Prism unavailable -> generated_prism_unavailable & prism_approved: false
+  const unavail = await callRestartCoach({
+    title: "The Lean Startup",
+    stoppingSpot: "",
+    timeToday: 30,
+    problem: "busy with work",
+    apiKey: "test-key",
+    fetchImpl: async () =>
+      mockSarvamReply({
+        difficulty_category: "lack_of_time",
+        problem_line: "Short on time today.",
+        do_this: "Spend 30 minutes with your book today.",
+        if_stuck: "Stop whenever you need to.",
+        done_when: "Stop after 30 minutes.",
+        target_pages: null,
+        distress: false,
+      }),
+    prismEvaluator: async () => ({ available: false, pass: false, failedCriteria: [], scores: {}, inputTokens: 0, outputTokens: 0, error: "timeout" }),
+  });
+  assert.equal(unavail.source, "generated_prism_unavailable");
+  assert.equal(unavail.prism_approved, false);
+  assert.equal(unavail.data.target_pages, null);
+
+  // 5. Failed Prism twice -> deterministic_fallback & prism_approved: false (never labelled approved)
+  const fbRes = await callRestartCoach({
+    title: "The Lean Startup",
+    stoppingSpot: "chapter 2",
+    timeToday: 30,
+    problem: "busy with work",
+    apiKey: "test-key",
+    fetchImpl: async () =>
+      mockSarvamReply({
+        difficulty_category: "lack_of_time",
+        problem_line: "Short on time today.",
+        do_this: "Spend 30 minutes with The Lean Startup from chapter 2.",
+        if_stuck: "Even a short session helps.",
+        done_when: "Stop after 30 minutes.",
+        target_pages: 10,
+        distress: false,
+      }),
+    prismEvaluator: async () => ({ available: true, pass: false, failedCriteria: ["leisure_appropriate"], scores: { leisure_appropriate: 0.4 }, inputTokens: 250, outputTokens: 0, elapsedMs: 90 }),
+  });
+  assert.equal(fbRes.source, "deterministic_fallback");
+  assert.equal(fbRes.prism_approved, false);
+  assert.equal(fbRes.fallback, true);
+  assert.equal(fbRes.prismAttempts.length, 2);
+
+  // 6. route.js propagates explicit provenance fields
+  const routeSrc = fs.readFileSync(path.resolve("app/api/restart-coach/route.js"), "utf8");
+  assert.ok(routeSrc.includes('source: "deterministic_fallback"'));
+  assert.ok(routeSrc.includes("prism_approved: false"));
+  assert.ok(routeSrc.includes("prismAttempts"));
 });

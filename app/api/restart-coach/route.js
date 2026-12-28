@@ -6,7 +6,7 @@ import { detectDistress, EMERGENCY_NUMBER, TELE_MANAS_NUMBER } from "../../../ph
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import {
   callRestartCoach,
-  classifyReadingDifficulty,
+  classifyReadingProfile,
   computeIndependentGoalTarget,
   makeWarmLeisureFallback,
   normalizePacePreference,
@@ -27,24 +27,28 @@ function getAnonKey(req) {
 }
 
 function makeFallback(title, stoppingSpot, timeToday, problem = "", pacePreference = "comfortable", defaultRate = null, readerHistory = null) {
-  const category = classifyReadingDifficulty(problem);
+  const profile = classifyReadingProfile(problem);
   const calibrated = computeIndependentGoalTarget({
     timeToday,
-    category,
+    category: profile.primary,
     readerHistory,
     stoppingSpot,
     pacePreference,
     defaultRate,
   });
   return {
+    source: "deterministic_fallback",
+    prism_approved: false,
     fallback: true,
     fallbackNotice: "AI is unavailable right now — here is a simple step instead.",
     ...makeWarmLeisureFallback({
       title,
       stoppingSpot,
       timeToday,
-      category,
+      category: profile.primary,
       targetPages: calibrated.targetPages,
+      secondary: profile.secondary,
+      pattern: profile.pattern,
     }),
   };
 }
@@ -195,8 +199,12 @@ export async function POST(req) {
 
     return NextResponse.json({
       ...coach.data,
+      source: coach.source || (coach.fallback ? "deterministic_fallback" : "generated_prism_unavailable"),
+      prism_approved: Boolean(coach.prism_approved) && !coach.fallback,
       fallback: Boolean(coach.fallback),
+      ...(coach.fallbackReason ? { fallbackReason: coach.fallbackReason } : {}),
       retried: coach.retried,
+      prismAttempts: Array.isArray(coach.prismAttempts) ? coach.prismAttempts : [],
       tokensUsed: { prompt: coach.promptTokens + (coach.prismInputTokens || 0), completion: coach.completionTokens },
     });
   } catch (aiErr) {
