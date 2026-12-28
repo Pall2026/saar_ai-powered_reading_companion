@@ -224,6 +224,7 @@ const INK = "#1e1b16";
 const MUTED = "#655c50";
 const BORDER = "#e3d9c6";
 const MARIGOLD = "#9A5B0E";
+const SAGE = "#3b5946";
 const MARIGOLD_SOFT = "#fdf0d5";
 
 const QUESTIONS = {
@@ -267,6 +268,49 @@ const SHELF_GROUPS = [
   { key: "completed", label: "Finished" },
   { key: "abandoned", label: "Dropped" },
 ];
+
+const PROFILE_GENRE_OPTIONS = [
+  { value: "light_fiction", label: "Light fiction" },
+  { value: "literary_fiction", label: "Literary fiction" },
+  { value: "thriller", label: "Thriller & mystery" },
+  { value: "short_stories", label: "Short stories" },
+  { value: "historical_fiction", label: "Historical" },
+  { value: "fantasy_scifi", label: "Fantasy & sci-fi" },
+  { value: "romance", label: "Romance" },
+  { value: "self_growth", label: "Self-growth" },
+  { value: "biography", label: "Biography" },
+  { value: "business", label: "Business" },
+  { value: "history_science", label: "History & science" },
+  { value: "food_travel_arts", label: "Travel & arts" },
+];
+
+const PROFILE_MOOD_OPTIONS = [
+  { value: "warm_light", label: "Warm & light" },
+  { value: "emotional", label: "Emotional" },
+  { value: "thoughtful", label: "Thoughtful" },
+  { value: "fast_paced", label: "Fast-paced" },
+  { value: "calm_hopeful", label: "Calm & hopeful" },
+];
+
+const REMINDER_DAYS = [
+  { value: "mon", short: "M", label: "Monday" },
+  { value: "tue", short: "T", label: "Tuesday" },
+  { value: "wed", short: "W", label: "Wednesday" },
+  { value: "thu", short: "T", label: "Thursday" },
+  { value: "fri", short: "F", label: "Friday" },
+  { value: "sat", short: "S", label: "Saturday" },
+  { value: "sun", short: "S", label: "Sunday" },
+];
+
+function formatReminderTime(hhmm) {
+  const parts = String(hhmm || "20:00").split(":");
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return "8:00 PM";
+  const period = h >= 12 ? "PM" : "AM";
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hour12}:${String(m).padStart(2, "0")} ${period}`;
+}
 
 function BookCover({ book, width = 76, height = 112 }) {
   const [broken, setBroken] = useState(false);
@@ -560,13 +604,30 @@ export default function SaarApp() {
   const [tasteEditing, setTasteEditing] = useState(false);
   const [tasteDistress, setTasteDistress] = useState(null);
   const tasteLastCheckedRef = useRef("");
-  const [dailyMinutes, setDailyMinutes] = useState(15);
+  const tasteReqIdRef = useRef(0);
+  const [dailyMinutes, setDailyMinutes] = useState(null);
   const [q5Other, setQ5Other] = useState("");
+  const [preferredMood, setPreferredMood] = useState("");
+
+  // Profile: reading reminders (connected to active challenge) & minimal settings
+  const [reminders, setReminders] = useState({
+    enabled: false,
+    time: "20:00",
+    mode: "every_day", // "every_day" | "selected_days"
+    days: ["mon", "tue", "wed", "thu", "fri"],
+  });
+  const [editingPrefs, setEditingPrefs] = useState(false);
+  const [prefsSavedFlash, setPrefsSavedFlash] = useState(false);
+  const [editingProfileName, setEditingProfileName] = useState(false);
+  const [profileNameDraft, setProfileNameDraft] = useState("");
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const remindersCardRef = useRef(null);
 
   // Results state
   const [picks, setPicks] = useState([]);
   const [dismissedIds, setDismissedIds] = useState([]);
   const [dismissFeedback, setDismissFeedback] = useState({});
+  const [expandedSummaries, setExpandedSummaries] = useState({});
   const [dailyGoalPages, setDailyGoalPages] = useState(3);
   const [goalReason, setGoalReason] = useState("");
   const [noCloseMatch, setNoCloseMatch] = useState(false);
@@ -589,10 +650,71 @@ export default function SaarApp() {
         const parsed = JSON.parse(rawLocalShelf);
         if (Array.isArray(parsed) && parsed.length > 0) setShelf(parsed);
       }
+      const rawReminders = window.localStorage.getItem("saar_reading_reminders_v1");
+      if (rawReminders) {
+        const parsed = JSON.parse(rawReminders);
+        if (parsed && typeof parsed === "object") {
+          setReminders((prev) => ({
+            enabled: Boolean(parsed.enabled),
+            time: typeof parsed.time === "string" && parsed.time ? parsed.time : prev.time,
+            mode: parsed.mode === "selected_days" ? "selected_days" : "every_day",
+            days: Array.isArray(parsed.days) && parsed.days.length > 0 ? parsed.days : prev.days,
+          }));
+        }
+      }
+      const rawPrefs = window.localStorage.getItem("saar_reader_prefs_v1");
+      if (rawPrefs) {
+        const parsed = JSON.parse(rawPrefs);
+        if (parsed && typeof parsed === "object") {
+          if (Array.isArray(parsed.genres)) setGenres(parsed.genres);
+          if (typeof parsed.preferredMood === "string") setPreferredMood(parsed.preferredMood);
+          if (["slow", "comfortable", "brisk"].includes(parsed.readingPace)) {
+            setReadingPace(parsed.readingPace);
+          }
+          if (Number.isFinite(Number(parsed.dailyMinutes)) && Number(parsed.dailyMinutes) > 0) {
+            setDailyMinutes(Number(parsed.dailyMinutes));
+          }
+          if (typeof parsed.want === "string") setWant(parsed.want);
+          if (typeof parsed.q3Other === "string") setQ3Other(parsed.q3Other);
+        }
+      }
     } catch {
       // Ignore storage errors
     }
   }, []);
+
+  function updateReminders(patch) {
+    setReminders((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem("saar_reading_reminders_v1", JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }
+
+  function saveReaderPreferences() {
+    try {
+      window.localStorage.setItem(
+        "saar_reader_prefs_v1",
+        JSON.stringify({
+          genres,
+          preferredMood,
+          readingPace,
+          dailyMinutes: dailyMinutes ?? 15,
+          want,
+          q3Other: q3Other.trim(),
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+    setEditingPrefs(false);
+    setPrefsSavedFlash(true);
+    window.setTimeout(() => setPrefsSavedFlash(false), 2200);
+  }
 
   function saveHabitCue(bookId, cueText) {
     const clean = String(cueText ?? "").trim();
@@ -1455,6 +1577,7 @@ export default function SaarApp() {
     // Don't call the AI for the same text twice
     if (tasteLastCheckedRef.current === normalizedKey) return;
     tasteLastCheckedRef.current = normalizedKey;
+    const reqId = ++tasteReqIdRef.current;
 
     setTasteLoading(true);
     setTasteDistress(null);
@@ -1465,6 +1588,8 @@ export default function SaarApp() {
         body: JSON.stringify({ userId: user?.id ?? null, text: trimmed }),
       });
       const text = await res.text();
+      // Ignore stale responses if the user kept typing
+      if (reqId !== tasteReqIdRef.current) return;
       const data = text ? JSON.parse(text) : {};
       if (data.distress) {
         setTasteDistress({
@@ -1480,12 +1605,24 @@ export default function SaarApp() {
         type: data.type || "unknown",
         confidence: data.confidence || "low",
         setting: data.setting || "",
+        primary_genre: data.primary_genre || "",
+        subgenre: data.subgenre || "",
+        core_theme: data.core_theme || "",
+        narrative_premise: data.narrative_premise || "",
         qualities: Array.isArray(data.qualities) ? data.qualities.map(capitalizeFirst).filter(Boolean) : [],
+        themes: Array.isArray(data.themes) ? data.themes.filter(Boolean) : [],
+        emotional_tone: data.emotional_tone || "",
+        character_journey: data.character_journey || "",
+        storytelling_style: data.storytelling_style || "",
+        needs_follow_up: Boolean(data.needs_follow_up),
+        follow_up_question: data.follow_up_question || null,
         imageUrl: data.imageUrl || null,
+        metadataSource: data.metadataSource || "none",
         fallback: Boolean(data.fallback),
       });
       setTasteEditing(false);
     } catch {
+      if (reqId !== tasteReqIdRef.current) return;
       // Graceful fallback: continue with what the reader typed
       setTasteTag({
         title: trimmed,
@@ -1495,7 +1632,9 @@ export default function SaarApp() {
         fallback: true,
       });
     } finally {
-      setTasteLoading(false);
+      if (reqId === tasteReqIdRef.current) {
+        setTasteLoading(false);
+      }
     }
   }
 
@@ -1507,7 +1646,7 @@ export default function SaarApp() {
     if (tasteLastCheckedRef.current === trimmed.toLowerCase()) return;
     const timer = setTimeout(() => {
       checkEnjoyedTaste(trimmed);
-    }, 650);
+    }, 900);
     return () => clearTimeout(timer);
   }, [screen, enjoyed]);
 
@@ -1517,6 +1656,8 @@ export default function SaarApp() {
     setDistress(null);
     setScreen("results");
 
+    const unselectedThemes = Array.isArray(tasteTag?.unselectedThemes) ? tasteTag.unselectedThemes : [];
+    const unselectedQualities = Array.isArray(tasteTag?.unselectedQualities) ? tasteTag.unselectedQualities : [];
     const enjoyedMeta =
       tasteTag && tasteTag.title
         ? {
@@ -1524,7 +1665,19 @@ export default function SaarApp() {
             type: tasteTag.type,
             confidence: tasteTag.confidence,
             setting: tasteTag.setting || "",
-            qualities: tasteTag.qualities,
+            primary_genre: tasteTag.primary_genre || "",
+            subgenre: tasteTag.subgenre || "",
+            core_theme: tasteTag.core_theme || "",
+            narrative_premise: tasteTag.narrative_premise || "",
+            qualities: (Array.isArray(tasteTag.qualities) ? tasteTag.qualities : []).filter(
+              (q) => !unselectedQualities.includes(q)
+            ),
+            themes: (Array.isArray(tasteTag.themes) ? tasteTag.themes : []).filter(
+              (t) => !unselectedThemes.includes(t)
+            ),
+            emotional_tone: tasteTag.emotional_tone || "",
+            character_journey: tasteTag.character_journey || "",
+            storytelling_style: tasteTag.storytelling_style || "",
             whatLiked: tasteWhatLiked.trim(),
           }
         : enjoyed.trim()
@@ -1533,16 +1686,26 @@ export default function SaarApp() {
               type: "unknown",
               confidence: "low",
               qualities: [],
+              themes: [],
               whatLiked: tasteWhatLiked.trim(),
             }
           : null;
 
+    const moodLabel = PROFILE_MOOD_OPTIONS.find((m) => m.value === preferredMood)?.label || "";
+    const hasStructuredTaste =
+      Boolean(enjoyedMeta?.themes?.length) ||
+      Boolean(enjoyedMeta?.character_journey) ||
+      Boolean(enjoyedMeta?.qualities?.length);
     const combinedNote = [
       q2Other,
+      moodLabel ? `Preferred mood: ${moodLabel}` : "",
       q3Other,
+      enjoyedMeta?.themes?.length ? `Themes: ${enjoyedMeta.themes.join(", ")}` : "",
+      enjoyedMeta?.character_journey ? `Character arc: ${enjoyedMeta.character_journey}` : "",
+      enjoyedMeta?.emotional_tone ? `Tone: ${enjoyedMeta.emotional_tone}` : "",
       enjoyedMeta?.qualities?.length ? enjoyedMeta.qualities.join(", ") : "",
       enjoyedMeta?.whatLiked || "",
-      enjoyed.trim(),
+      !hasStructuredTaste ? enjoyed.trim() : "",
       q5Other,
     ]
       .map((s) => String(s || "").trim())
@@ -1559,7 +1722,7 @@ export default function SaarApp() {
           friction: putDown || "not_sure",
           feeling: want || "relax",
           genres,
-          dailyMinutes,
+          dailyMinutes: dailyMinutes ?? 15,
           excludeIds: extraExcludeIds,
           note: combinedNote,
           enjoyedMeta,
@@ -3213,7 +3376,7 @@ export default function SaarApp() {
                             }}
                             style={{ ...s.primaryBtn, width: "100%", marginTop: 12, minHeight: 48, fontSize: 16 }}
                           >
-                            {activeGoal.completed ? "Mark next part done" : "Mark as finished"}
+                            {activeGoal.completed ? "Mark next part done" : "Complete today's goal"}
                           </button>
                           <button
                             type="button"
@@ -3227,7 +3390,7 @@ export default function SaarApp() {
                               textAlign: "center",
                             }}
                           >
-                            Couldn&apos;t finish today
+                            I&apos;ll continue tomorrow
                           </button>
                         </>
                       )}
@@ -3988,7 +4151,7 @@ export default function SaarApp() {
           );
         })()}
 
-        {/* PROFILE (M3 Tab — connected to Home challenge, Reading Jar, Library & Saved) */}
+        {/* PROFILE (M3 Tab — connected to Home challenge, Reading Jar, Library, Saved, Reminders & Preferences) */}
         {screen === "profile" && (() => {
           const displayName = (user?.username || readerName || "Reader").trim() || "Reader";
           const initial = displayName.charAt(0).toUpperCase();
@@ -3997,6 +4160,7 @@ export default function SaarApp() {
           const wantBooks = shelf.filter((b) => b.status === "want_to_read");
           const pausedBooks = shelf.filter((b) => b.status === "paused");
           const droppedBooks = shelf.filter((b) => b.status === "abandoned");
+          const hasActiveChallenge = readingBooks.length > 0;
           const jarCount = countCookiesInJar(shelf);
           const jarPct = Math.min(100, Math.round((jarCount / 5) * 100));
           const activeTotalPages = currentBook
@@ -4022,30 +4186,43 @@ export default function SaarApp() {
             { label: "Paused", count: pausedBooks.length },
             { label: "Dropped", count: droppedBooks.length },
           ];
+          const paceLabel =
+            readingPace === "slow" ? "Slow" : readingPace === "brisk" ? "Brisk" : "Comfortable";
+          const moodLabel = PROFILE_MOOD_OPTIONS.find((m) => m.value === preferredMood)?.label || "";
+          const wantLabel = QUESTIONS.want.options.find((o) => o.value === want)?.label || "";
+          const visibleGenreLabels = genres
+            .map((g) => PROFILE_GENRE_OPTIONS.find((opt) => opt.value === g)?.label)
+            .filter(Boolean);
+          const reminderStatusLabel = !reminders.enabled
+            ? "Off"
+            : !hasActiveChallenge
+              ? "Paused"
+              : `${formatReminderTime(reminders.time)}`;
+          const selectedDayCount = reminders.days.length;
 
           return (
-            <section style={{ ...s.block, paddingBottom: 92 }}>
+            <section style={{ ...s.block, paddingBottom: 96 }}>
               <h1 className="saar-heading" style={{ margin: "0 0 14px" }}>Profile</h1>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 {/* Identity header */}
-                <div style={{ ...s.heroCard, padding: 18 }}>
+                <div style={{ ...s.heroCard, padding: "18px 16px" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                     <div
                       aria-hidden="true"
                       style={{
-                        width: 52,
-                        height: 52,
+                        width: 50,
+                        height: 50,
                         borderRadius: "50%",
                         background: MARIGOLD_SOFT,
                         borderWidth: 1.5,
                         borderStyle: "solid",
-                        borderColor: "rgba(154, 91, 14, 0.25)",
+                        borderColor: "rgba(154, 91, 14, 0.24)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        fontFamily: "var(--font-lora), Georgia, serif",
-                        fontSize: 22,
+                        fontFamily: "var(--font-serif), Georgia, serif",
+                        fontSize: 21,
                         fontWeight: 700,
                         color: MARIGOLD,
                         flexShrink: 0,
@@ -4054,12 +4231,32 @@ export default function SaarApp() {
                       {initial}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <p style={{ margin: 0, fontSize: 19, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                      <p
+                        style={{
+                          margin: 0,
+                          fontFamily: "var(--font-serif), Georgia, serif",
+                          fontSize: 19,
+                          fontWeight: 600,
+                          color: INK,
+                          lineHeight: 1.25,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
                         {displayName}
                       </p>
-                      <p style={{ margin: "3px 0 0", fontSize: 13, color: MUTED }}>
-                        {shelf.length} {shelf.length === 1 ? "book" : "books"} on your shelf
-                        {dailyMinutes ? ` · ${dailyMinutes}-min daily pace` : ""}
+                      <p
+                        style={{
+                          margin: "3px 0 0",
+                          fontSize: 13,
+                          color: MUTED,
+                          lineHeight: 1.35,
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {shelf.length} {shelf.length === 1 ? "book" : "books"}
+                        {dailyMinutes ? ` · ${dailyMinutes} min/day` : ` · ${paceLabel} pace`}
                       </p>
                     </div>
                   </div>
@@ -4091,6 +4288,7 @@ export default function SaarApp() {
                             color: MUTED,
                             fontSize: 12,
                             fontWeight: 600,
+                            fontVariantNumeric: "tabular-nums",
                           }}
                         >
                           {daysReadThisWeek} {daysReadThisWeek === 1 ? "day" : "days"} this week
@@ -4107,7 +4305,7 @@ export default function SaarApp() {
                     onClick={() => setScreen("library")}
                     style={{
                       ...s.otherCard,
-                      padding: "12px 8px",
+                      padding: "13px 8px",
                       textAlign: "center",
                       cursor: "pointer",
                       display: "flex",
@@ -4116,15 +4314,17 @@ export default function SaarApp() {
                       gap: 2,
                     }}
                   >
-                    <span style={{ fontSize: 20, fontWeight: 700, color: INK }}>{completedBooks.length}</span>
-                    <span style={{ fontSize: 11, color: MUTED, fontWeight: 500 }}>Completed</span>
+                    <span style={{ fontSize: 20, fontWeight: 700, color: INK, fontVariantNumeric: "tabular-nums", lineHeight: 1.15 }}>
+                      {completedBooks.length}
+                    </span>
+                    <span style={{ fontSize: 11.5, color: MUTED, fontWeight: 500 }}>Completed</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setScreen("library")}
                     style={{
                       ...s.otherCard,
-                      padding: "12px 8px",
+                      padding: "13px 8px",
                       textAlign: "center",
                       cursor: "pointer",
                       display: "flex",
@@ -4133,15 +4333,17 @@ export default function SaarApp() {
                       gap: 2,
                     }}
                   >
-                    <span style={{ fontSize: 20, fontWeight: 700, color: INK }}>{shelf.length}</span>
-                    <span style={{ fontSize: 11, color: MUTED, fontWeight: 500 }}>On shelf</span>
+                    <span style={{ fontSize: 20, fontWeight: 700, color: INK, fontVariantNumeric: "tabular-nums", lineHeight: 1.15 }}>
+                      {shelf.length}
+                    </span>
+                    <span style={{ fontSize: 11.5, color: MUTED, fontWeight: 500 }}>On shelf</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setScreen("saved")}
                     style={{
                       ...s.otherCard,
-                      padding: "12px 8px",
+                      padding: "13px 8px",
                       textAlign: "center",
                       cursor: "pointer",
                       display: "flex",
@@ -4150,8 +4352,10 @@ export default function SaarApp() {
                       gap: 2,
                     }}
                   >
-                    <span style={{ fontSize: 20, fontWeight: 700, color: INK }}>{savedNotes.length}</span>
-                    <span style={{ fontSize: 11, color: MUTED, fontWeight: 500 }}>Saved notes</span>
+                    <span style={{ fontSize: 20, fontWeight: 700, color: INK, fontVariantNumeric: "tabular-nums", lineHeight: 1.15 }}>
+                      {savedNotes.length}
+                    </span>
+                    <span style={{ fontSize: 11.5, color: MUTED, fontWeight: 500 }}>Saved notes</span>
                   </button>
                 </div>
 
@@ -4162,10 +4366,10 @@ export default function SaarApp() {
                       <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: MARIGOLD }}>
                         Reading challenge
                       </p>
-                      <p style={{ margin: "3px 0 0", fontSize: 16, fontWeight: 700, color: INK }}>
+                      <p style={{ margin: "3px 0 0", fontSize: 16, fontWeight: 700, color: INK, fontVariantNumeric: "tabular-nums" }}>
                         {jarCount} of 5 books finished
                       </p>
-                      <p style={{ margin: "3px 0 0", fontSize: 12, color: MUTED }}>
+                      <p style={{ margin: "3px 0 0", fontSize: 12.5, color: MUTED, lineHeight: 1.35 }}>
                         {totalDaysRead > 0
                           ? `${totalDaysRead} total reading ${totalDaysRead === 1 ? "day" : "days"} logged`
                           : "Every finished book adds a cookie to your jar"}
@@ -4182,7 +4386,7 @@ export default function SaarApp() {
                     aria-label="Reading challenge progress"
                     style={{
                       width: "100%",
-                      height: 7,
+                      height: 6,
                       borderRadius: 999,
                       background: BORDER,
                       overflow: "hidden",
@@ -4228,13 +4432,13 @@ export default function SaarApp() {
                         <p style={{ margin: "2px 0 0", fontSize: 14, fontWeight: 700, color: INK, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {currentBook.title}
                         </p>
-                        <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
+                        <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED, fontVariantNumeric: "tabular-nums" }}>
                           {activeRange
                             ? activeRange.startPage === activeRange.endPage
                               ? `Page ${activeRange.startPage}`
                               : `Pages ${activeRange.startPage}–${activeRange.endPage}`
                             : "Open challenge"}
-                          {activeTotalPages > 0 ? ` · of ${activeTotalPages}` : ""}
+                          {activeTotalPages > 0 ? ` of ${activeTotalPages}` : ""}
                         </p>
                       </div>
                       <span style={{ fontSize: 16, color: MARIGOLD, fontWeight: 700 }} aria-hidden="true">›</span>
@@ -4254,15 +4458,493 @@ export default function SaarApp() {
                         cursor: "pointer",
                       }}
                     >
-                      Open Home challenge ›
+                      Start a reading challenge ›
                     </button>
+                  )}
+                </div>
+
+                {/* Reading reminders (simple & tied to active reading challenge) */}
+                <div ref={remindersCardRef} style={{ ...s.otherCard, padding: 16 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
+                        Reading reminders
+                      </h2>
+                      <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED, lineHeight: 1.35 }}>
+                        Remind me to read
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={reminders.enabled}
+                      aria-label="Remind me to read"
+                      onClick={() => updateReminders({ enabled: !reminders.enabled })}
+                      style={{
+                        width: 46,
+                        height: 28,
+                        borderRadius: 999,
+                        padding: 3,
+                        borderWidth: 1,
+                        borderStyle: "solid",
+                        borderColor: reminders.enabled ? MARIGOLD : BORDER,
+                        background: reminders.enabled ? MARIGOLD : PAPER,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: reminders.enabled ? "flex-end" : "flex-start",
+                        cursor: "pointer",
+                        flexShrink: 0,
+                        transition: "background 180ms ease, border-color 180ms ease",
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 20,
+                          height: 20,
+                          borderRadius: "50%",
+                          background: reminders.enabled ? "#fff" : CARD,
+                          borderWidth: reminders.enabled ? 0 : 1,
+                          borderStyle: "solid",
+                          borderColor: BORDER,
+                          boxShadow: "0 1px 2px rgba(46, 33, 18, 0.16)",
+                          display: "block",
+                        }}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Challenge connection notice */}
+                  {hasActiveChallenge ? (
+                    <p
+                      style={{
+                        margin: "10px 0 0",
+                        fontSize: 12,
+                        color: SAGE,
+                        fontWeight: 600,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Active challenge · {currentBook?.title || readingBooks[0]?.title}
+                    </p>
+                  ) : (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        padding: "9px 11px",
+                        borderRadius: 10,
+                        background: PAPER,
+                        borderWidth: 1,
+                        borderStyle: "solid",
+                        borderColor: BORDER,
+                      }}
+                    >
+                      <p style={{ margin: 0, fontSize: 12.5, color: MUTED, lineHeight: 1.4 }}>
+                        No active challenge right now. Reminders pause automatically until you start or resume a book.
+                      </p>
+                    </div>
+                  )}
+
+                  {reminders.enabled ? (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        paddingTop: 12,
+                        borderTopWidth: 1,
+                        borderTopStyle: "solid",
+                        borderTopColor: BORDER,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 12,
+                        opacity: hasActiveChallenge ? 1 : 0.65,
+                      }}
+                    >
+                      {/* Preferred time */}
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                        <label htmlFor="saar-reminder-time" style={{ fontSize: 13.5, fontWeight: 600, color: INK }}>
+                          Preferred time
+                        </label>
+                        <input
+                          id="saar-reminder-time"
+                          type="time"
+                          value={reminders.time}
+                          onChange={(e) => updateReminders({ time: e.target.value || "20:00" })}
+                          style={{
+                            padding: "7px 10px",
+                            borderRadius: 10,
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: BORDER,
+                            background: PAPER,
+                            color: INK,
+                            fontSize: 13.5,
+                            fontWeight: 600,
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        />
+                      </div>
+
+                      {/* Days selector */}
+                      <div>
+                        <p style={{ margin: "0 0 8px", fontSize: 13.5, fontWeight: 600, color: INK }}>
+                          Days
+                        </p>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                          {[
+                            { value: "every_day", label: "Every day" },
+                            { value: "selected_days", label: "Selected days" },
+                          ].map((opt) => {
+                            const active = reminders.mode === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => updateReminders({ mode: opt.value })}
+                                style={{
+                                  minHeight: 38,
+                                  padding: "0 10px",
+                                  borderRadius: 10,
+                                  borderWidth: 1.5,
+                                  borderStyle: "solid",
+                                  borderColor: active ? MARIGOLD : BORDER,
+                                  background: active ? MARIGOLD_SOFT : PAPER,
+                                  color: active ? MARIGOLD : MUTED,
+                                  fontSize: 13,
+                                  fontWeight: active ? 700 : 600,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {reminders.mode === "selected_days" && (
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 6, marginTop: 10 }}>
+                            {REMINDER_DAYS.map((d) => {
+                              const picked = reminders.days.includes(d.value);
+                              return (
+                                <button
+                                  key={d.value}
+                                  type="button"
+                                  aria-label={d.label}
+                                  aria-pressed={picked}
+                                  onClick={() => {
+                                    const nextDays = picked
+                                      ? reminders.days.filter((x) => x !== d.value)
+                                      : [...reminders.days, d.value];
+                                    if (nextDays.length > 0) updateReminders({ days: nextDays });
+                                  }}
+                                  style={{
+                                    height: 36,
+                                    borderRadius: 999,
+                                    borderWidth: 1,
+                                    borderStyle: "solid",
+                                    borderColor: picked ? MARIGOLD : BORDER,
+                                    background: picked ? MARIGOLD : PAPER,
+                                    color: picked ? "#fff" : MUTED,
+                                    fontSize: 12.5,
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                    padding: 0,
+                                  }}
+                                >
+                                  {d.short}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.4 }}>
+                        {hasActiveChallenge
+                          ? `One gentle nudge at ${formatReminderTime(reminders.time)} on ${
+                              reminders.mode === "every_day"
+                                ? "every day"
+                                : `${selectedDayCount} selected ${selectedDayCount === 1 ? "day" : "days"}`
+                            }. You can turn this off anytime.`
+                          : "Saved for when you resume reading. We won't nudge you while paused."}
+                      </p>
+                    </div>
+                  ) : (
+                    <p style={{ margin: "8px 0 0", fontSize: 12.5, color: MUTED, lineHeight: 1.4 }}>
+                      Reminders are off. Turn on whenever you want a gentle nudge for an active book.
+                    </p>
+                  )}
+                </div>
+
+                {/* Your reading preferences (review & edit) */}
+                <div style={{ ...s.otherCard, padding: 16 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
+                    <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: INK }}>
+                      Your reading preferences
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setEditingPrefs((prev) => !prev)}
+                      style={{
+                        borderWidth: 0,
+                        background: "transparent",
+                        color: MARIGOLD,
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        padding: "2px 4px",
+                      }}
+                    >
+                      {editingPrefs ? "Done" : "Edit"}
+                    </button>
+                  </div>
+
+                  {prefsSavedFlash && !editingPrefs && (
+                    <p style={{ margin: "0 0 10px", fontSize: 12.5, fontWeight: 600, color: SAGE }}>
+                      Preferences saved for future recommendations.
+                    </p>
+                  )}
+
+                  {!editingPrefs ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                        <span style={{ fontSize: 12.5, color: MUTED, flexShrink: 0 }}>Favourite genres</span>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: INK, textAlign: "right", lineHeight: 1.35 }}>
+                          {visibleGenreLabels.length > 0
+                            ? visibleGenreLabels.slice(0, 3).join(", ") + (visibleGenreLabels.length > 3 ? ` +${visibleGenreLabels.length - 3}` : "")
+                            : "Not set yet"}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                        <span style={{ fontSize: 12.5, color: MUTED }}>Preferred mood</span>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: INK, textAlign: "right" }}>
+                          {moodLabel || "Not set yet"}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                        <span style={{ fontSize: 12.5, color: MUTED }}>Reading pace</span>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: INK, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          {paceLabel}{dailyMinutes ? ` · ${dailyMinutes} min/day` : ""}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                        <span style={{ fontSize: 12.5, color: MUTED, flexShrink: 0 }}>What you want</span>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: INK, textAlign: "right", lineHeight: 1.35 }}>
+                          {wantLabel || q3Other.trim() || "Not set yet"}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                      {/* Favourite genres */}
+                      <div>
+                        <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: MUTED }}>
+                          Favourite genres
+                        </p>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {PROFILE_GENRE_OPTIONS.map((g) => {
+                            const selected = genres.includes(g.value);
+                            return (
+                              <button
+                                key={g.value}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() =>
+                                  setGenres((prev) =>
+                                    prev.includes(g.value)
+                                      ? prev.filter((item) => item !== g.value)
+                                      : [...prev, g.value]
+                                  )
+                                }
+                                style={{
+                                  padding: "6px 10px",
+                                  borderRadius: 999,
+                                  borderWidth: 1,
+                                  borderStyle: "solid",
+                                  borderColor: selected ? MARIGOLD : BORDER,
+                                  background: selected ? MARIGOLD_SOFT : PAPER,
+                                  color: selected ? MARIGOLD : INK,
+                                  fontSize: 12,
+                                  fontWeight: selected ? 700 : 500,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {g.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Preferred reading mood */}
+                      <div>
+                        <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: MUTED }}>
+                          Preferred reading mood
+                        </p>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {PROFILE_MOOD_OPTIONS.map((m) => {
+                            const selected = preferredMood === m.value;
+                            return (
+                              <button
+                                key={m.value}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => setPreferredMood(selected ? "" : m.value)}
+                                style={{
+                                  padding: "6px 10px",
+                                  borderRadius: 999,
+                                  borderWidth: 1,
+                                  borderStyle: "solid",
+                                  borderColor: selected ? MARIGOLD : BORDER,
+                                  background: selected ? MARIGOLD_SOFT : PAPER,
+                                  color: selected ? MARIGOLD : INK,
+                                  fontSize: 12,
+                                  fontWeight: selected ? 700 : 500,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {m.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Reading pace + daily time */}
+                      <div>
+                        <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: MUTED }}>
+                          Reading pace
+                        </p>
+                        <div role="radiogroup" aria-label="Reading pace" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+                          {[
+                            { value: "slow", label: "Slow" },
+                            { value: "comfortable", label: "Comfortable" },
+                            { value: "brisk", label: "Brisk" },
+                          ].map((opt) => {
+                            const active = readingPace === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                onClick={() => setReadingPace(opt.value)}
+                                style={{
+                                  minHeight: 36,
+                                  padding: "0 6px",
+                                  borderRadius: 10,
+                                  borderWidth: 1.5,
+                                  borderStyle: "solid",
+                                  borderColor: active ? MARIGOLD : BORDER,
+                                  background: active ? MARIGOLD_SOFT : PAPER,
+                                  color: active ? MARIGOLD : INK,
+                                  fontSize: 12.5,
+                                  fontWeight: active ? 700 : 500,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, marginTop: 8 }}>
+                          {[5, 15, 30].map((mins) => {
+                            const active = (dailyMinutes ?? 15) === mins;
+                            return (
+                              <button
+                                key={mins}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => setDailyMinutes(mins)}
+                                style={{
+                                  minHeight: 34,
+                                  borderRadius: 10,
+                                  borderWidth: 1,
+                                  borderStyle: "solid",
+                                  borderColor: active ? MARIGOLD : BORDER,
+                                  background: active ? MARIGOLD_SOFT : PAPER,
+                                  color: active ? MARIGOLD : MUTED,
+                                  fontSize: 12.5,
+                                  fontWeight: active ? 700 : 500,
+                                  cursor: "pointer",
+                                  fontVariantNumeric: "tabular-nums",
+                                }}
+                              >
+                                {mins} min/day
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* What they want from books */}
+                      <div>
+                        <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: MUTED }}>
+                          What you want from books
+                        </p>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                          {QUESTIONS.want.options.map((opt) => {
+                            const active = want === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => setWant(opt.value)}
+                                style={{
+                                  minHeight: 38,
+                                  padding: "6px 8px",
+                                  borderRadius: 10,
+                                  borderWidth: 1.5,
+                                  borderStyle: "solid",
+                                  borderColor: active ? MARIGOLD : BORDER,
+                                  background: active ? MARIGOLD_SOFT : PAPER,
+                                  color: active ? MARIGOLD : INK,
+                                  fontSize: 12.5,
+                                  fontWeight: active ? 700 : 500,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <input
+                          type="text"
+                          value={q3Other}
+                          onChange={(e) => setQ3Other(e.target.value)}
+                          placeholder="Anything else you look for in a book..."
+                          style={{ ...s.input, marginTop: 8, padding: "10px 12px", fontSize: 13 }}
+                        />
+                      </div>
+
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button
+                          type="button"
+                          onClick={() => setEditingPrefs(false)}
+                          style={{ ...s.backBtn, minHeight: 42, padding: "0 14px", fontSize: 13.5 }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={saveReaderPreferences}
+                          style={{ ...s.primaryBtn, flex: 1, minHeight: 42, fontSize: 14 }}
+                        >
+                          Save preferences
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
 
                 {/* Completed books section */}
                 <div style={{ ...s.otherCard, padding: 16 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
-                    <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: INK }}>
+                    <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: INK, fontVariantNumeric: "tabular-nums" }}>
                       Completed books ({completedBooks.length})
                     </h2>
                     <button
@@ -4272,7 +4954,7 @@ export default function SaarApp() {
                         borderWidth: 0,
                         background: "transparent",
                         color: MARIGOLD,
-                        fontSize: 12,
+                        fontSize: 12.5,
                         fontWeight: 600,
                         cursor: "pointer",
                         padding: 0,
@@ -4352,15 +5034,15 @@ export default function SaarApp() {
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-                    <span style={{ fontSize: 15, fontWeight: 700, color: INK }}>Your shelf</span>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: MARIGOLD }}>Manage ›</span>
+                    <span style={{ fontSize: 15.5, fontWeight: 700, color: INK }}>Your shelf</span>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: MARIGOLD }}>Manage ›</span>
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
                     {shelfCounts.map((item) => (
                       <div
                         key={item.label}
                         style={{
-                          padding: "8px 10px",
+                          padding: "9px 11px",
                           borderRadius: 10,
                           background: PAPER,
                           borderWidth: 1,
@@ -4371,15 +5053,15 @@ export default function SaarApp() {
                           justifyContent: "space-between",
                         }}
                       >
-                        <span style={{ fontSize: 12, color: MUTED }}>{item.label}</span>
-                        <span style={{ fontSize: 13, fontWeight: 700, color: INK }}>{item.count}</span>
+                        <span style={{ fontSize: 12.5, color: MUTED }}>{item.label}</span>
+                        <span style={{ fontSize: 13, fontWeight: 700, color: INK, fontVariantNumeric: "tabular-nums" }}>{item.count}</span>
                       </div>
                     ))}
                   </div>
                 </button>
 
-                {/* Actions */}
-                <div style={{ display: "grid", gap: 10, marginTop: 2 }}>
+                {/* Primary reading actions */}
+                <div style={{ display: "grid", gap: 10 }}>
                   <button type="button" onClick={resetFlow} style={s.primaryBtn}>
                     Find a new book
                   </button>
@@ -4390,7 +5072,7 @@ export default function SaarApp() {
                       setScreen("restart");
                     }}
                     style={{
-                      minHeight: 50,
+                      minHeight: 48,
                       width: "100%",
                       padding: "0 18px",
                       borderRadius: 12,
@@ -4411,9 +5093,146 @@ export default function SaarApp() {
                   >
                     <span>Restart a book I left</span>
                   </button>
-                  <button type="button" onClick={handleLogout} style={s.backBtn}>
-                    Log out
-                  </button>
+                </div>
+
+                {/* Minimal Account & app settings */}
+                <div style={{ ...s.otherCard, padding: 0, overflow: "hidden" }}>
+                  <div style={{ padding: "14px 16px 8px" }}>
+                    <h2 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: MUTED, letterSpacing: "0.02em" }}>
+                      Account &amp; settings
+                    </h2>
+                  </div>
+
+                  {/* Edit profile name */}
+                  <div style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: BORDER }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileNameDraft(displayName);
+                        setEditingProfileName((prev) => !prev);
+                      }}
+                      style={{
+                        width: "100%",
+                        padding: "13px 16px",
+                        borderWidth: 0,
+                        background: "transparent",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <span style={{ fontSize: 14, fontWeight: 500, color: INK }}>Edit profile name</span>
+                      <span style={{ fontSize: 12.5, color: MUTED, maxWidth: 150, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {displayName} ›
+                      </span>
+                    </button>
+                    {editingProfileName && (
+                      <div style={{ padding: "0 16px 14px", display: "flex", gap: 8 }}>
+                        <input
+                          type="text"
+                          value={profileNameDraft}
+                          onChange={(e) => setProfileNameDraft(e.target.value)}
+                          placeholder="Your name"
+                          aria-label="Profile name"
+                          style={{ ...s.input, flex: 1, padding: "9px 12px", fontSize: 14 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const clean = profileNameDraft.trim();
+                            if (clean) {
+                              setReaderName(clean);
+                              try {
+                                window.localStorage.setItem("saar_reader_name_v1", clean);
+                              } catch {
+                                // Ignore storage errors
+                              }
+                            }
+                            setEditingProfileName(false);
+                          }}
+                          style={{ ...s.primaryBtn, minHeight: 40, padding: "0 14px", fontSize: 13.5 }}
+                        >
+                          Save
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Notification preferences */}
+                  <div style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: BORDER }}>
+                    <button
+                      type="button"
+                      onClick={() => remindersCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                      style={{
+                        width: "100%",
+                        padding: "13px 16px",
+                        borderWidth: 0,
+                        background: "transparent",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <span style={{ fontSize: 14, fontWeight: 500, color: INK }}>Notification preferences</span>
+                      <span style={{ fontSize: 12.5, color: MUTED, fontVariantNumeric: "tabular-nums" }}>
+                        {reminderStatusLabel} ›
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Privacy / data settings */}
+                  <div style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: BORDER }}>
+                    <button
+                      type="button"
+                      onClick={() => setPrivacyOpen((prev) => !prev)}
+                      style={{
+                        width: "100%",
+                        padding: "13px 16px",
+                        borderWidth: 0,
+                        background: "transparent",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <span style={{ fontSize: 14, fontWeight: 500, color: INK }}>Privacy &amp; data</span>
+                      <span style={{ fontSize: 12.5, color: MUTED }}>{privacyOpen ? "Hide" : "View ›"}</span>
+                    </button>
+                    {privacyOpen && (
+                      <div style={{ padding: "0 16px 14px" }}>
+                        <p style={{ margin: 0, fontSize: 12.5, color: MUTED, lineHeight: 1.5 }}>
+                          Your saved quotes and reflections stay private. Photos and voice notes are processed for text only and are never stored. Reminders and reading preferences are saved on this device.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Log out */}
+                  <div style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: BORDER }}>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      style={{
+                        width: "100%",
+                        padding: "13px 16px",
+                        borderWidth: 0,
+                        background: "transparent",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <span style={{ fontSize: 14, fontWeight: 600, color: "#8e3a2b" }}>Log out</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
@@ -5187,6 +6006,26 @@ export default function SaarApp() {
                     </p>
                   )}
 
+                  {coachResult.needs_clarification && coachResult.clarification_question && (
+                    <div
+                      style={{
+                        padding: "11px 13px",
+                        borderRadius: 12,
+                        background: MARIGOLD_SOFT,
+                        borderWidth: 1,
+                        borderStyle: "solid",
+                        borderColor: "rgba(154, 91, 14, 0.24)",
+                      }}
+                    >
+                      <p style={{ margin: 0, fontSize: 12.5, fontWeight: 700, color: MARIGOLD }}>
+                        Optional check-in
+                      </p>
+                      <p style={{ margin: "3px 0 0", fontSize: 13, color: INK, lineHeight: 1.4 }}>
+                        {coachResult.clarification_question}
+                      </p>
+                    </div>
+                  )}
+
                   {/* Book context card */}
                   <button
                     type="button"
@@ -5278,7 +6117,7 @@ export default function SaarApp() {
                           <circle cx="12" cy="12" r="1.5" fill={MARIGOLD} />
                         </svg>
                         <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: MARIGOLD }}>
-                          Today&apos;s goal
+                          Today&apos;s challenge
                         </span>
                       </div>
                       <span
@@ -5297,7 +6136,7 @@ export default function SaarApp() {
                         }}
                       >
                         {goalPages !== null
-                          ? `${donePages} / ${goalPages} ${goalPages === 1 ? "page" : "pages"}`
+                          ? `${donePages} / ${goalPages} est. ${goalPages === 1 ? "page" : "pages"}`
                           : `${doneMins} / ${goalMins} min`}
                       </span>
                     </div>
@@ -5313,32 +6152,28 @@ export default function SaarApp() {
                           letterSpacing: "-0.02em",
                         }}
                       >
-                        {goalPages !== null
-                          ? `${goalPages} ${goalPages === 1 ? "page" : "pages"}`
-                          : `${goalMins} min`}
+                        {goalMins} {goalMins === 1 ? "minute" : "minutes"}
                       </span>
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          padding: "4px 10px",
-                          borderRadius: 999,
-                          background: "rgba(255, 253, 248, 0.85)",
-                          borderWidth: 1,
-                          borderStyle: "solid",
-                          borderColor: "rgba(154, 91, 14, 0.2)",
-                          color: MUTED,
-                          fontSize: 12.5,
-                          fontWeight: 600,
-                        }}
-                      >
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={MARIGOLD} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <circle cx="12" cy="12" r="9" />
-                          <polyline points="12 7 12 12 15 14" />
-                        </svg>
-                        <span>≈ {goalMins} min</span>
-                      </span>
+                      {goalPages !== null && (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "4px 10px",
+                            borderRadius: 999,
+                            background: "rgba(255, 253, 248, 0.85)",
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: "rgba(154, 91, 14, 0.2)",
+                            color: MUTED,
+                            fontSize: 12.5,
+                            fontWeight: 600,
+                          }}
+                        >
+                          <span>Estimated target: Around {goalPages} {goalPages === 1 ? "page" : "pages"}</span>
+                        </span>
+                      )}
                       {isTailoredPace && (
                         <span
                           style={{
@@ -5355,52 +6190,77 @@ export default function SaarApp() {
                       )}
                     </div>
 
+                    {goalPages !== null && (
+                      <p style={{ margin: "6px 0 0", fontSize: 12.5, color: MUTED, lineHeight: 1.4 }}>
+                        Read at your own pace. You don&apos;t have to reach exactly {goalPages} {goalPages === 1 ? "page" : "pages"} to make progress.
+                      </p>
+                    )}
+
                     <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.48, color: INK }}>
                       {coachResult.do_this || "Take it slowly — pause whenever you need a break."}
                     </p>
 
-                    {coachResult.if_stuck && (
-                      <div style={{ marginTop: 10 }}>
-                        <button
-                          type="button"
-                          onClick={() => setShowIfStuckTip((v) => !v)}
-                          aria-expanded={showIfStuckTip}
-                          style={{
-                            borderWidth: 0,
-                            background: "transparent",
-                            padding: 0,
-                            color: MARIGOLD,
-                            fontSize: 12.5,
-                            fontWeight: 600,
-                            cursor: "pointer",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                          }}
-                        >
-                          <span>{showIfStuckTip ? "Hide tip" : "If you get stuck"}</span>
-                          <span aria-hidden="true" style={{ fontSize: 11 }}>{showIfStuckTip ? "▴" : "▾"}</span>
-                        </button>
-                        {showIfStuckTip && (
-                          <div
-                            style={{
-                              marginTop: 7,
-                              padding: "8px 11px",
-                              borderRadius: 10,
-                              background: "rgba(255, 253, 248, 0.8)",
-                              borderWidth: 1,
-                              borderStyle: "solid",
-                              borderColor: "rgba(154, 91, 14, 0.16)",
-                              fontSize: 12.5,
-                              lineHeight: 1.45,
-                              color: MUTED,
-                            }}
-                          >
-                            <p style={{ margin: 0 }}>{coachResult.if_stuck}</p>
-                          </div>
-                        )}
+                    {String(coachResult.if_stuck || "").trim() && (
+                      <div
+                        style={{
+                          marginTop: 12,
+                          padding: "10px 12px",
+                          borderRadius: 12,
+                          background: "rgba(255, 253, 248, 0.85)",
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: "rgba(154, 91, 14, 0.18)",
+                        }}
+                      >
+                        <p style={{ margin: 0, fontSize: 11.5, fontWeight: 700, color: MARIGOLD, letterSpacing: "0.02em" }}>
+                          A little help for today
+                        </p>
+                        <p style={{ margin: "4px 0 0", fontSize: 13, lineHeight: 1.45, color: INK }}>
+                          {coachResult.if_stuck}
+                        </p>
+                        <p style={{ margin: "5px 0 0", fontSize: 11.5, color: MUTED, lineHeight: 1.35 }}>
+                          Skip this suggestion if it doesn&apos;t fit your day.
+                        </p>
                       </div>
                     )}
+
+                    {(() => {
+                      const barrierSignal = `${coachResult?.difficulty_category || ""} ${coachResult?.interpretation?.primary_barrier || ""} ${coachResult?.interpretation?.underlying_trigger || ""} ${restartOther || ""}`;
+                      const isBusyLongGoal =
+                        goalMins >= 20 &&
+                        /\b(lack_of_time|busy|no time|short on time|hectic|packed schedule|tight schedule|little time|office hours)\b/i.test(barrierSignal);
+                      if (!isBusyLongGoal) return null;
+                      return (
+                        <div style={{ marginTop: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                          <span style={{ fontSize: 12, color: MUTED }}>
+                            {goalMins} min feels heavy on a busy day?
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRestartTimeToday(10);
+                              setRestartCustomTime("10");
+                              setRestartShowOtherTime(true);
+                              setScreen("restart_time");
+                            }}
+                            style={{
+                              padding: "4px 10px",
+                              borderRadius: 999,
+                              borderWidth: 1,
+                              borderStyle: "solid",
+                              borderColor: "rgba(154, 91, 14, 0.3)",
+                              background: CARD,
+                              color: MARIGOLD,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Switch to 10 min
+                          </button>
+                        </div>
+                      );
+                    })()}
 
                     <div style={{ height: 8, borderRadius: 999, background: "rgba(154, 91, 14, 0.14)", marginTop: 14, overflow: "hidden" }}>
                       <div
@@ -6371,95 +7231,161 @@ export default function SaarApp() {
                   )}
                 </div>
 
-                {/* Themes card */}
-                {tasteTag.type !== "unknown" && (
-                  <div style={{ ...s.heroCard, marginTop: 12, padding: 14 }}>
-                    <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: INK }}>
-                      Is this what you enjoyed about it?
-                    </p>
-                    <p style={{ margin: "2px 0 10px", fontSize: 12, color: MUTED }}>
-                      Select or edit the themes that fit.
-                    </p>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
-                      {tasteTag.qualities.map((q) => (
-                        <button
-                          key={q}
-                          type="button"
-                          onClick={() =>
-                            setTasteTag({
-                              ...tasteTag,
-                              qualities: tasteTag.qualities.filter((x) => x !== q),
-                            })
-                          }
-                          title="Tap to remove"
+                {/* Themes & story card */}
+                {tasteTag.type !== "unknown" && (() => {
+                  const themeChips = Array.isArray(tasteTag.themes) && tasteTag.themes.length > 0
+                    ? tasteTag.themes
+                    : [];
+                  const vibeChips = Array.isArray(tasteTag.qualities) && tasteTag.qualities.length > 0
+                    ? tasteTag.qualities.filter(
+                        (q) => !themeChips.some((t) => t.toLowerCase() === q.toLowerCase())
+                      )
+                    : [];
+                  const unselectedThemes = Array.isArray(tasteTag.unselectedThemes) ? tasteTag.unselectedThemes : [];
+                  const unselectedQualities = Array.isArray(tasteTag.unselectedQualities) ? tasteTag.unselectedQualities : [];
+                  const toggleTheme = (t) => {
+                    const isOff = unselectedThemes.includes(t);
+                    setTasteTag({
+                      ...tasteTag,
+                      unselectedThemes: isOff
+                        ? unselectedThemes.filter((x) => x !== t)
+                        : [...unselectedThemes, t],
+                    });
+                  };
+                  const toggleQuality = (q) => {
+                    const isOff = unselectedQualities.includes(q);
+                    setTasteTag({
+                      ...tasteTag,
+                      unselectedQualities: isOff
+                        ? unselectedQualities.filter((x) => x !== q)
+                        : [...unselectedQualities, q],
+                    });
+                  };
+                  const chipStyle = (selected) => ({
+                    ...s.dismissBtn,
+                    padding: "5px 11px",
+                    fontSize: 12,
+                    fontWeight: selected ? 600 : 500,
+                    background: selected ? MARIGOLD_SOFT : PAPER,
+                    border: `1px solid ${selected ? "rgba(154,91,14,0.32)" : BORDER}`,
+                    color: selected ? INK : MUTED,
+                  });
+                  return (
+                    <div style={{ ...s.heroCard, marginTop: 12, padding: 14 }}>
+                      <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: INK }}>
+                        Is this what you enjoyed about it?
+                      </p>
+                      <p style={{ margin: "2px 0 10px", fontSize: 12, color: MUTED }}>
+                        Tap any chip to select or unselect it.
+                      </p>
+
+                      {tasteTag.character_journey && (
+                        <p
                           style={{
-                            ...s.dismissBtn,
-                            padding: "5px 11px",
-                            fontSize: 12,
-                            fontWeight: 600,
-                            background: MARIGOLD_SOFT,
-                            border: `1px solid rgba(154,91,14,0.28)`,
+                            margin: "0 0 10px",
+                            padding: "8px 10px",
+                            borderRadius: 10,
+                            background: PAPER,
+                            border: `1px solid ${BORDER}`,
+                            fontSize: 12.5,
                             color: INK,
+                            lineHeight: 1.4,
                           }}
                         >
-                          {capitalizeFirst(q)} ✓
-                        </button>
-                      ))}
-                    </div>
+                          <span style={{ fontWeight: 600, color: MARIGOLD }}>Story arc: </span>
+                          {capitalizeFirst(tasteTag.character_journey)}
+                        </p>
+                      )}
 
-                    {addingTheme ? (
-                      <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
-                        <input
-                          type="text"
-                          value={newThemeDraft}
-                          onChange={(e) => setNewThemeDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && newThemeDraft.trim()) {
-                              e.preventDefault();
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+                        {themeChips.map((t) => {
+                          const selected = !unselectedThemes.includes(t);
+                          return (
+                            <button
+                              key={`theme-${t}`}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => toggleTheme(t)}
+                              title={selected ? "Tap to unselect" : "Tap to select"}
+                              style={chipStyle(selected)}
+                            >
+                              {capitalizeFirst(t)} {selected ? "✓" : "+"}
+                            </button>
+                          );
+                        })}
+                        {vibeChips.map((q) => {
+                          const selected = !unselectedQualities.includes(q);
+                          return (
+                            <button
+                              key={`qual-${q}`}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => toggleQuality(q)}
+                              title={selected ? "Tap to unselect" : "Tap to select"}
+                              style={chipStyle(selected)}
+                            >
+                              {capitalizeFirst(q)} {selected ? "✓" : "+"}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {addingTheme ? (
+                        <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                          <input
+                            type="text"
+                            value={newThemeDraft}
+                            onChange={(e) => setNewThemeDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && newThemeDraft.trim()) {
+                                e.preventDefault();
+                                const clean = capitalizeFirst(newThemeDraft.trim());
+                                const existing = Array.isArray(tasteTag.themes) ? tasteTag.themes : [];
+                                if (clean && !existing.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+                                  setTasteTag({ ...tasteTag, themes: [...existing, clean] });
+                                }
+                                setNewThemeDraft("");
+                                setAddingTheme(false);
+                              }
+                            }}
+                            placeholder="e.g. Women empowerment"
+                            style={{ ...s.input, flex: 1, minHeight: 36, padding: "6px 10px", fontSize: 13 }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
                               const clean = capitalizeFirst(newThemeDraft.trim());
-                              if (clean && !tasteTag.qualities.includes(clean)) {
-                                setTasteTag({ ...tasteTag, qualities: [...tasteTag.qualities, clean] });
+                              const existing = Array.isArray(tasteTag.themes) ? tasteTag.themes : [];
+                              if (clean && !existing.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+                                setTasteTag({ ...tasteTag, themes: [...existing, clean] });
                               }
                               setNewThemeDraft("");
                               setAddingTheme(false);
-                            }
-                          }}
-                          placeholder="e.g. Fast pacing"
-                          style={{ ...s.input, flex: 1, minHeight: 36, padding: "6px 10px", fontSize: 13 }}
-                        />
+                            }}
+                            style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD, fontWeight: 600 }}
+                          >
+                            Add
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => {
-                            const clean = capitalizeFirst(newThemeDraft.trim());
-                            if (clean && !tasteTag.qualities.includes(clean)) {
-                              setTasteTag({ ...tasteTag, qualities: [...tasteTag.qualities, clean] });
-                            }
-                            setNewThemeDraft("");
-                            setAddingTheme(false);
+                          onClick={() => setAddingTheme(true)}
+                          style={{
+                            ...s.dismissBtn,
+                            marginTop: 10,
+                            padding: "5px 12px",
+                            fontSize: 12,
+                            color: MUTED,
+                            borderStyle: "dashed",
                           }}
-                          style={{ ...s.dismissBtn, background: MARIGOLD, color: "#fff", borderColor: MARIGOLD, fontWeight: 600 }}
                         >
-                          Add
+                          + Add another theme
                         </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setAddingTheme(true)}
-                        style={{
-                          ...s.dismissBtn,
-                          marginTop: 10,
-                          padding: "5px 12px",
-                          fontSize: 12,
-                          color: MUTED,
-                          borderStyle: "dashed",
-                        }}
-                      >
-                        + Add another theme
-                      </button>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {tasteTag.type === "unknown" && (
                   <div style={{ ...s.heroCard, marginTop: 12, padding: 14 }}>
@@ -6508,9 +7434,21 @@ export default function SaarApp() {
                 </button>
               ))}
             </div>
+            {dailyMinutes === null && (
+              <p style={{ margin: "10px 0 0", fontSize: 12.5, color: MUTED, lineHeight: 1.4 }}>
+                Pick what feels comfortable — if you skip, we&apos;ll start gently with 15 min.
+              </p>
+            )}
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q4")} style={s.backBtn}>Back</button>
-              <button type="button" onClick={() => setScreen("q2")} style={{ ...s.primaryBtn, flex: 1 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (dailyMinutes === null) setDailyMinutes(15);
+                  setScreen("q2");
+                }}
+                style={{ ...s.primaryBtn, flex: 1 }}
+              >
                 Next
               </button>
             </div>
@@ -6570,7 +7508,11 @@ export default function SaarApp() {
                       <BookCover book={visiblePicks[0]} width={84} height={124} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <span style={s.mainTag}>
-                          {visiblePicks[0].matchType === "something_different" ? "Something different" : "Main pick"}
+                          {visiblePicks[0].matchType === "exact_match"
+                            ? "Exact match"
+                            : visiblePicks[0].matchType === "something_different"
+                              ? "Something different"
+                              : "Closely related"}
                         </span>
                         <h2 style={{ margin: "6px 0 2px", fontSize: 19, lineHeight: 1.25 }}>
                           {visiblePicks[0].title}
@@ -6581,13 +7523,74 @@ export default function SaarApp() {
                         </p>
                       </div>
                     </div>
-                    {visiblePicks[0].summary && (
-                      <p style={s.reasonText}>{visiblePicks[0].summary}</p>
-                    )}
+                    {visiblePicks[0].summary && (() => {
+                      const summaryText = String(visiblePicks[0].summary).trim();
+                      const isExpanded = Boolean(expandedSummaries[visiblePicks[0].id]);
+                      const canExpand = summaryText.length > 140;
+                      return (
+                        <div style={{ marginTop: 12 }}>
+                          <p
+                            style={{
+                              ...s.reasonText,
+                              margin: 0,
+                              lineHeight: 1.5,
+                              ...(isExpanded
+                                ? {}
+                                : {
+                                    display: "-webkit-box",
+                                    WebkitLineClamp: 3,
+                                    WebkitBoxOrient: "vertical",
+                                    overflow: "hidden",
+                                  }),
+                            }}
+                          >
+                            {summaryText}
+                          </p>
+                          {canExpand && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedSummaries((prev) => ({
+                                  ...prev,
+                                  [visiblePicks[0].id]: !isExpanded,
+                                }))
+                              }
+                              style={{
+                                marginTop: 4,
+                                padding: 0,
+                                borderWidth: 0,
+                                background: "transparent",
+                                color: MARIGOLD,
+                                fontSize: 12.5,
+                                fontWeight: 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {isExpanded ? "Show less" : "Read more"}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {visiblePicks[0].reason && (
-                      <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.4, color: MUTED }}>
-                        {visiblePicks[0].reason}
-                      </p>
+                      <div
+                        style={{
+                          marginTop: 10,
+                          padding: "10px 12px",
+                          borderRadius: 12,
+                          background: MARIGOLD_SOFT,
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: "rgba(154, 91, 14, 0.2)",
+                        }}
+                      >
+                        <p style={{ margin: 0, fontSize: 11.5, fontWeight: 700, color: MARIGOLD, letterSpacing: "0.02em" }}>
+                          Why we picked this
+                        </p>
+                        <p style={{ margin: "4px 0 0", fontSize: 13, lineHeight: 1.45, color: INK }}>
+                          {visiblePicks[0].reason}
+                        </p>
+                      </div>
                     )}
                     {visiblePicks[0].content_note && (
                       <span style={s.noteBadge}>Content note: {visiblePicks[0].content_note}</span>
@@ -6617,49 +7620,118 @@ export default function SaarApp() {
                       {visiblePicks.length === 2 ? "1 more option" : "2 more options"}
                     </p>
                     <div style={{ display: "grid", gap: 12 }}>
-                      {visiblePicks.slice(1, 3).map((book) => (
-                        <article key={book.id} style={s.otherCard}>
-                          <div style={{ display: "flex", gap: 12 }}>
-                            <BookCover book={book} width={60} height={88} />
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <h3 style={{ margin: 0, fontSize: 16 }}>{book.title}</h3>
-                              {book.matchType === "something_different" && (
-                                <span style={{ ...s.mainTag, marginTop: 4 }}>Something different</span>
-                              )}
-                              <p style={{ margin: "2px 0 0", fontSize: 13, color: MUTED }}>
-                                {book.author}{book.page_count ? ` · ${book.page_count}p` : ""}
-                              </p>
-                              {book.summary && (
-                                <p style={{ ...s.reasonText, marginTop: 6, fontSize: 13 }}>{book.summary}</p>
-                              )}
-                              {book.reason && (
-                                <p style={{ margin: "4px 0 0", fontSize: 12, lineHeight: 1.4, color: MUTED }}>
+                      {visiblePicks.slice(1, 3).map((book) => {
+                        const summaryText = String(book.summary || "").trim();
+                        const isExpanded = Boolean(expandedSummaries[book.id]);
+                        const canExpand = summaryText.length > 120;
+                        return (
+                          <article key={book.id} style={{ ...s.otherCard, padding: 14 }}>
+                            <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                              <BookCover book={book} width={58} height={86} />
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <span style={s.mainTag}>
+                                  {book.matchType === "exact_match"
+                                    ? "Exact match"
+                                    : book.matchType === "something_different"
+                                      ? "Something different"
+                                      : "Closely related"}
+                                </span>
+                                <h3 style={{ margin: "6px 0 0", fontSize: 16, lineHeight: 1.25, color: INK }}>
+                                  {book.title}
+                                </h3>
+                                <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED, fontVariantNumeric: "tabular-nums" }}>
+                                  {book.author}{book.page_count ? ` · ${book.page_count}p` : ""}
+                                </p>
+                              </div>
+                            </div>
+                            {summaryText && (
+                              <div style={{ marginTop: 11 }}>
+                                <p
+                                  style={{
+                                    ...s.reasonText,
+                                    margin: 0,
+                                    fontSize: 13.5,
+                                    lineHeight: 1.48,
+                                    color: INK,
+                                    ...(isExpanded
+                                      ? {}
+                                      : {
+                                          display: "-webkit-box",
+                                          WebkitLineClamp: 3,
+                                          WebkitBoxOrient: "vertical",
+                                          overflow: "hidden",
+                                        }),
+                                  }}
+                                >
+                                  {summaryText}
+                                </p>
+                                {canExpand && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedSummaries((prev) => ({
+                                        ...prev,
+                                        [book.id]: !isExpanded,
+                                      }))
+                                    }
+                                    style={{
+                                      marginTop: 4,
+                                      padding: 0,
+                                      borderWidth: 0,
+                                      background: "transparent",
+                                      color: MARIGOLD,
+                                      fontSize: 12.5,
+                                      fontWeight: 600,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    {isExpanded ? "Show less" : "Read more"}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                            {book.reason && (
+                              <div
+                                style={{
+                                  marginTop: 10,
+                                  padding: "9px 11px",
+                                  borderRadius: 11,
+                                  background: PAPER,
+                                  borderWidth: 1,
+                                  borderStyle: "solid",
+                                  borderColor: BORDER,
+                                }}
+                              >
+                                <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: MARIGOLD, letterSpacing: "0.02em" }}>
+                                  Why we picked this
+                                </p>
+                                <p style={{ margin: "3px 0 0", fontSize: 12.5, lineHeight: 1.45, color: MUTED }}>
                                   {book.reason}
                                 </p>
-                              )}
-                              {book.content_note && (
-                                <span style={s.noteBadge}>Content note: {book.content_note}</span>
-                              )}
+                              </div>
+                            )}
+                            {book.content_note && (
+                              <span style={s.noteBadge}>Content note: {book.content_note}</span>
+                            )}
+                            <button
+                              type="button"
+                              disabled={savingId === book.id}
+                              onClick={() => handleAddToShelf(book)}
+                              style={{ ...s.optionBtn, width: "100%", marginTop: 12, minHeight: 44, padding: "10px 14px", fontSize: 14, textAlign: "center", fontWeight: 600 }}
+                            >
+                              {isOnShelf(book.id) ? "On my shelf — Open Home" : "Add to my shelf"}
+                            </button>
+                            <div style={s.dismissRow}>
+                              <span style={s.dismissLabel}>Not for me</span>
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, width: "100%" }}>
+                                <button type="button" onClick={() => markNotForMe(book.id, "too_long")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Too long</button>
+                                <button type="button" onClick={() => markNotForMe(book.id, "not_my_mood")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Not my mood</button>
+                                <button type="button" onClick={() => markNotForMe(book.id, "already_tried")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Already tried</button>
+                              </div>
                             </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={savingId === book.id}
-                            onClick={() => handleAddToShelf(book)}
-                            style={{ ...s.optionBtn, width: "100%", marginTop: 10, minHeight: 44, padding: "10px 14px", fontSize: 14, textAlign: "center", fontWeight: 600 }}
-                          >
-                            {isOnShelf(book.id) ? "On my shelf — Open Home" : "Add to my shelf"}
-                          </button>
-                          <div style={s.dismissRow}>
-                            <span style={s.dismissLabel}>Not for me</span>
-                            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, width: "100%" }}>
-                              <button type="button" onClick={() => markNotForMe(book.id, "too_long")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Too long</button>
-                              <button type="button" onClick={() => markNotForMe(book.id, "not_my_mood")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Not my mood</button>
-                              <button type="button" onClick={() => markNotForMe(book.id, "already_tried")} style={{ ...s.dismissBtn, textAlign: "center", whiteSpace: "nowrap", padding: "4px 6px" }}>Already tried</button>
-                            </div>
-                          </div>
-                        </article>
-                      ))}
+                          </article>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
