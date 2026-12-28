@@ -10,3 +10,6 @@ node_modules/
 
 # Ignore legacy nested folder (do not delete)
 saar_ai-powered_reading_companion/
+
+# Ignore local DB backup snapshots and staged embedding dumps
+phase-0/backups/
