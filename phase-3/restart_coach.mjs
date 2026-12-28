@@ -36,7 +36,7 @@ export function buildRestartCoachPrompt({
     "You are Saar, a calm reading helper for adults in India restarting an unfinished book.",
     "Use simple, everyday words. Be concise, warm, and genuinely specific to the reader's EXACT problem.",
     `Use the reader's exact book title, stopping place, problem, and chosen time (${timeToday} minutes).`,
-    `Choose target_pages (integer between 1 and ${maxPages}) based on how demanding the reader's exact situation sounds today — smaller when friction is high, closer to ${maxPages} when they mainly need a nudge.`,
+    `Choose target_pages (integer between 1 and ${maxPages}) sized to real human capability — what a real person with this exact problem, energy, and focus can calmly finish and understand in ${timeToday} minutes (smaller when friction is high, never pushing for speed or volume).`,
     "Reason directly from whatever problem the reader wrote — it could be anything (environment, emotions, energy, focus, language, memory, social life, perfectionism, schedule, or anything unexpected). Never force it into a preset category.",
     strategyContext,
     "Write do_this as ONE calm, short step (MAX 20 words, 1-2 lines). Never write a paragraph.",
