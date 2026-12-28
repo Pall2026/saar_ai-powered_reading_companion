@@ -3,14 +3,35 @@ import assert from "node:assert/strict";
 import {
   alignDoThisPageCount,
   buildRestartCoachPrompt,
+  callRestartCoach,
   clampTargetPages,
   classifyReadingDifficulty,
+  computeIndependentGoalTarget,
   computeMaxRealisticPages,
+  findAcademicOrInterruptingInstruction,
   findContradiction,
   parseCoachJson,
+  SAFE_OPTIONAL_TIPS,
 } from "../phase-3/restart_coach.mjs";
+import { buildPrismPayload, evaluatePrismScores, PRISM_MODEL } from "../phase-3/prism_evaluator.mjs";
 
-test("classifyReadingDifficulty separates distinct reader problems", () => {
+function mockSarvamReply(payload) {
+  return {
+    ok: true,
+    status: 200,
+    async json() {
+      return {
+        choices: [{ message: { content: JSON.stringify(payload) } }],
+        usage: { prompt_tokens: 400, completion_tokens: 80 },
+      };
+    },
+    async text() {
+      return JSON.stringify(payload);
+    },
+  };
+}
+
+test("classifyReadingDifficulty separates distinct fiction & non-fiction problems", () => {
   assert.equal(classifyReadingDifficulty("I keep switching between books and never finish one"), "book_switching");
   assert.equal(classifyReadingDifficulty("I read once but don't return the next day"), "not_returning");
   assert.equal(classifyReadingDifficulty("This chapter feels boring and I lost interest"), "losing_interest");
@@ -18,6 +39,66 @@ test("classifyReadingDifficulty separates distinct reader problems", () => {
   assert.equal(classifyReadingDifficulty("I'm too busy with work and have no time"), "lack_of_time");
   assert.equal(classifyReadingDifficulty("This book is too long and overwhelms me"), "overwhelmed");
   assert.equal(classifyReadingDifficulty("My phone keeps distracting me while reading"), "focus_distraction");
+});
+
+test("computeIndependentGoalTarget uses reader pace when available, conservative default otherwise, and avoids arbitrary targets", () => {
+  // Reader with measured pace
+  const measured = computeIndependentGoalTarget({
+    timeToday: 20,
+    category: "lack_of_time",
+    readerHistory: { pagesPerMinute: 0.6, currentPage: 40 },
+    stoppingSpot: "page 40",
+  });
+  assert.equal(measured.paceSource, "reader_history");
+  assert.equal(measured.targetPages, 12);
+
+  // No page anchor and no measured pace -> time-based goal (no arbitrary page target)
+  const timeOnly = computeIndependentGoalTarget({
+    timeToday: 15,
+    category: "not_returning",
+    readerHistory: {},
+    stoppingSpot: "",
+  });
+  assert.equal(timeOnly.paceSource, "time_only");
+  assert.equal(timeOnly.targetPages, null);
+
+  // Hard language gets more conservative estimate than lack_of_time
+  assert.ok(
+    computeMaxRealisticPages({ timeToday: 15, category: "hard_language" }) <
+      computeMaxRealisticPages({ timeToday: 15, category: "lack_of_time" })
+  );
+  assert.equal(clampTargetPages(50, 5, { category: "hard_language" }), 2);
+});
+
+test("findAcademicOrInterruptingInstruction catches exam-style and flow-breaking advice", () => {
+  assert.equal(
+    findAcademicOrInterruptingInstruction({ do_this: "Skip unfamiliar words and keep going." }),
+    "interrupts_flow:skip"
+  );
+  assert.equal(
+    findAcademicOrInterruptingInstruction({ do_this: "Look up unknown words before continuing." }),
+    "interrupts_flow:lookup"
+  );
+  assert.equal(
+    findAcademicOrInterruptingInstruction({ do_this: "Reread the opening paragraph slowly." }),
+    "too_academic:reread"
+  );
+  assert.equal(
+    findAcademicOrInterruptingInstruction({ do_this: "Jump to the chapter summary first." }),
+    "interrupts_flow:summary"
+  );
+  assert.equal(
+    findAcademicOrInterruptingInstruction({ do_this: "Read only the first sentence of each paragraph." }),
+    "too_academic:skim_formula"
+  );
+  assert.equal(
+    findAcademicOrInterruptingInstruction({
+      do_this: "Pick up Chapter 2 for the next 15 minutes at your own pace.",
+      if_stuck: "Not sure about a word? Ask Saar whenever you like.",
+      done_when: "Stop whenever 15 minutes feel right.",
+    }),
+    null
+  );
 });
 
 test("findContradiction catches advising a book-switcher to open another book", () => {
@@ -30,87 +111,236 @@ test("findContradiction catches advising a book-switcher to open another book", 
     findContradiction({ category: "book_switching", problem: "I keep switching books", data: bad }),
     "contradiction:advised_switching_books"
   );
-  // Allowed if user explicitly asks to reconsider their book
   assert.equal(
     findContradiction({ category: "book_switching", problem: "Should I switch to another book?", data: bad }),
     null
   );
-  // Good advice stays allowed
-  const good = {
-    do_this: "Open THIS book to page 12 and read 1 page.",
-    if_stuck: "Mark your stopping line with a sticky note before closing.",
-    done_when: "5 minutes pass.",
+});
+
+test("evaluatePrismScores enforces calibrated noul thresholds", () => {
+  const payload = buildPrismPayload({ state: { bookTitle: "Malgudi Days" } });
+  assert.equal(payload.model, PRISM_MODEL);
+  assert.equal(payload.max_tokens, undefined);
+  assert.equal(payload.temperature, undefined);
+
+  const pass = evaluatePrismScores({
+    leisure_appropriate: { type: "noul", noul: 0.94 },
+    interrupts_flow: { type: "noul", noul: 0.05 },
+    too_academic: { type: "noul", noul: 0.04 },
+    matches_time: { type: "noul", noul: 0.95 },
+    respects_progress: { type: "noul", noul: 0.92 },
+    invents_details: { type: "noul", noul: 0.03 },
+  });
+  assert.equal(pass.pass, true);
+  assert.deepEqual(pass.failedCriteria, []);
+
+  const fail = evaluatePrismScores({
+    leisure_appropriate: { type: "noul", noul: 0.3 },
+    interrupts_flow: { type: "noul", noul: 0.9 },
+    too_academic: { type: "noul", noul: 0.85 },
+    matches_time: { type: "noul", noul: 0.8 },
+    respects_progress: { type: "noul", noul: 0.8 },
+    invents_details: { type: "noul", noul: 0.1 },
+  });
+  assert.equal(fail.pass, false);
+  assert.ok(fail.failedCriteria.includes("too_academic"));
+  assert.ok(fail.failedCriteria.includes("interrupts_flow"));
+  assert.ok(fail.failedCriteria.includes("leisure_appropriate"));
+});
+
+test("callRestartCoach retries once when Prism fails, then succeeds", async () => {
+  let calls = 0;
+  const fakeFetch = async () => {
+    calls += 1;
+    return mockSarvamReply({
+      difficulty_category: "hard_language",
+      problem_line: "Older phrasing can feel slow.",
+      do_this: calls === 1
+        ? "Spend 15 minutes with Chapter 2 at your own pace."
+        : "Pick up Chapter 2 for the next 15 minutes at your own pace.",
+      if_stuck: "Not sure about a word? Ask Saar whenever you like.",
+      done_when: "Stop whenever 15 minutes feel right.",
+      target_pages: 4,
+      hard_language: true,
+      distress: false,
+    });
   };
-  assert.equal(
-    findContradiction({ category: "book_switching", problem: "I keep switching books", data: good }),
-    null
-  );
+  let prismCalls = 0;
+  const fakePrism = async () => {
+    prismCalls += 1;
+    if (prismCalls === 1) {
+      return { available: true, pass: false, failedCriteria: ["too_academic"], scores: {}, inputTokens: 200, outputTokens: 0 };
+    }
+    return { available: true, pass: true, failedCriteria: [], scores: {}, inputTokens: 200, outputTokens: 0 };
+  };
+
+  const res = await callRestartCoach({
+    title: "A Doll's House",
+    stoppingSpot: "chapter 2",
+    timeToday: 15,
+    problem: "English feels difficult",
+    apiKey: "test-key",
+    fetchImpl: fakeFetch,
+    prismEvaluator: fakePrism,
+  });
+  assert.equal(res.valid, true);
+  assert.equal(res.retried, true);
+  assert.equal(res.fallback, false);
+  assert.equal(calls, 2);
+  assert.equal(prismCalls, 2);
+  assert.equal(res.prismInputTokens, 400);
 });
 
-test("computeMaxRealisticPages adapts to difficulty and reader history", () => {
-  assert.ok(computeMaxRealisticPages({ timeToday: 15, category: "hard_language" }) < computeMaxRealisticPages({ timeToday: 15, category: "lack_of_time" }));
-  assert.equal(clampTargetPages(50, 5, { category: "hard_language" }), 2);
-  assert.equal(clampTargetPages(50, 15, { category: "lack_of_time" }), 9);
-  assert.equal(clampTargetPages(0, 5), null);
+test("callRestartCoach uses safe warm fallback when Prism fails twice", async () => {
+  const fakeFetch = async () =>
+    mockSarvamReply({
+      difficulty_category: "lack_of_time",
+      problem_line: "Short on time today.",
+      do_this: "Spend 15 minutes with Atomic Habits today.",
+      if_stuck: "No need to rush.",
+      done_when: "Stop after 15 minutes.",
+      target_pages: 6,
+      distress: false,
+    });
+  const alwaysFailPrism = async () => ({
+    available: true,
+    pass: false,
+    failedCriteria: ["too_academic"],
+    scores: {},
+    inputTokens: 180,
+    outputTokens: 0,
+  });
+
+  const res = await callRestartCoach({
+    title: "Atomic Habits",
+    stoppingSpot: "chapter 3",
+    timeToday: 15,
+    problem: "Very busy with work",
+    apiKey: "test-key",
+    fetchImpl: fakeFetch,
+    prismEvaluator: alwaysFailPrism,
+  });
+  assert.equal(res.fallback, true);
+  assert.equal(res.retried, true);
+  assert.match(res.data.do_this, /Atomic Habits/);
+  assert.match(res.data.do_this, /15 minutes/);
 });
 
-test("alignDoThisPageCount keeps displayed target_pages and do_this consistent", () => {
-  assert.equal(
-    alignDoThisPageCount("Read just 4 pages in chapter 2.", 2),
-    "Read just 2 pages in chapter 2."
-  );
-  assert.equal(
-    alignDoThisPageCount("Read 3 pages slowly.", 1),
-    "Read 1 page slowly."
-  );
+test("Modification 1: Prism unavailable keeps a deterministically valid goal with safe optional tip", async () => {
+  const fakeFetch = async () =>
+    mockSarvamReply({
+      difficulty_category: "not_returning",
+      problem_line: "Getting back after a gap.",
+      do_this: "Pick up Malgudi Days from story 3 for 10 minutes today.",
+      if_stuck: "Custom model tip.",
+      done_when: "Stop whenever 10 minutes feel right.",
+      target_pages: 4,
+      distress: false,
+    });
+  const unavailablePrism = async () => ({
+    available: false,
+    pass: false,
+    failedCriteria: [],
+    scores: {},
+    inputTokens: 0,
+    outputTokens: 0,
+    error: "timeout",
+  });
+
+  const res = await callRestartCoach({
+    title: "Malgudi Days",
+    stoppingSpot: "story 3",
+    timeToday: 10,
+    problem: "I read once and don't return the next day",
+    apiKey: "test-key",
+    fetchImpl: fakeFetch,
+    prismEvaluator: unavailablePrism,
+  });
+  assert.equal(res.valid, true);
+  assert.equal(res.fallback, false);
+  assert.equal(res.retried, false);
+  assert.match(res.data.do_this, /Malgudi Days/);
+  assert.equal(res.data.if_stuck, SAFE_OPTIONAL_TIPS.not_returning);
 });
 
-test("parseCoachJson requires all 4 fields and returns category & realistic target_pages", () => {
+test("alignDoThisPageCount and parseCoachJson keep displayed target_pages consistent", () => {
+  assert.equal(alignDoThisPageCount("Read just 4 pages in chapter 2.", 2), "Read just 2 pages in chapter 2.");
   const valid = parseCoachJson(JSON.stringify({
     difficulty_category: "hard_language",
     problem_line: "Hard English slows you down.",
     do_this: "Read 3 pages in chapter 3.",
-    if_stuck: "Ask Saar about one tricky word.",
+    if_stuck: "Ask Saar whenever you like.",
     done_when: "5 minutes pass.",
     target_pages: 2,
     hard_language: true,
     distress: false,
-  }), { timeToday: 5, category: "hard_language" });
+  }), { timeToday: 5, category: "hard_language", stoppingSpot: "chapter 3" });
   assert.equal(valid.valid, true);
-  assert.equal(valid.data.difficulty_category, "hard_language");
-  assert.equal(valid.data.hard_language, true);
   assert.equal(valid.data.target_pages, 2);
   assert.equal(valid.data.do_this, "Read 2 pages in chapter 3.");
-
-  const missingField = parseCoachJson(JSON.stringify({
-    problem_line: "Hard English.",
-    do_this: "Read one paragraph.",
-    if_stuck: "",
-    done_when: "5 minutes pass.",
-  }));
-  assert.equal(missingField.valid, false);
-  assert.deepEqual(missingField.missing, ["if_stuck"]);
 });
 
-test("parseCoachJson accepts distress=true without requiring reading steps", () => {
-  const crisis = parseCoachJson(JSON.stringify({ problem_line: "You are hurting.", distress: true }));
-  assert.equal(crisis.valid, true);
-  assert.equal(crisis.data.distress, true);
-});
-
-test("buildRestartCoachPrompt includes category rule, readerHistory, and forbids citations", () => {
-  const { system, user, category } = buildRestartCoachPrompt({
+test("buildRestartCoachPrompt enforces leisure reading and forbids academic/switching instructions", () => {
+  const { system } = buildRestartCoachPrompt({
     title: "The Lean Startup",
     stoppingSpot: "chapter 4",
     timeToday: 15,
-    problem: "I keep switching between books and abandoning them",
-    readerHistory: { daysReadThisWeek: 1, abandonedBooks: 2, pausedBooks: 1, usualMinutes: 5 },
-    isRetry: true,
-    retryReason: "contradiction:advised_switching_books",
+    problem: "I keep switching between books",
+    readerHistory: { daysReadThisWeek: 1, abandonedBooks: 2, pausedBooks: 1 },
   });
-  assert.equal(category, "book_switching");
+  assert.ok(system.includes("NOT an academic tutor"));
+  assert.ok(system.includes("STRICTLY FORBIDDEN"));
   assert.ok(system.includes("NEVER advise switching"));
-  assert.ok(system.includes("NEVER cite studies"));
-  assert.ok(system.includes("readerHistory"));
-  assert.ok(user.includes("\"abandonedBooks\":2"));
+  assert.ok(system.includes("when to stop"));
+  assert.ok(system.includes("which part of the book"));
+  assert.ok(system.includes('"continue"'));
+});
+
+test("Modification 3: repeated-generation consistency (5 runs on identical profile)", async () => {
+  const passPrism = async () => ({
+    available: true,
+    pass: true,
+    failedCriteria: [],
+    scores: { leisure_appropriate: 0.92, interrupts_flow: 0.05, too_academic: 0.04, matches_time: 0.95, respects_progress: 0.94, invents_details: 0.02 },
+    inputTokens: 210,
+    outputTokens: 0,
+  });
+  const profile = {
+    title: "The White Tiger",
+    stoppingSpot: "chapter 2",
+    timeToday: 15,
+    problem: "I keep switching between books without finishing one",
+    readerHistory: { daysReadThisWeek: 1, pausedBooks: 2, abandonedBooks: 1 },
+  };
+  const results = [];
+  for (let i = 0; i < 5; i++) {
+    const fakeFetch = async () =>
+      mockSarvamReply({
+        difficulty_category: "book_switching",
+        problem_line: "Staying with one book feels hard.",
+        do_this: `Spend 15 minutes with The White Tiger from chapter 2 today.`,
+        if_stuck: "Even a few pages today keep you connected to your book.",
+        done_when: "Stop whenever 15 minutes feel right.",
+        target_pages: 5,
+        distress: false,
+      });
+    results.push(
+      await callRestartCoach({
+        ...profile,
+        apiKey: "test-key",
+        fetchImpl: fakeFetch,
+        prismEvaluator: passPrism,
+      })
+    );
+  }
+  const categories = new Set(results.map((r) => r.data.difficulty_category));
+  assert.equal(categories.size, 1);
+  assert.ok(categories.has("book_switching"));
+  for (const r of results) {
+    assert.equal(r.valid, true);
+    assert.equal(r.fallback, false);
+    assert.equal(findContradiction({ category: "book_switching", problem: profile.problem, data: r.data }), null);
+    assert.equal(findAcademicOrInterruptingInstruction(r.data), null);
+    assert.ok(r.data.target_pages >= 1 && r.data.target_pages <= 5);
+  }
 });

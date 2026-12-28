@@ -121,6 +121,21 @@ export async function POST(req) {
         coach.promptTokens,
         coach.completionTokens,
       ]).catch(() => {});
+      if (coach.prismInputTokens > 0) {
+        await queryWithRetry(INSERT_AI_USAGE_SQL, [
+          userId,
+          anonKey,
+          "goal_prism_eval",
+          coach.prismInputTokens,
+          0,
+        ]).catch(() => {});
+      }
+    }
+
+    if (coach.prism && !coach.prism.available && !coach.prism.skipped && coach.prism.error) {
+      console.warn("[restart-coach] prism_unavailable", { error: coach.prism.error });
+    } else if (coach.fallback) {
+      console.warn("[restart-coach] safe_fallback_used", { reason: coach.fallbackReason || "unknown" });
     }
 
     if (!coach.valid) {
@@ -146,9 +161,9 @@ export async function POST(req) {
 
     return NextResponse.json({
       ...coach.data,
-      fallback: false,
+      fallback: Boolean(coach.fallback),
       retried: coach.retried,
-      tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
+      tokensUsed: { prompt: coach.promptTokens + (coach.prismInputTokens || 0), completion: coach.completionTokens },
     });
   } catch (aiErr) {
     const reason = aiErr?.name === "AbortError" ? "timeout" : "sarvam_error";
