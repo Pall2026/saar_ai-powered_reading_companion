@@ -4766,7 +4766,7 @@ export default function SaarApp() {
               )}
 
               <p style={{ margin: "14px 0 0", fontSize: 14, color: MUTED }}>
-                About <strong style={{ color: INK }}>{estPages} {estPages === 1 ? "page" : "pages"}</strong> today ({activeMinutes} min × 0.7)
+                Saar will pick a gentle page goal for your <strong style={{ color: INK }}>{activeMinutes} min</strong> based on what you shared.
               </p>
 
               {nextPreset && (
