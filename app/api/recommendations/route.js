@@ -4,7 +4,16 @@ import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { embedTexts, formatQueryForEmbedding, toPgVectorLiteral } from "../../../phase-3/embeddings.mjs";
-import { getCachedRec, rerankWithSarvam, setCachedRec } from "../../../phase-3/rec_reranker.mjs";
+import {
+  buildSafeFactualReason,
+  getCachedRec,
+  rerankWithSarvam,
+  setCachedRec,
+} from "../../../phase-3/rec_reranker.mjs";
+import {
+  evaluateRecommendationsWithPrism,
+  isReasonDuplicateOfSummary,
+} from "../../../phase-3/rec_prism_evaluator.mjs";
 import { buildCoverUrl } from "../../../phase-2/lib/auth.mjs";
 import {
   checkSpendCap,
@@ -17,29 +26,42 @@ import {
 export { selectRecommendableBooks } from "../../../phase-2/lib/recommendations.mjs";
 
 function computeDailyGoal({ friction, dailyMinutes }) {
-  const mins = Number(dailyMinutes) || 10;
+  const mins = Number(dailyMinutes) || 15;
+  const estPages = Math.max(1, Math.round(mins * 0.33));
 
   if (mins <= 5 || ["before_begin", "first_pages", "slow_hard", "find_time", "distracted"].includes(friction)) {
+    const pages = Math.min(estPages, 2);
     return {
-      dailyGoalPages: 2,
-      goalReason: "Tiny start (2 pages) — small enough to get past the hardest first lines.",
+      dailyMinutes: mins,
+      dailyGoalPages: pages,
+      goalReason: `Around ${pages} ${pages === 1 ? "page" : "pages"} in ${mins} minutes — small enough to start calmly.`,
     };
   }
-  if (["after_break", "not_sure", "routine", "pick_book"].includes(friction) || mins <= 10) {
+  if (mins <= 10 || ["after_break", "not_sure", "routine", "pick_book"].includes(friction)) {
     return {
-      dailyGoalPages: 3,
-      goalReason: "Light start (3 pages) — easy to finish even when your day changes.",
+      dailyMinutes: mins,
+      dailyGoalPages: Math.max(2, Math.min(estPages, 3)),
+      goalReason: `Around ${Math.max(2, Math.min(estPages, 3))} pages in ${mins} minutes — easy to fit into your day.`,
     };
   }
-  if (mins <= 15 || ["halfway", "lose_interest"].includes(friction)) {
+  if (mins <= 15) {
     return {
+      dailyMinutes: 15,
       dailyGoalPages: 5,
-      goalReason: "Steady pace (5 pages) — enough to move the story forward in 15 minutes.",
+      goalReason: "Read at your own pace. You don't have to reach exactly 5 pages to make progress.",
+    };
+  }
+  if (mins <= 30) {
+    return {
+      dailyMinutes: 30,
+      dailyGoalPages: 10,
+      goalReason: "Read at your own pace. You don't have to reach exactly 10 pages to make progress.",
     };
   }
   return {
-    dailyGoalPages: 10,
-    goalReason: "Daily pace (10 pages) — fitted to your 30-minute reading time.",
+    dailyMinutes: mins,
+    dailyGoalPages: estPages,
+    goalReason: `Read at your own pace. You don't have to reach exactly ${estPages} pages to make progress.`,
   };
 }
 
@@ -49,7 +71,7 @@ function getAnonKey(req) {
   return hashAnonIdentifier(`${forwarded || "local"}::${ua}`);
 }
 
-function attachCover(book, reason = "", matchType = "close") {
+function attachCover(book, reason = "", matchType = "closely_related") {
   return {
     ...book,
     reason,
@@ -86,22 +108,64 @@ export async function POST(req) {
   const rawQualities = Array.isArray(enjoyedMeta?.qualities)
     ? enjoyedMeta.qualities.map((q) => String(q ?? "").trim()).filter(Boolean).slice(0, 4)
     : [];
+  const rawThemes = Array.isArray(enjoyedMeta?.themes)
+    ? enjoyedMeta.themes.map((q) => String(q ?? "").trim()).filter(Boolean).slice(0, 4)
+    : [];
+  const rawEmotionalTone = enjoyedMeta?.emotional_tone ? String(enjoyedMeta.emotional_tone).trim() : "";
+  const rawCharJourney = enjoyedMeta?.character_journey ? String(enjoyedMeta.character_journey).trim() : "";
+  const rawStyle = enjoyedMeta?.storytelling_style ? String(enjoyedMeta.storytelling_style).trim() : "";
+  const rawSubgenre = enjoyedMeta?.subgenre ? String(enjoyedMeta.subgenre).trim() : "";
+  const rawPrimaryGenre = enjoyedMeta?.primary_genre ? String(enjoyedMeta.primary_genre).trim() : "";
+  const rawCoreTheme = enjoyedMeta?.core_theme ? String(enjoyedMeta.core_theme).trim() : "";
+  const rawPremise = enjoyedMeta?.narrative_premise ? String(enjoyedMeta.narrative_premise).trim() : "";
   const pii = filterPii([note, rawEnjoyedTitle, rawEnjoyedSetting, rawWhatLiked].filter(Boolean).join(". "));
   const cleanNote = pii.sanitized.trim();
   const cleanEnjoyed = rawEnjoyedTitle
     ? {
         title: filterPii(rawEnjoyedTitle).sanitized.trim(),
         type: String(enjoyedMeta?.type ?? "unknown").trim(),
+        primary_genre: rawPrimaryGenre ? filterPii(rawPrimaryGenre).sanitized.trim() : "",
+        subgenre: rawSubgenre ? filterPii(rawSubgenre).sanitized.trim() : "",
+        core_theme: rawCoreTheme ? filterPii(rawCoreTheme).sanitized.trim() : "",
+        narrative_premise: rawPremise ? filterPii(rawPremise).sanitized.trim() : "",
         setting: rawEnjoyedSetting ? filterPii(rawEnjoyedSetting).sanitized.trim() : "",
         qualities: rawQualities.map((q) => filterPii(q).sanitized.trim()).filter(Boolean),
+        themes: rawThemes.map((q) => filterPii(q).sanitized.trim()).filter(Boolean),
+        emotional_tone: rawEmotionalTone ? filterPii(rawEmotionalTone).sanitized.trim() : "",
+        character_journey: rawCharJourney ? filterPii(rawCharJourney).sanitized.trim() : "",
+        storytelling_style: rawStyle ? filterPii(rawStyle).sanitized.trim() : "",
         whatLiked: rawWhatLiked ? filterPii(rawWhatLiked).sanitized.trim() : "",
       }
     : null;
+  // Lead the embedding query with story substance (themes, protagonist arc, tone, style, genres)
+  // rather than country/setting so vector retrieval matches the heart of the story across settings.
+  const userMentionedPlace = /\b(india|indian|mumbai|delhi|kolkata|village|town|tokyo|london|paris|new york|setting|place|country|set in)\b/i.test(
+    `${rawWhatLiked} ${cleanNote}`
+  );
+  // Strip raw movie/show title from the embedding query when we already have extracted story themes,
+  // so vector retrieval matches the heart of the story rather than title/country tokens.
+  const hasRichTaste =
+    (cleanEnjoyed?.themes?.length ?? 0) > 0 ||
+    Boolean(cleanEnjoyed?.core_theme) ||
+    Boolean(cleanEnjoyed?.character_journey) ||
+    Boolean(cleanEnjoyed?.narrative_premise) ||
+    (cleanEnjoyed?.qualities?.length ?? 0) > 0;
+  const noteForEmbedding =
+    hasRichTaste && cleanEnjoyed?.title
+      ? cleanNote.replace(new RegExp(cleanEnjoyed.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), "").replace(/\s+/g, " ").trim()
+      : cleanNote;
   const semanticParts = [
-    cleanEnjoyed?.setting ? `setting: ${cleanEnjoyed.setting}` : "",
-    ...(cleanEnjoyed?.qualities ?? []),
+    cleanEnjoyed?.core_theme ? `core theme: ${cleanEnjoyed.core_theme}` : "",
+    cleanEnjoyed?.subgenre ? `subgenre: ${cleanEnjoyed.subgenre}` : "",
+    cleanEnjoyed?.narrative_premise ? `premise: ${cleanEnjoyed.narrative_premise}` : "",
+    ...(cleanEnjoyed?.themes ?? []),
+    cleanEnjoyed?.character_journey ? `protagonist journey: ${cleanEnjoyed.character_journey}` : "",
+    cleanEnjoyed?.emotional_tone ? `emotional tone: ${cleanEnjoyed.emotional_tone}` : "",
+    cleanEnjoyed?.storytelling_style ? `storytelling style: ${cleanEnjoyed.storytelling_style}` : "",
     cleanEnjoyed?.whatLiked ?? "",
-    cleanNote,
+    ...(cleanEnjoyed?.qualities ?? []),
+    userMentionedPlace && cleanEnjoyed?.setting ? `setting: ${cleanEnjoyed.setting}` : "",
+    noteForEmbedding,
   ].filter(Boolean);
   const semanticQuery = semanticParts.join(". ");
 
@@ -186,11 +250,12 @@ export async function POST(req) {
       params.push(queryVectorLiteral);
       const vecIdx = params.length;
       candidatesRes = await client.query(
-        `SELECT id, isbn10, cover_id, title, author, language, page_count, format, summary, genres, source, content_note
+        `SELECT id, isbn10, cover_id, title, author, language, page_count, format, summary, genres, source, content_note,
+                round((1 - (embedding <=> $${vecIdx}::vector))::numeric, 4) AS cosine_sim
          FROM books
          WHERE ${where.join(" AND ")}
          ORDER BY (embedding IS NULL) ASC, embedding <=> $${vecIdx}::vector ASC
-         LIMIT 30`,
+         LIMIT 20`,
         params
       );
     } else {
@@ -200,12 +265,16 @@ export async function POST(req) {
          FROM books
          WHERE ${where.join(" AND ")}
          ORDER BY ${orderBy}
-         LIMIT 30`,
+         LIMIT 20`,
         params
       );
     }
 
-    const candidates = candidatesRes.rows;
+    const candidates = candidatesRes.rows.map((row, idx) => ({
+      ...row,
+      retrievalRank: idx + 1,
+      ...(row.cosine_sim !== undefined && row.cosine_sim !== null ? { cosineSimilarity: Number(row.cosine_sim) } : {}),
+    }));
     if (candidates.length === 0) {
       return NextResponse.json({
         distress: false,
@@ -235,9 +304,16 @@ export async function POST(req) {
       });
     }
 
-    let picks = candidates.slice(0, Math.min(3, candidates.length)).map((b) => attachCover(b, "", "close"));
+    let picks = candidates.slice(0, Math.min(3, candidates.length)).map((b) => attachCover(b, buildSafeFactualReason(b, cleanEnjoyed, { matchType: "something_different" }), "something_different"));
     let noCloseMatch = false;
     let fallback = true;
+    let prismStatus = "not_run";
+    let prismApproved = false;
+    let firstAttemptPass = false;
+    let retryPass = false;
+    let finalFallback = true;
+    let prismEval = null;
+    let retried = false;
     let promptTokens = embedTokens;
     let completionTokens = 0;
 
@@ -255,7 +331,7 @@ export async function POST(req) {
           globalTokensToday: globalRes.rows[0]?.total_tokens ?? 0,
         });
         if (capCheck.allowed) {
-          const reranked = await rerankWithSarvam({
+          let reranked = await rerankWithSarvam({
             lang: normalizedLang,
             profile,
             note: cleanNote,
@@ -271,19 +347,168 @@ export async function POST(req) {
             reranked.promptTokens,
             reranked.completionTokens,
           ]);
+
           if (reranked.valid) {
-            picks = reranked.picks.map(({ book, reason, matchType }) => attachCover(book, reason, matchType));
+            const hasDuplicate = reranked.picks.some(({ book, reason }) =>
+              isReasonDuplicateOfSummary(reason, book?.summary)
+            );
+            const readerCtx = {
+              preferredGenres: cleanGenres,
+              dailyMinutes: profile.dailyMinutes,
+              enjoyed: cleanEnjoyed,
+              note: cleanNote,
+            };
+            const mediaEvidence = cleanEnjoyed?.title
+              ? {
+                  title: cleanEnjoyed.title,
+                  type: cleanEnjoyed.type || "unknown",
+                  synopsis: typeof enjoyedMeta?.synopsis === "string" ? enjoyedMeta.synopsis.slice(0, 700) : "",
+                  genres: Array.isArray(enjoyedMeta?.mediaGenres) ? enjoyedMeta.mediaGenres.slice(0, 5) : [],
+                  source: typeof enjoyedMeta?.metadataSource === "string" ? enjoyedMeta.metadataSource : "none",
+                }
+              : null;
+
+            let ev = await evaluateRecommendationsWithPrism({
+              reader: readerCtx,
+              mediaEvidence,
+              picks: reranked.picks,
+            });
+            if (ev.inputTokens > 0) {
+              promptTokens += ev.inputTokens;
+              await client.query(INSERT_AI_USAGE_SQL, [
+                userId,
+                anonKey,
+                "rec_prism_eval",
+                ev.inputTokens,
+                0,
+              ]).catch(() => {});
+            }
+
+            if (ev.available && ev.pass && !hasDuplicate) {
+              firstAttemptPass = true;
+            }
+
+            const failedDuplicateOrPrism = hasDuplicate || (ev.available && !ev.pass);
+            if (failedDuplicateOrPrism) {
+              retried = true;
+              const retryReason = hasDuplicate
+                ? "reason_repeated_summary"
+                : `prism_failed:${ev.failedCriteria.join(",")}`;
+              const reranked2 = await rerankWithSarvam({
+                lang: normalizedLang,
+                profile,
+                note: cleanNote,
+                enjoyed: cleanEnjoyed,
+                candidates,
+                isRetry: true,
+                retryReason,
+                previousPicks: reranked.picks,
+              });
+              promptTokens += reranked2.promptTokens;
+              completionTokens += reranked2.completionTokens;
+              await client.query(INSERT_AI_USAGE_SQL, [
+                userId,
+                anonKey,
+                "rec_reason",
+                reranked2.promptTokens,
+                reranked2.completionTokens,
+              ]).catch(() => {});
+
+              if (reranked2.valid) {
+                reranked = reranked2;
+                ev = await evaluateRecommendationsWithPrism({
+                  reader: readerCtx,
+                  mediaEvidence,
+                  picks: reranked.picks,
+                });
+                if (ev.inputTokens > 0) {
+                  promptTokens += ev.inputTokens;
+                  await client.query(INSERT_AI_USAGE_SQL, [
+                    userId,
+                    anonKey,
+                    "rec_prism_eval",
+                    ev.inputTokens,
+                    0,
+                  ]).catch(() => {});
+                }
+                if (ev.available && ev.pass) {
+                  retryPass = true;
+                }
+              }
+            }
+
+            prismEval = {
+              available: ev.available,
+              pass: ev.pass,
+              failedCriteria: ev.failedCriteria,
+              scores: ev.scores,
+              elapsedMs: ev.elapsedMs,
+              firstAttemptPass,
+              retryPass,
+              ...(ev.error ? { error: ev.error } : {}),
+            };
+
+            if (!ev.available) {
+              // Non-blocking on Prism outage, NEVER claim approved
+              prismStatus = "unavailable";
+              prismApproved = false;
+              finalFallback = false;
+              picks = reranked.picks.map(({ book, reason, matchType }) =>
+                attachCover(book, isReasonDuplicateOfSummary(reason, book?.summary) ? buildSafeFactualReason(book, cleanEnjoyed, { matchType }) : reason, matchType)
+              );
+            } else if (ev.pass) {
+              prismStatus = "approved";
+              prismApproved = true;
+              finalFallback = false;
+              picks = reranked.picks.map(({ book, reason, matchType }) => attachCover(book, reason, matchType));
+            } else {
+              // Safe factual fallback when Prism rejects twice
+              prismStatus = "rejected_fallback";
+              prismApproved = false;
+              finalFallback = true;
+              picks = reranked.picks.map(({ book, matchType }) =>
+                attachCover(book, buildSafeFactualReason(book, cleanEnjoyed, { matchType }), matchType)
+              );
+            }
+
             noCloseMatch = Boolean(reranked.noCloseMatch);
             fallback = false;
+            console.info("[recommendations] rec_prism_eval", {
+              status: prismStatus,
+              firstAttemptPass,
+              retryPass,
+              finalFallback,
+              retried,
+              elapsedMs: ev.elapsedMs,
+              inputTokens: ev.inputTokens,
+            });
           }
         }
       } catch {
         fallback = true;
+        prismStatus = "unavailable";
+        prismApproved = false;
+        finalFallback = true;
       }
     }
 
-    const payload = { distress: false, noCloseMatch, picks, preferShort, dailyGoalPages, goalReason, fallback };
-    if (!fallback) setCachedRec(cacheKey, payload);
+    const payload = {
+      distress: false,
+      noCloseMatch,
+      picks,
+      preferShort,
+      dailyGoalPages,
+      goalReason,
+      fallback,
+      prism_status: prismStatus,
+      prism_approved: prismApproved,
+      firstAttemptPass,
+      retryPass,
+      finalFallback,
+      retried,
+      ...(prismEval ? { prismEval } : {}),
+    };
+    if (!fallback && prismApproved) setCachedRec(cacheKey, payload);
 
     return NextResponse.json({
       ...payload,

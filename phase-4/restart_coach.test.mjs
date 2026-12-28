@@ -723,3 +723,77 @@ test("prompt removes hardcoded examples, enforces exact duration, sends calibrat
   assert.ok(routeSrc.includes("prism_approved: false"));
   assert.ok(routeSrc.includes("prismAttempts"));
 });
+
+test("overwhelmed regression: length anxiety phrases classify cleanly, stay distinct, reassure reader, and keep pace calibration", () => {
+  const overwhelmedPhrasings = [
+    "I feel the book is too long to read.",
+    "I feel overwhelmed by how many pages there are.",
+    "I don't think I'll finish this book.",
+    "The length intimidates me.",
+    "This thick book feels endless.",
+  ];
+  for (const text of overwhelmedPhrasings) {
+    const profile = classifyReadingProfile(text);
+    assert.equal(profile.primary, "overwhelmed", `Misclassified: ${text}`);
+    assert.deepEqual(profile.secondary, []);
+  }
+
+  // Distinct from lack_of_time, losing_interest, and focus_distraction
+  assert.equal(classifyReadingDifficulty("I am busy with work and have no time."), "lack_of_time");
+  assert.equal(classifyReadingDifficulty("I lost interest in this slow story."), "losing_interest");
+  assert.equal(classifyReadingDifficulty("My phone notifications distract me."), "focus_distraction");
+
+  // Coexistence: overwhelmed + lack_of_time preserves both signals
+  const withTime = classifyReadingProfile("The book is too long and I'm busy with work.");
+  assert.equal(withTime.primary, "overwhelmed");
+  assert.ok(withTime.secondary.includes("lack_of_time"));
+  assert.equal(withTime.hasMultiple, true);
+
+  // Coexistence: overwhelmed + losing_interest preserves both signals
+  const withInterest = classifyReadingProfile("This book is too long and I'm losing interest.");
+  assert.equal(withInterest.hasMultiple, true);
+  assert.ok(withInterest.matched.includes("overwhelmed"));
+  assert.ok(withInterest.matched.includes("losing_interest"));
+
+  // Pace calibration: measured pace is respected; otherwise conservative comfortable default (not arbitrary 11)
+  const measured = computeIndependentGoalTarget({
+    timeToday: 15,
+    category: "overwhelmed",
+    stoppingSpot: "chapter 4",
+    readerHistory: { pagesPerMinute: 0.4, currentPage: 60 },
+  });
+  assert.equal(measured.paceSource, "reader_history");
+  assert.equal(measured.targetPages, 6);
+
+  const defaultEst = computeIndependentGoalTarget({
+    timeToday: 15,
+    category: "overwhelmed",
+    stoppingSpot: "chapter 4",
+    pacePreference: "comfortable",
+  });
+  assert.equal(defaultEst.paceSource, "conservative_estimate");
+  assert.equal(defaultEst.targetPages, 5);
+
+  // Fallback explicitly reassures reader they don't need to finish today; no mind-wandering or skip advice
+  const fb = makeWarmLeisureFallback({
+    title: "The Godfather",
+    stoppingSpot: "chapter 4",
+    timeToday: 15,
+    category: "overwhelmed",
+    targetPages: defaultEst.targetPages,
+  });
+  assert.match(`${fb.do_this} ${fb.if_stuck}`, /don'?t need to finish|no need to finish/i);
+  assert.equal(/mind wanders|skip paragraph/i.test(`${fb.do_this} ${fb.if_stuck} ${fb.done_when}`), false);
+  assert.equal(findDurationMismatch({ timeToday: 15, data: fb }), null);
+  assert.equal(findAcademicOrInterruptingInstruction(fb), null);
+
+  // Prompt explicitly requires reassurance & forbids generic focus/mind-wandering advice
+  const { system } = buildRestartCoachPrompt({
+    title: "The Godfather",
+    stoppingSpot: "chapter 4",
+    timeToday: 15,
+    problem: "I feel the book is too long to read.",
+  });
+  assert.ok(system.includes("do NOT need to finish the entire book today"));
+  assert.ok(system.includes("NEVER give generic mind-wandering/focus advice"));
+});

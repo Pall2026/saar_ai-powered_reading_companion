@@ -12,6 +12,10 @@ import {
   normalizePacePreference,
 } from "../../../phase-3/restart_coach.mjs";
 import {
+  buildEmergencyRegexFallback,
+  interpretReadingDifficulty,
+} from "../../../phase-3/difficulty_interpreter.mjs";
+import {
   checkSpendCap,
   hashAnonIdentifier,
   INSERT_AI_USAGE_SQL,
@@ -39,8 +43,16 @@ function makeFallback(title, stoppingSpot, timeToday, problem = "", pacePreferen
   return {
     source: "deterministic_fallback",
     prism_approved: false,
+    is_semantic: false,
     fallback: true,
     fallbackNotice: "AI is unavailable right now — here is a simple step instead.",
+    interpretation: {
+      ...buildEmergencyRegexFallback(problem, "route_fallback"),
+      source: "emergency_regex_fallback",
+      is_semantic: false,
+    },
+    needs_clarification: false,
+    clarification_question: null,
     ...makeWarmLeisureFallback({
       title,
       stoppingSpot,
@@ -141,6 +153,29 @@ export async function POST(req) {
   }
 
   try {
+    // Stage A: semantic understanding (primary source of difficulty interpretation)
+    const interpResult = await interpretReadingDifficulty({
+      title: piiTitle.sanitized,
+      stoppingSpot: piiSpot.sanitized,
+      problem: piiProblem.sanitized,
+    });
+    const semanticProfile = interpResult.data;
+
+    if (dbReady && (interpResult.promptTokens > 0 || interpResult.completionTokens > 0)) {
+      await queryWithRetry(INSERT_AI_USAGE_SQL, [
+        userId,
+        anonKey,
+        "difficulty_interpret",
+        interpResult.promptTokens,
+        interpResult.completionTokens,
+      ]).catch(() => {});
+    }
+
+    if (!semanticProfile?.is_semantic && semanticProfile?.source === "emergency_regex_fallback") {
+      console.warn("[restart-coach] stage_a_fallback", { reason: semanticProfile.fallback_reason || "unknown" });
+    }
+
+    // Stage B + C: goal generation + deterministic checks + Prism evaluation
     const coach = await callRestartCoach({
       title: piiTitle.sanitized,
       stoppingSpot: piiSpot.sanitized,
@@ -149,6 +184,7 @@ export async function POST(req) {
       readerHistory: safeHistory,
       pacePreference: safePace,
       defaultRate: safeDefaultRate,
+      semanticProfile,
     });
 
     if (dbReady) {
@@ -176,11 +212,30 @@ export async function POST(req) {
       console.warn("[restart-coach] safe_fallback_used", { reason: coach.fallbackReason || "unknown" });
     }
 
+    const publicInterpretation = semanticProfile
+      ? {
+          input_kind: semanticProfile.input_kind,
+          primary_barrier: semanticProfile.primary_barrier,
+          underlying_trigger: semanticProfile.underlying_trigger,
+          secondary_barriers: semanticProfile.secondary_barriers,
+          causal_sequence: semanticProfile.causal_sequence,
+          emotional_context: semanticProfile.emotional_context,
+          confidence: semanticProfile.confidence,
+          needs_clarification: Boolean(semanticProfile.needs_clarification),
+          source: semanticProfile.source,
+          is_semantic: Boolean(semanticProfile.is_semantic),
+        }
+      : null;
+
     if (!coach.valid) {
       console.warn("[restart-coach] reason=invalid_reply", { error: coach.error, retried: coach.retried });
       return NextResponse.json({
         ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime, piiProblem.sanitized, safePace, safeDefaultRate, safeHistory),
-        tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
+        interpretation: publicInterpretation,
+        tokensUsed: {
+          prompt: coach.promptTokens + (interpResult.promptTokens || 0),
+          completion: coach.completionTokens + (interpResult.completionTokens || 0),
+        },
       });
     }
 
@@ -193,7 +248,10 @@ export async function POST(req) {
           coach.data.problem_line ||
           `You don't have to face this alone. Please call Tele-MANAS at ${TELE_MANAS_NUMBER} (24×7, toll-free) or emergency services at ${EMERGENCY_NUMBER}.`,
         fallback: false,
-        tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
+        tokensUsed: {
+          prompt: coach.promptTokens + (interpResult.promptTokens || 0),
+          completion: coach.completionTokens + (interpResult.completionTokens || 0),
+        },
       });
     }
 
@@ -201,11 +259,20 @@ export async function POST(req) {
       ...coach.data,
       source: coach.source || (coach.fallback ? "deterministic_fallback" : "generated_prism_unavailable"),
       prism_approved: Boolean(coach.prism_approved) && !coach.fallback,
+      is_semantic: Boolean(semanticProfile?.is_semantic),
+      interpretation: publicInterpretation,
+      needs_clarification: Boolean(semanticProfile?.needs_clarification),
+      clarification_question: semanticProfile?.needs_clarification
+        ? semanticProfile.clarification_question
+        : null,
       fallback: Boolean(coach.fallback),
       ...(coach.fallbackReason ? { fallbackReason: coach.fallbackReason } : {}),
       retried: coach.retried,
       prismAttempts: Array.isArray(coach.prismAttempts) ? coach.prismAttempts : [],
-      tokensUsed: { prompt: coach.promptTokens + (coach.prismInputTokens || 0), completion: coach.completionTokens },
+      tokensUsed: {
+        prompt: coach.promptTokens + (interpResult.promptTokens || 0) + (coach.prismInputTokens || 0),
+        completion: coach.completionTokens + (interpResult.completionTokens || 0),
+      },
     });
   } catch (aiErr) {
     const reason = aiErr?.name === "AbortError" ? "timeout" : "sarvam_error";

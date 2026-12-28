@@ -1,0 +1,106 @@
+{
+  "version": "1.0.0",
+  "description": "Human-reviewed recommendation-quality evaluation dataset covering major reader interest themes. Used to measure thematic alignment, catalogue coverage gaps, and match-tier honesty without hardcoding titles in the recommendation pipeline.",
+  "cases": [
+    {
+      "id": "eval-spy-01",
+      "reference": "Dhurandhar",
+      "reference_type": "film",
+      "core_theme": "espionage and counter-terrorism",
+      "expected_themes": ["espionage", "counter-terrorism", "undercover infiltration", "intelligence operations"],
+      "should_match_examples": ["spy thrillers", "covert intelligence missions", "counter-terrorism novels"],
+      "should_not_closely_match": ["The Silent Patient", "The Girl on the Train", "Gone Girl"],
+      "human_note": "Domestic psychological thrillers share only the broad 'thriller' label. If the catalogue lacks spy/espionage titles, return fewer picks or mark broader alternatives as something_different / noCloseMatch."
+    },
+    {
+      "id": "eval-spy-02",
+      "reference": "The Bourne Identity",
+      "reference_type": "film",
+      "core_theme": "espionage and covert action",
+      "expected_themes": ["espionage", "secret agent", "covert operations", "identity"],
+      "should_match_examples": ["espionage action thrillers", "intelligence agency chases"],
+      "should_not_closely_match": ["Murder on the Orient Express", "The Thursday Murder Club"],
+      "human_note": "Cozy/classic detective whodunits do not satisfy covert intelligence action intent."
+    },
+    {
+      "id": "eval-women-01",
+      "reference": "English Vinglish",
+      "reference_type": "film",
+      "core_theme": "women's empowerment and self-respect",
+      "expected_themes": ["self-respect", "female independence", "identity", "learning something new", "family dynamics"],
+      "should_match_examples": ["Educated", "Eleanor Oliphant Is Completely Fine", "Days at the Morisaki Bookshop", "Becoming"],
+      "should_not_closely_match": ["The Room on the Roof", "Swami and Friends", "Gone Girl"],
+      "human_note": "The Midnight Library overlaps on self-worth/identity but is speculative and deals with a suicidal breaking point — better labelled something_different than closely_related."
+    },
+    {
+      "id": "eval-women-02",
+      "reference": "Queen",
+      "reference_type": "film",
+      "core_theme": "female self-discovery and independence",
+      "expected_themes": ["self-discovery", "female independence", "overcoming heartbreak", "personal growth"],
+      "should_match_examples": ["Eat, Pray, Love", "Days at the Morisaki Bookshop", "Eleanor Oliphant Is Completely Fine"],
+      "should_not_closely_match": ["The White Tiger", "A Study in Scarlet"],
+      "human_note": "Shared Indian setting alone must never outweigh a woman's solo journey toward confidence."
+    },
+    {
+      "id": "eval-war-01",
+      "reference": "Historical war film",
+      "reference_type": "film",
+      "core_theme": "war, military conflict, and soldiers' experiences",
+      "expected_themes": ["war", "military conflict", "survival", "courage"],
+      "should_match_examples": ["All the Light We Cannot See", "The Nightingale", "The Book Thief", "The Diary of a Young Girl"],
+      "should_not_closely_match": ["Normal People", "The Midnight Library"],
+      "human_note": "Dramatic tone alone does not qualify a contemporary novel as a war match."
+    },
+    {
+      "id": "eval-poverty-01",
+      "reference": "Social realist poverty drama",
+      "reference_type": "film",
+      "core_theme": "poverty, economic inequality, and social struggles",
+      "expected_themes": ["poverty", "economic inequality", "class struggle", "resilience"],
+      "should_match_examples": ["The White Tiger", "Pachinko", "The God of Small Things", "Born a Crime"],
+      "should_not_closely_match": ["Zero to One", "The $100 Startup"],
+      "human_note": "Economic ambition/entrepreneurship books do not match systemic poverty/inequality themes."
+    },
+    {
+      "id": "eval-family-01",
+      "reference": "Warm family drama",
+      "reference_type": "film",
+      "core_theme": "family love, emotional bonds, and belonging",
+      "expected_themes": ["family love", "belonging", "forgiveness", "emotional bonds"],
+      "should_match_examples": ["Little Women", "Pachinko", "Anxious People", "The House in the Cerulean Sea"],
+      "should_not_closely_match": ["Sharp Objects", "Gone Girl"],
+      "human_note": "Dark/dysfunctional thriller family plots differ sharply in emotional experience from warm family belonging."
+    },
+    {
+      "id": "eval-romance-01",
+      "reference": "Contemporary romance film",
+      "reference_type": "film",
+      "core_theme": "romance and meaningful love story",
+      "expected_themes": ["romance", "emotional connection", "love story", "relationship"],
+      "should_match_examples": ["Pride and Prejudice", "Me Before You", "Normal People", "The Rosie Project"],
+      "should_not_closely_match": ["1984", "Sapiens"],
+      "human_note": "Romance should be central to the storyline, not a minor subplot."
+    },
+    {
+      "id": "eval-political-01",
+      "reference": "Political conspiracy thriller",
+      "reference_type": "film",
+      "core_theme": "political intrigue and covert conspiracy",
+      "expected_themes": ["political thriller", "conspiracy", "geopolitics", "high stakes"],
+      "should_match_examples": ["political thrillers", "geopolitical espionage novels"],
+      "should_not_closely_match": ["The Silent Patient", "The Woman in the Window"],
+      "human_note": "Known catalogue gap: dev-b1 currently has 0 dedicated political thriller titles."
+    },
+    {
+      "id": "eval-travel-01",
+      "reference": "Zindagi Na Milegi Dobara",
+      "reference_type": "film",
+      "core_theme": "friendship, travel, and self-discovery",
+      "expected_themes": ["friendship", "travel", "self-discovery", "letting go"],
+      "should_match_examples": ["Into the Wild", "Eat, Pray, Love", "The Alchemist"],
+      "should_not_closely_match": ["Deep Work", "Gone Girl"],
+      "human_note": "Focus on personal liberation, friendship, and journey — not generic Indian setting."
+    }
+  ]
+}

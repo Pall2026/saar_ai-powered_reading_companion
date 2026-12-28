@@ -47,7 +47,7 @@ export const SAFE_OPTIONAL_TIPS = {
   losing_interest: "No need to force it. Give this stretch a calm, low-pressure try at your own pace.",
   hard_language: "Not sure about a word or line? Ask Saar whenever you like.",
   lack_of_time: "Even a few calm minutes with your book count today.",
-  overwhelmed: "Focus only on today's small session — the rest of the book can wait.",
+  overwhelmed: "You don't need to finish the whole book today — the rest can wait for another day.",
   focus_distraction: "Optional: silence notifications or place your phone out of reach for these few minutes.",
   other: "No need to rush. Enjoy the reading at your own pace.",
 };
@@ -66,7 +66,7 @@ const DIFFICULTY_PATTERNS = {
   losing_interest: /\b(boring|bored|lost interest|lose interest|losing interest|dull|slow part|dragging|not interesting|don't like|dont like|uninteresting)\b/,
   focus_distraction: /\b(phone|mobile|smartphone|instagram|reels?|youtube|shorts?|tiktok|social\s+media|short[- ]form|distract(?:ed|ing|ions?)?|focus(?:ed|ing)?|concentrat(?:e|ed|ing|ion)?|adhd|noise|noisy|roommate|mind\s+wander(?:s|ing)?|scroll(?:ing|ed)?|doomscroll(?:ing)?|notifications?|immersed\s+in\s+(?:it|my\s+(?:phone|mobile)))\b/,
   lack_of_time: /\b(busy|no time|lack of time|work|schedule|rush|only (?:a few|\d+) minutes|hectic|don't have time|dont have time|short on time)\b/,
-  overwhelmed: /\b(overwhelm\w*|too long|thick|huge|big book|many pages|intimidat\w*|exhausted|scared to start|heavy)\b/,
+  overwhelmed: /\b(overwhelm\w*|too\s+long|long\s+book|length(?:\s+of)?|thick|huge|big\s+book|many\s+pages|hundreds\s+of\s+pages|so\s+many\s+pages|intimidat\w*|daunting|exhausted|scared\s+to\s+start|heavy|(?:don'?t\s+think|won'?t|can'?t|never|hard\s+to)\s+(?:i'?ll\s+)?finish|feels?\s+endless|takes?\s+forever)\b/,
 };
 
 const PRIORITY_ORDER = [
@@ -75,8 +75,8 @@ const PRIORITY_ORDER = [
   "hard_language",
   "losing_interest",
   "focus_distraction",
-  "lack_of_time",
   "overwhelmed",
+  "lack_of_time",
 ];
 
 export function classifyReadingProfile(problem = "") {
@@ -302,9 +302,17 @@ export function findAcademicOrInterruptingInstruction(data = null) {
 /**
  * Contradiction guard: never advise a book-switcher to switch to or open another book.
  */
-export function findContradiction({ category, problem = "", data = null }) {
+export function findContradiction({ category, problem = "", data = null, reconsiderBookRequested = null, primaryBarrier = "" }) {
   if (!data) return null;
-  if (category === "book_switching" && !userWantsToReconsiderBook(problem)) {
+  const userWantsReconsider =
+    typeof reconsiderBookRequested === "boolean"
+      ? reconsiderBookRequested
+      : userWantsToReconsiderBook(problem);
+  const barrierText = String(primaryBarrier || "").toLowerCase();
+  const isSwitchingBarrier =
+    category === "book_switching" ||
+    /\b(switch|multiple books|abandon|half[- ]read|juggling|loyalty|new release)\b/.test(barrierText);
+  if (isSwitchingBarrier && !userWantsReconsider) {
     const combined = `${data.do_this || ""} ${data.if_stuck || ""} ${data.done_when || ""}`.toLowerCase();
     if (/\b(another book|different book|switch to|open a new book|pick a different|try a lighter book|put it aside for another)\b/.test(combined)) {
       return "contradiction:advised_switching_books";
@@ -422,10 +430,10 @@ export function makeWarmLeisureFallback({
       done_when: `Stop right when ${mins} minutes are up.`,
     },
     overwhelmed: {
-      problem_line: "Taking a big book one small visit at a time.",
-      do_this: `Focus only on ${mins} relaxed minutes with ${bookName}${fromSpot} today.`,
+      problem_line: "Big books feel lighter one small visit at a time.",
+      do_this: `Spend just ${mins} relaxed minutes with ${bookName}${fromSpot} today — no need to finish it all.`,
       if_stuck: SAFE_OPTIONAL_TIPS.overwhelmed,
-      done_when: `Stop after ${mins} minutes — you did enough today.`,
+      done_when: `Stop after ${mins} minutes — that's plenty for today.`,
     },
     focus_distraction: {
       problem_line: "Setting up a calm moment away from phone distractions.",
@@ -468,9 +476,9 @@ const LEISURE_FOCUS_BY_CATEGORY = {
   hard_language:
     "The reader finds the language or concepts challenging. Keep the pace comfortable and reassure them they can voluntarily tap Ask Saar anytime a word or line feels unclear. NEVER tell them to skip words, reread paragraphs, or stop to check a dictionary.",
   lack_of_time:
-    "The reader is short on time. Shape a calm, realistic session that fits comfortably inside their exact minutesToday.",
+    "The reader is short on time. Shape a calm, realistic session that fits comfortably inside their exact minutesToday. NEVER assume they have a lunch break, commute, or specific free slot unless they explicitly mentioned one.",
   overwhelmed:
-    "The reader feels overwhelmed by the book's length. Focus only on enjoying today's short session so the rest of the book doesn't feel heavy.",
+    "The reader feels overwhelmed by the book's length. Give a small, achievable session for today and EXPLICITLY reassure them they do NOT need to finish the entire book today. Make if_stuck directly about easing length pressure (e.g. only today's session matters; the rest can wait). NEVER give generic mind-wandering/focus advice, academic study tasks, or instructions to skip paragraphs.",
   focus_distraction:
     "The reader gets distracted by their phone, short-form videos, notifications, or surroundings. Suggest ONE practical, gentle, optional step (like silencing notifications or placing the phone out of reach for today's short session). Keep it non-judgmental — NEVER assume addiction, poor attention span, or clinical issues, and NEVER impose complicated productivity routines. Avoid generic 'enjoy reading' advice.",
   other:
@@ -485,9 +493,11 @@ export function buildRestartCoachPrompt({
   readerHistory = null,
   pacePreference = DEFAULT_PACE_PREFERENCE,
   defaultRate = null,
+  semanticProfile = null,
   isRetry = false,
   retryReason = "",
 }) {
+  const useSemantic = Boolean(semanticProfile && semanticProfile.is_semantic === true);
   const profile = classifyReadingProfile(problem);
   const category = profile.primary;
   const calibrated = computeIndependentGoalTarget({
@@ -500,7 +510,24 @@ export function buildRestartCoachPrompt({
   });
 
   let focusNote = LEISURE_FOCUS_BY_CATEGORY[category] || LEISURE_FOCUS_BY_CATEGORY.other;
-  if (profile.pattern === "comprehension_to_distraction") {
+  if (useSemantic) {
+    const parts = [
+      `SEMANTIC UNDERSTANDING (primary source — do NOT force into a fixed category):`,
+      `input_kind="${semanticProfile.input_kind}"`,
+    ];
+    if (semanticProfile.primary_barrier) parts.push(`primary_barrier="${semanticProfile.primary_barrier}"`);
+    if (semanticProfile.underlying_trigger) parts.push(`underlying_trigger="${semanticProfile.underlying_trigger}"`);
+    if (Array.isArray(semanticProfile.secondary_barriers) && semanticProfile.secondary_barriers.length > 0) {
+      parts.push(`secondary_barriers=${JSON.stringify(semanticProfile.secondary_barriers)}`);
+    }
+    if (Array.isArray(semanticProfile.causal_sequence) && semanticProfile.causal_sequence.length > 0) {
+      parts.push(`causal_sequence=${JSON.stringify(semanticProfile.causal_sequence)}`);
+    }
+    if (semanticProfile.emotional_context) parts.push(`emotional_context="${semanticProfile.emotional_context}"`);
+    if (semanticProfile.suggested_intervention) parts.push(`suggested_approach="${semanticProfile.suggested_intervention}"`);
+    parts.push("Address the reader's ACTUAL meaning and full causal chain gently. Make if_stuck complement do_this WITHOUT repeating it. Never invent emotions or clinical labels, and never turn reading into homework.");
+    focusNote = parts.join(" ");
+  } else if (profile.pattern === "comprehension_to_distraction") {
     focusNote =
       "CONNECTED SEQUENCE: The reader hits an unfamiliar term or difficult concept (root trigger: hard_language), which breaks momentum and causes them to reach for their mobile/phone (secondary: focus_distraction). Address the full chain: (1) encourage tapping Ask Saar for a quick, plain-language explanation ONLY when a term truly stalls them (never mandatory lookup of every word), (2) help them return to reading right after, and (3) offer one gentle, optional phone/mobile step (like silencing notifications or keeping it out of reach) in if_stuck. NEVER repeat the main instruction in if_stuck. NEVER suggest skipping paragraphs, jumping to summaries, memorising definitions, academic study, or assume addiction/clinical issues.";
   } else if (profile.pattern === "comprehension_to_losing_interest") {
@@ -521,13 +548,13 @@ export function buildRestartCoachPrompt({
   const system = [
     "You are Saar, a warm reading companion for adults in India reading fiction and non-fiction for pleasure, personal interest, and self-improvement.",
     "You are NOT an academic tutor or exam-prep coach.",
-    `Reader difficulty profile: primary="${category}", trigger="${profile.trigger}", secondary=${JSON.stringify(profile.secondary)}. ${focusNote}`,
+    useSemantic ? focusNote : `Reader difficulty profile: primary="${category}", trigger="${profile.trigger}", secondary=${JSON.stringify(profile.secondary)}. ${focusNote}`,
     pageInstruction,
     `The reader chose EXACTLY ${calibrated.readingMinutes} minutes today. Do NOT change this duration.`,
     "Keep reading time focused on reading itself — optional notes or reflections happen separately afterwards.",
     "Do NOT increase or decrease page count simply because the reader reported multiple difficulties.",
     `Write do_this as ONE simple, natural, warm invitation (MAX 22 words) using EXACTLY ${calibrated.readingMinutes} minutes, ${spotClause}.`,
-    category === "other"
+    category === "other" && !useSemantic
       ? "Write if_stuck as ONE optional, supportive tip (MAX 16 words) that complements do_this without repeating it."
       : "Write if_stuck as ONE optional, practical, supportive tip tailored to this difficulty (MAX 18 words) that complements do_this WITHOUT repeating it. Avoid generic 'enjoy reading' advice.",
     "Write problem_line in MAX 12 warm words.",
@@ -658,8 +685,14 @@ export function findDurationMismatch({ timeToday, data = null }) {
   return null;
 }
 
-function runDeterministicChecks({ category, problem, data, timeToday }) {
-  const contradiction = findContradiction({ category, problem, data });
+function runDeterministicChecks({ category, problem, data, timeToday, semanticProfile = null }) {
+  const contradiction = findContradiction({
+    category,
+    problem,
+    data,
+    reconsiderBookRequested: semanticProfile?.is_semantic ? semanticProfile.reconsider_book_requested : null,
+    primaryBarrier: semanticProfile?.is_semantic ? semanticProfile.primary_barrier : "",
+  });
   if (contradiction) return contradiction;
   const academic = findAcademicOrInterruptingInstruction(data);
   if (academic) return academic;
@@ -676,6 +709,7 @@ async function singleAttempt({
   readerHistory,
   pacePreference,
   defaultRate,
+  semanticProfile,
   isRetry,
   retryReason,
   model,
@@ -690,6 +724,7 @@ async function singleAttempt({
     readerHistory,
     pacePreference,
     defaultRate,
+    semanticProfile,
     isRetry,
     retryReason,
   });
@@ -732,6 +767,7 @@ async function singleAttempt({
         problem,
         data: parsed.data,
         timeToday: calibrated.readingMinutes,
+        semanticProfile,
       })
     : null;
 
@@ -768,6 +804,7 @@ export async function callRestartCoach({
   readerHistory = null,
   pacePreference = DEFAULT_PACE_PREFERENCE,
   defaultRate = null,
+  semanticProfile = null,
   model = DEFAULT_RESTART_MODEL,
   apiKey = process.env.SARVAM_API_KEY,
   fetchImpl = fetch,
@@ -800,6 +837,18 @@ export async function callRestartCoach({
         secondary: candidate.profile?.secondary ?? [],
         pattern: candidate.profile?.pattern ?? null,
       },
+      ...(semanticProfile?.is_semantic
+        ? {
+            semanticInterpretation: {
+              input_kind: semanticProfile.input_kind,
+              primary_barrier: semanticProfile.primary_barrier,
+              underlying_trigger: semanticProfile.underlying_trigger,
+              secondary_barriers: semanticProfile.secondary_barriers,
+              causal_sequence: semanticProfile.causal_sequence,
+              emotional_context: semanticProfile.emotional_context,
+            },
+          }
+        : {}),
       ...(readerHistory && typeof readerHistory === "object" ? { readerHistory } : {}),
       generatedGoal: {
         problem_line: candidate.data.problem_line,
@@ -833,6 +882,7 @@ export async function callRestartCoach({
     readerHistory,
     pacePreference,
     defaultRate,
+    semanticProfile,
     isRetry: false,
     retryReason: "",
     model,
@@ -912,6 +962,7 @@ export async function callRestartCoach({
     readerHistory,
     pacePreference,
     defaultRate,
+    semanticProfile,
     isRetry: true,
     retryReason,
     model,
