@@ -23,6 +23,7 @@ export function buildRestartCoachPrompt({
   stoppingSpot = "",
   timeToday,
   problem = "",
+  readerHistory = null,
   strategies = [],
   isRetry = false,
 }) {
@@ -32,11 +33,15 @@ export function buildRestartCoachPrompt({
         .map((s) => `[${s.title} — ${s.source}]: ${s.guidance}`)
         .join(" | ")}`
     : "";
+  const historyNote = readerHistory && typeof readerHistory === "object"
+    ? "Consider readerHistory (previous session pace, weekly return frequency, paused/abandoned/completed books, and current progress). When someone has paused/abandoned books before or has a low weekly return count, favor smaller, repeatable sessions over ambitious targets."
+    : "";
   const system = [
     "You are Saar, a calm reading helper for adults in India restarting an unfinished book.",
     "Use simple, everyday words. Be concise, warm, and genuinely specific to the reader's EXACT problem.",
     `Use the reader's exact book title, stopping place, problem, and chosen time (${timeToday} minutes).`,
     `Choose target_pages (integer between 1 and ${maxPages}) sized to real human capability — what a real person with this exact problem, energy, and focus can calmly finish and understand in ${timeToday} minutes (smaller when friction is high, never pushing for speed or volume).`,
+    historyNote,
     "Reason directly from whatever problem the reader wrote — it could be anything (environment, emotions, energy, focus, language, memory, social life, perfectionism, schedule, or anything unexpected). Never force it into a preset category.",
     strategyContext,
     "Write do_this as ONE calm, short step (MAX 20 words, 1-2 lines). Never write a paragraph.",
@@ -61,6 +66,7 @@ export function buildRestartCoachPrompt({
     where: stoppingSpot || "where you stopped",
     minutesToday: timeToday,
     problem: problem || "hard to get started",
+    ...(readerHistory && typeof readerHistory === "object" ? { readerHistory } : {}),
   });
 
   return { system, user };
@@ -121,8 +127,8 @@ export function parseCoachJson(rawText, { timeToday = 5 } = {}) {
   };
 }
 
-async function singleAttempt({ title, stoppingSpot, timeToday, problem, strategies, isRetry, model, apiKey }) {
-  const { system, user } = buildRestartCoachPrompt({ title, stoppingSpot, timeToday, problem, strategies, isRetry });
+async function singleAttempt({ title, stoppingSpot, timeToday, problem, readerHistory, strategies, isRetry, model, apiKey }) {
+  const { system, user } = buildRestartCoachPrompt({ title, stoppingSpot, timeToday, problem, readerHistory, strategies, isRetry });
   const startMs = Date.now();
   const res = await fetch(SARVAM_ENDPOINT, {
     method: "POST",
@@ -163,6 +169,7 @@ export async function callRestartCoach({
   stoppingSpot = "",
   timeToday,
   problem = "",
+  readerHistory = null,
   model = DEFAULT_RESTART_MODEL,
   apiKey = process.env.SARVAM_API_KEY,
 }) {
@@ -184,6 +191,7 @@ export async function callRestartCoach({
     stoppingSpot,
     timeToday: Number(timeToday),
     problem,
+    readerHistory,
     strategies: rag.strategies,
     isRetry: false,
     model,
@@ -206,6 +214,7 @@ export async function callRestartCoach({
     stoppingSpot,
     timeToday: Number(timeToday),
     problem,
+    readerHistory,
     strategies: rag.strategies,
     isRetry: true,
     model,

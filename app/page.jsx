@@ -4695,31 +4695,66 @@ export default function SaarApp() {
           return (
             <section style={s.block}>
               <p style={s.stepLabel}>3 of 3 · Today&apos;s time</p>
-              <h1 style={s.heading}>How much time do you have today?</h1>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
-                {TIME_PRESETS.map((m) => {
-                  const selected = !restartShowOtherTime && activeMinutes === m;
+              <h1 style={s.heading}>How much time can you realistically give reading today?</h1>
+              <p style={{ margin: "-8px 0 14px", fontSize: 14, color: MUTED, lineHeight: 1.45 }}>
+                Choose what feels manageable. You can always adjust your goal.
+              </p>
+
+              <div style={{ display: "grid", gap: 10 }}>
+                {[
+                  { value: 5, label: "5 min", sub: "A little time" },
+                  { value: 15, label: "15 min", sub: "A short session" },
+                  { value: 30, label: "30 min", sub: "More time today" },
+                ].map((opt) => {
+                  const selected = !restartShowOtherTime && activeMinutes === opt.value;
                   return (
                     <button
-                      key={m}
+                      key={opt.value}
                       type="button"
                       onClick={() => {
                         setRestartShowOtherTime(false);
-                        setRestartTimeToday(m);
+                        setRestartTimeToday(opt.value);
                         setRestartCustomTime("");
                       }}
                       style={{
-                        ...s.dismissBtn,
-                        minHeight: 50,
-                        borderRadius: 12,
-                        fontSize: 15,
-                        fontWeight: 600,
+                        width: "100%",
+                        padding: "13px 15px",
+                        borderRadius: 14,
+                        borderWidth: 1.5,
+                        borderStyle: "solid",
                         borderColor: selected ? MARIGOLD : BORDER,
                         background: selected ? MARIGOLD_SOFT : CARD,
-                        color: selected ? MARIGOLD : INK,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        textAlign: "left",
+                        cursor: "pointer",
+                        boxShadow: selected ? "0 2px 8px rgba(154, 91, 14, 0.1)" : "0 1px 2px rgba(46, 33, 18, 0.04)",
                       }}
                     >
-                      {m} min
+                      <div>
+                        <p style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: selected ? MARIGOLD : INK }}>
+                          {opt.label}
+                        </p>
+                        <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED }}>
+                          {opt.sub}
+                        </p>
+                      </div>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 20,
+                          height: 20,
+                          borderRadius: "50%",
+                          borderWidth: 2,
+                          borderStyle: "solid",
+                          borderColor: selected ? MARIGOLD : BORDER,
+                          background: selected ? MARIGOLD : "transparent",
+                          boxShadow: selected ? "inset 0 0 0 4px #fdf0d5" : "none",
+                          flexShrink: 0,
+                        }}
+                      />
                     </button>
                   );
                 })}
@@ -4730,17 +4765,44 @@ export default function SaarApp() {
                     if (!restartCustomTime) setRestartCustomTime(String(activeMinutes));
                   }}
                   style={{
-                    ...s.dismissBtn,
-                    minHeight: 50,
-                    borderRadius: 12,
-                    fontSize: 15,
-                    fontWeight: 600,
+                    width: "100%",
+                    padding: "13px 15px",
+                    borderRadius: 14,
+                    borderWidth: 1.5,
+                    borderStyle: "solid",
                     borderColor: restartShowOtherTime ? MARIGOLD : BORDER,
                     background: restartShowOtherTime ? MARIGOLD_SOFT : CARD,
-                    color: restartShowOtherTime ? MARIGOLD : INK,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    textAlign: "left",
+                    cursor: "pointer",
+                    boxShadow: restartShowOtherTime ? "0 2px 8px rgba(154, 91, 14, 0.1)" : "0 1px 2px rgba(46, 33, 18, 0.04)",
                   }}
                 >
-                  Other
+                  <div>
+                    <p style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: restartShowOtherTime ? MARIGOLD : INK }}>
+                      Other
+                    </p>
+                    <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED }}>
+                      Set your own time
+                    </p>
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 20,
+                      height: 20,
+                      borderRadius: "50%",
+                      borderWidth: 2,
+                      borderStyle: "solid",
+                      borderColor: restartShowOtherTime ? MARIGOLD : BORDER,
+                      background: restartShowOtherTime ? MARIGOLD : "transparent",
+                      boxShadow: restartShowOtherTime ? "inset 0 0 0 4px #fdf0d5" : "none",
+                      flexShrink: 0,
+                    }}
+                  />
                 </button>
               </div>
 
@@ -4765,8 +4827,8 @@ export default function SaarApp() {
                 </div>
               )}
 
-              <p style={{ margin: "14px 0 0", fontSize: 14, color: MUTED }}>
-                Saar will pick a gentle page goal for your <strong style={{ color: INK }}>{activeMinutes} min</strong> based on what you shared.
+              <p style={{ margin: "14px 0 0", fontSize: 13.5, color: MUTED, lineHeight: 1.45 }}>
+                Your reading goal will consider your available time, current progress and reading pace.
               </p>
 
               {nextPreset && (
@@ -4824,6 +4886,21 @@ export default function SaarApp() {
                     setCoachResult(null);
                     setScreen("restart_done");
                     try {
+                      const matchingBook = shelf.find(
+                        (b) =>
+                          (restartEditingId && b.book_id === restartEditingId) ||
+                          (cleanTitle.trim() && String(b.title || "").toLowerCase() === cleanTitle.trim().toLowerCase())
+                      );
+                      const readerHistory = {
+                        daysReadThisWeek,
+                        totalDaysRead,
+                        usualMinutes: Number(dailyMinutes) || 15,
+                        activeBooks: shelf.filter((b) => b.status === "reading").length,
+                        pausedBooks: shelf.filter((b) => b.status === "paused").length,
+                        abandonedBooks: shelf.filter((b) => b.status === "abandoned").length,
+                        completedBooks: shelf.filter((b) => b.status === "completed").length,
+                        currentPage: Number(matchingBook?.current_page) || 0,
+                      };
                       const res = await fetch("/api/restart-coach", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
@@ -4832,6 +4909,7 @@ export default function SaarApp() {
                           stoppingSpot: cleanSpot.trim(),
                           timeToday: activeMinutes,
                           problem: cleanProblem.trim(),
+                          readerHistory,
                         }),
                       });
                       const data = await res.json().catch(() => ({}));
@@ -4887,7 +4965,7 @@ export default function SaarApp() {
                   }}
                   style={{ ...s.primaryBtn, flex: 1 }}
                 >
-                  Start with {activeMinutes} min
+                  Start reading
                 </button>
               </div>
             </section>

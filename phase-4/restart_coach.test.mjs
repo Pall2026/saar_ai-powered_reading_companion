@@ -73,3 +73,15 @@ test("retrieveStrategiesLexical returns relevant research-backed strategies", ()
   assert.ok(system.includes("Environment Design"));
   assert.ok(system.includes("American Psychological Association"));
 });
+
+test("buildRestartCoachPrompt includes readerHistory when provided", () => {
+  const { system, user } = buildRestartCoachPrompt({
+    title: "The Lean Startup",
+    stoppingSpot: "chapter 4",
+    timeToday: 15,
+    problem: "hard to stay consistent",
+    readerHistory: { daysReadThisWeek: 1, abandonedBooks: 2, pausedBooks: 1, usualMinutes: 5 },
+  });
+  assert.ok(system.includes("readerHistory"));
+  assert.ok(user.includes("\"abandonedBooks\":2"));
+});

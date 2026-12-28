@@ -45,7 +45,7 @@ export async function POST(req) {
     userId = null;
   }
 
-  const { title = "", stoppingSpot = "", timeToday = null, problem = "" } = (await req.json()) ?? {};
+  const { title = "", stoppingSpot = "", timeToday = null, problem = "", readerHistory = null } = (await req.json()) ?? {};
 
   const piiTitle = filterPii(title);
   const piiSpot = filterPii(stoppingSpot);
@@ -110,6 +110,7 @@ export async function POST(req) {
       stoppingSpot: piiSpot.sanitized,
       timeToday: parsedTime,
       problem: piiProblem.sanitized,
+      readerHistory: readerHistory && typeof readerHistory === "object" ? readerHistory : null,
     });
 
     if (dbReady) {
