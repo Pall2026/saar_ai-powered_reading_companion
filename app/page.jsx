@@ -511,6 +511,7 @@ export default function SaarApp() {
   const [explainError, setExplainError] = useState(null);
   const [explainDone, setExplainDone] = useState(false);
   const [explainSheetOpen, setExplainSheetOpen] = useState(false);
+  const [showIfStuckTip, setShowIfStuckTip] = useState(false);
   const [askExpanded, setAskExpanded] = useState(false);
   const [askMessages, setAskMessages] = useState([]);
   const [askPhotoLoading, setAskPhotoLoading] = useState(false);
@@ -4817,6 +4818,7 @@ export default function SaarApp() {
                     setRestartOther(cleanProblem);
                     setFollowupDraft("");
                     setPushbackDraft("");
+                    setShowIfStuckTip(false);
                     const basePages = estimatePagesFromMinutes(activeMinutes);
                     setCoachLoading(true);
                     setCoachResult(null);
@@ -5212,26 +5214,50 @@ export default function SaarApp() {
                       )}
                     </div>
 
-                    <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.5, color: INK }}>
-                      {coachResult.do_this || "Take it slowly — pause or take a break whenever you need one."}
+                    <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.48, color: INK }}>
+                      {coachResult.do_this || "Take it slowly — pause whenever you need a break."}
                     </p>
 
                     {coachResult.if_stuck && (
-                      <div
-                        style={{
-                          marginTop: 10,
-                          padding: "8px 11px",
-                          borderRadius: 10,
-                          background: "rgba(255, 253, 248, 0.72)",
-                          borderWidth: 1,
-                          borderStyle: "solid",
-                          borderColor: "rgba(154, 91, 14, 0.16)",
-                          fontSize: 12.5,
-                          lineHeight: 1.45,
-                          color: MUTED,
-                        }}
-                      >
-                        <strong style={{ color: MARIGOLD }}>If stuck:</strong> {coachResult.if_stuck}
+                      <div style={{ marginTop: 10 }}>
+                        <button
+                          type="button"
+                          onClick={() => setShowIfStuckTip((v) => !v)}
+                          aria-expanded={showIfStuckTip}
+                          style={{
+                            borderWidth: 0,
+                            background: "transparent",
+                            padding: 0,
+                            color: MARIGOLD,
+                            fontSize: 12.5,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                          }}
+                        >
+                          <span>{showIfStuckTip ? "Hide tip" : "If you get stuck"}</span>
+                          <span aria-hidden="true" style={{ fontSize: 11 }}>{showIfStuckTip ? "▴" : "▾"}</span>
+                        </button>
+                        {showIfStuckTip && (
+                          <div
+                            style={{
+                              marginTop: 7,
+                              padding: "8px 11px",
+                              borderRadius: 10,
+                              background: "rgba(255, 253, 248, 0.8)",
+                              borderWidth: 1,
+                              borderStyle: "solid",
+                              borderColor: "rgba(154, 91, 14, 0.16)",
+                              fontSize: 12.5,
+                              lineHeight: 1.45,
+                              color: MUTED,
+                            }}
+                          >
+                            {coachResult.if_stuck}
+                          </div>
+                        )}
                       </div>
                     )}
 
