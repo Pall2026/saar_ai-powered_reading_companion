@@ -4,7 +4,13 @@ import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress, EMERGENCY_NUMBER, TELE_MANAS_NUMBER } from "../../../phase-2/distress_filter.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
-import { callRestartCoach } from "../../../phase-3/restart_coach.mjs";
+import {
+  callRestartCoach,
+  classifyReadingDifficulty,
+  computeIndependentGoalTarget,
+  makeWarmLeisureFallback,
+  normalizePacePreference,
+} from "../../../phase-3/restart_coach.mjs";
 import {
   checkSpendCap,
   hashAnonIdentifier,
@@ -20,18 +26,26 @@ function getAnonKey(req) {
   return hashAnonIdentifier(`${forwarded || "local"}::${ua}`);
 }
 
-function makeFallback(title, stoppingSpot, timeToday) {
-  const place = stoppingSpot || "where you stopped";
-  const mins = Number(timeToday) > 0 ? Number(timeToday) : 5;
+function makeFallback(title, stoppingSpot, timeToday, problem = "", pacePreference = "comfortable", defaultRate = null, readerHistory = null) {
+  const category = classifyReadingDifficulty(problem);
+  const calibrated = computeIndependentGoalTarget({
+    timeToday,
+    category,
+    readerHistory,
+    stoppingSpot,
+    pacePreference,
+    defaultRate,
+  });
   return {
     fallback: true,
     fallbackNotice: "AI is unavailable right now — here is a simple step instead.",
-    problem_line: `Getting started on ${title || "your book"}.`,
-    do_this: `Open ${title || "your book"} to ${place} and read 2 pages.`,
-    if_stuck: "Read one paragraph slowly, then skip ahead to the next one.",
-    done_when: `You finish 2 pages or ${mins} minutes pass.`,
-    hard_language: false,
-    distress: false,
+    ...makeWarmLeisureFallback({
+      title,
+      stoppingSpot,
+      timeToday,
+      category,
+      targetPages: calibrated.targetPages,
+    }),
   };
 }
 
@@ -45,7 +59,22 @@ export async function POST(req) {
     userId = null;
   }
 
-  const { title = "", stoppingSpot = "", timeToday = null, problem = "", readerHistory = null } = (await req.json()) ?? {};
+  const {
+    title = "",
+    stoppingSpot = "",
+    timeToday = null,
+    problem = "",
+    readerHistory = null,
+    pacePreference = "comfortable",
+    defaultRate = null,
+  } = (await req.json()) ?? {};
+  const safePace = normalizePacePreference(pacePreference);
+  const parsedDefaultRate = Number(defaultRate);
+  const safeDefaultRate =
+    Number.isFinite(parsedDefaultRate) && parsedDefaultRate > 0.05 && parsedDefaultRate <= 3
+      ? parsedDefaultRate
+      : null;
+  const safeHistory = readerHistory && typeof readerHistory === "object" ? readerHistory : null;
 
   const piiTitle = filterPii(title);
   const piiSpot = filterPii(stoppingSpot);
@@ -72,7 +101,10 @@ export async function POST(req) {
   }
 
   if (!process.env.SARVAM_API_KEY) {
-    return NextResponse.json({ ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime), tokensUsed: { prompt: 0, completion: 0 } });
+    return NextResponse.json({
+      ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime, piiProblem.sanitized, safePace, safeDefaultRate, safeHistory),
+      tokensUsed: { prompt: 0, completion: 0 },
+    });
   }
 
   let dbReady = false;
@@ -93,7 +125,7 @@ export async function POST(req) {
       if (!capCheck.allowed) {
         console.warn("[restart-coach] reason=cap_reached", { scope: capCheck.reason, callerTokensToday, globalTokensToday });
         return NextResponse.json({
-          ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
+          ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime, piiProblem.sanitized, safePace, safeDefaultRate, safeHistory),
           fallbackNotice: "Daily AI limit reached — here is a simple step instead.",
           tokensUsed: { prompt: 0, completion: 0 },
         });
@@ -110,7 +142,9 @@ export async function POST(req) {
       stoppingSpot: piiSpot.sanitized,
       timeToday: parsedTime,
       problem: piiProblem.sanitized,
-      readerHistory: readerHistory && typeof readerHistory === "object" ? readerHistory : null,
+      readerHistory: safeHistory,
+      pacePreference: safePace,
+      defaultRate: safeDefaultRate,
     });
 
     if (dbReady) {
@@ -141,7 +175,7 @@ export async function POST(req) {
     if (!coach.valid) {
       console.warn("[restart-coach] reason=invalid_reply", { error: coach.error, retried: coach.retried });
       return NextResponse.json({
-        ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
+        ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime, piiProblem.sanitized, safePace, safeDefaultRate, safeHistory),
         tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
       });
     }
@@ -169,7 +203,7 @@ export async function POST(req) {
     const reason = aiErr?.name === "AbortError" ? "timeout" : "sarvam_error";
     console.error("[restart-coach] reason=" + reason, { status: aiErr?.message?.match(/HTTP (\d+)/)?.[1] ?? null });
     return NextResponse.json({
-      ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime),
+      ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime, piiProblem.sanitized, safePace, safeDefaultRate, safeHistory),
       tokensUsed: { prompt: 0, completion: 0 },
     });
   }

@@ -491,6 +491,7 @@ export default function SaarApp() {
   const [restartSpot, setRestartSpot] = useState("");
   const [restartOther, setRestartOther] = useState("");
   const [restartTimeToday, setRestartTimeToday] = useState(5);
+  const [readingPace, setReadingPace] = useState("comfortable");
   const [restartCustomTime, setRestartCustomTime] = useState("");
   const [restartShowOtherTime, setRestartShowOtherTime] = useState(false);
   const [restartSavedBookId, setRestartSavedBookId] = useState(null);
@@ -4827,6 +4828,44 @@ export default function SaarApp() {
                 </div>
               )}
 
+              <div style={{ marginTop: 16 }}>
+                <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 700, color: MUTED, letterSpacing: "0.02em" }}>
+                  Comfortable reading pace
+                </p>
+                <div role="radiogroup" aria-label="Reading pace" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+                  {[
+                    { value: "slow", label: "Slow" },
+                    { value: "comfortable", label: "Comfortable" },
+                    { value: "brisk", label: "Brisk" },
+                  ].map((paceOpt) => {
+                    const isPaceSelected = readingPace === paceOpt.value;
+                    return (
+                      <button
+                        key={paceOpt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={isPaceSelected}
+                        onClick={() => setReadingPace(paceOpt.value)}
+                        style={{
+                          padding: "9px 8px",
+                          borderRadius: 12,
+                          borderWidth: 1.5,
+                          borderStyle: "solid",
+                          borderColor: isPaceSelected ? MARIGOLD : BORDER,
+                          background: isPaceSelected ? MARIGOLD_SOFT : CARD,
+                          color: isPaceSelected ? MARIGOLD : INK,
+                          fontSize: 13,
+                          fontWeight: isPaceSelected ? 700 : 500,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {paceOpt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <p style={{ margin: "14px 0 0", fontSize: 13.5, color: MUTED, lineHeight: 1.45 }}>
                 Your reading goal will consider your available time, current progress and reading pace.
               </p>
@@ -4910,6 +4949,7 @@ export default function SaarApp() {
                           timeToday: activeMinutes,
                           problem: cleanProblem.trim(),
                           readerHistory,
+                          pacePreference: readingPace,
                         }),
                       });
                       const data = await res.json().catch(() => ({}));
@@ -4922,39 +4962,56 @@ export default function SaarApp() {
                         setScreen("results");
                         return;
                       }
-                      const tailoredPages =
-                        Number.isFinite(Number(data.target_pages)) && Number(data.target_pages) >= 1
-                          ? Math.max(1, Math.min(basePages, Math.round(Number(data.target_pages))))
-                          : basePages;
+                      const hasServerTargetPages =
+                        data.target_pages !== null &&
+                        data.target_pages !== undefined &&
+                        Number.isFinite(Number(data.target_pages)) &&
+                        Number(data.target_pages) >= 1;
+                      const tailoredPages = hasServerTargetPages
+                        ? Math.max(1, Math.round(Number(data.target_pages)))
+                        : null;
                       if (res.ok && data.do_this) {
                         setCoachResult({ ...data, target_pages: tailoredPages });
                       } else {
                         setCoachResult({
-                          problem_line: cleanProblem.trim() || "Getting started again.",
-                          do_this: `Open ${cleanTitle.trim() || "your book"} to ${cleanSpot.trim() || "where you stopped"} and read ${basePages} ${basePages === 1 ? "page" : "pages"}.`,
-                          if_stuck: "Read just the first 2 lines and see if you want to keep going.",
-                          done_when: `Stop after ${activeMinutes} min.`,
-                          target_pages: basePages,
+                          problem_line: cleanProblem.trim() || "Getting back into your book calmly.",
+                          do_this: cleanSpot.trim()
+                            ? `Continue reading ${cleanTitle.trim() || "your book"} from ${cleanSpot.trim()} for the next ${activeMinutes} minutes at your own pace.`
+                            : `Spend ${activeMinutes} minutes with ${cleanTitle.trim() || "your book"} today. Stop wherever feels natural.`,
+                          if_stuck: "No need to rush. Enjoy the reading at your own pace.",
+                          done_when: `Stop whenever ${activeMinutes} minutes feel right.`,
+                          target_pages: null,
                           hard_language: false,
                           distress: false,
                           fallback: true,
                         });
                       }
                       if (user && restartSavedBookId) {
-                        await handleGoalAction(
-                          { book_id: restartSavedBookId },
-                          "upsert",
-                          "pages",
-                          tailoredPages
-                        );
+                        if (tailoredPages !== null) {
+                          await handleGoalAction(
+                            { book_id: restartSavedBookId },
+                            "upsert",
+                            "pages",
+                            tailoredPages
+                          );
+                        } else {
+                          await handleGoalAction(
+                            { book_id: restartSavedBookId },
+                            "upsert",
+                            "minutes",
+                            activeMinutes
+                          );
+                        }
                       }
                     } catch {
                       setCoachResult({
-                        problem_line: cleanProblem.trim() || "Getting started again.",
-                        do_this: `Open ${cleanTitle.trim() || "your book"} to ${cleanSpot.trim() || "where you stopped"} and read ${basePages} ${basePages === 1 ? "page" : "pages"}.`,
-                        if_stuck: "Read just the first 2 lines and see if you want to keep going.",
-                        done_when: `Stop after ${activeMinutes} min.`,
-                        target_pages: basePages,
+                        problem_line: cleanProblem.trim() || "Getting back into your book calmly.",
+                        do_this: cleanSpot.trim()
+                          ? `Continue reading ${cleanTitle.trim() || "your book"} from ${cleanSpot.trim()} for the next ${activeMinutes} minutes at your own pace.`
+                          : `Spend ${activeMinutes} minutes with ${cleanTitle.trim() || "your book"} today. Stop wherever feels natural.`,
+                        if_stuck: "No need to rush. Enjoy the reading at your own pace.",
+                        done_when: `Stop whenever ${activeMinutes} minutes feel right.`,
+                        target_pages: null,
                         hard_language: false,
                         distress: false,
                         fallback: true,
@@ -5063,14 +5120,16 @@ export default function SaarApp() {
         {/* RESTART RESULT — Notion/Google/Sarvam-crafted Your reading goal screen */}
         {screen === "restart_done" && (() => {
           const goalMins = Number(restartTimeToday) || 5;
+          const hasPageTarget =
+            coachResult?.target_pages !== null &&
+            coachResult?.target_pages !== undefined &&
+            Number.isFinite(Number(coachResult?.target_pages)) &&
+            Number(coachResult?.target_pages) >= 1;
+          const goalPages = hasPageTarget ? Math.max(1, Math.round(Number(coachResult.target_pages))) : null;
           const baseGoalPages = estimatePagesFromMinutes(goalMins);
-          const aiTargetPages =
-            Number.isFinite(Number(coachResult?.target_pages)) && Number(coachResult?.target_pages) >= 1
-              ? Math.max(1, Math.min(baseGoalPages, Math.round(Number(coachResult.target_pages))))
-              : null;
-          const goalPages = aiTargetPages ?? baseGoalPages;
-          const isTailoredPace = goalPages < baseGoalPages || Boolean(coachResult?.hard_language);
-          const donePages = restartDoneToday ? goalPages : 0;
+          const isTailoredPace = (goalPages !== null && goalPages !== baseGoalPages) || Boolean(coachResult?.hard_language);
+          const donePages = goalPages !== null && restartDoneToday ? goalPages : 0;
+          const doneMins = restartDoneToday ? goalMins : 0;
           const progressPctGoal = restartDoneToday ? 100 : 0;
           const qWords = quoteDraft.trim() ? quoteDraft.trim().split(/\s+/).filter(Boolean).length : 0;
           const qOver = qWords > 100;
@@ -5237,7 +5296,9 @@ export default function SaarApp() {
                           whiteSpace: "nowrap",
                         }}
                       >
-                        {donePages} / {goalPages} pages
+                        {goalPages !== null
+                          ? `${donePages} / ${goalPages} ${goalPages === 1 ? "page" : "pages"}`
+                          : `${doneMins} / ${goalMins} min`}
                       </span>
                     </div>
 
@@ -5252,7 +5313,9 @@ export default function SaarApp() {
                           letterSpacing: "-0.02em",
                         }}
                       >
-                        {goalPages} {goalPages === 1 ? "page" : "pages"}
+                        {goalPages !== null
+                          ? `${goalPages} ${goalPages === 1 ? "page" : "pages"}`
+                          : `${goalMins} min`}
                       </span>
                       <span
                         style={{

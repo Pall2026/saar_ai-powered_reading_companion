@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   alignDoThisPageCount,
   buildRestartCoachPrompt,
@@ -8,8 +10,12 @@ import {
   classifyReadingDifficulty,
   computeIndependentGoalTarget,
   computeMaxRealisticPages,
+  DIFFICULTY_CATEGORIES,
   findAcademicOrInterruptingInstruction,
   findContradiction,
+  makeWarmLeisureFallback,
+  normalizePacePreference,
+  PACE_PREFERENCE_RATES,
   parseCoachJson,
   SAFE_OPTIONAL_TIPS,
 } from "../phase-3/restart_coach.mjs";
@@ -223,7 +229,7 @@ test("callRestartCoach uses safe warm fallback when Prism fails twice", async ()
   assert.equal(res.fallback, true);
   assert.equal(res.retried, true);
   assert.match(res.data.do_this, /Atomic Habits/);
-  assert.match(res.data.do_this, /15 minutes/);
+  assert.match(res.data.do_this, /15[- ]minutes?/);
 });
 
 test("Modification 1: Prism unavailable keeps a deterministically valid goal with safe optional tip", async () => {
@@ -343,4 +349,108 @@ test("Modification 3: repeated-generation consistency (5 runs on identical profi
     assert.equal(findAcademicOrInterruptingInstruction(r.data), null);
     assert.ok(r.data.target_pages >= 1 && r.data.target_pages <= 5);
   }
+});
+
+test("adjustable pace preferences (Slow, Comfortable, Brisk) and custom defaultRate calibrate targets without changing classification", () => {
+  assert.equal(normalizePacePreference(undefined), "comfortable");
+  assert.equal(normalizePacePreference("unknown"), "comfortable");
+  assert.equal(normalizePacePreference("SLOW"), "slow");
+  assert.equal(normalizePacePreference("brisk"), "brisk");
+
+  const slow = computeIndependentGoalTarget({ timeToday: 20, category: "lack_of_time", stoppingSpot: "chapter 2", pacePreference: "slow" });
+  const comfortable = computeIndependentGoalTarget({ timeToday: 20, category: "lack_of_time", stoppingSpot: "chapter 2", pacePreference: "comfortable" });
+  const brisk = computeIndependentGoalTarget({ timeToday: 20, category: "lack_of_time", stoppingSpot: "chapter 2", pacePreference: "brisk" });
+
+  assert.equal(slow.rateUsed, PACE_PREFERENCE_RATES.slow);
+  assert.equal(comfortable.rateUsed, PACE_PREFERENCE_RATES.comfortable);
+  assert.equal(brisk.rateUsed, PACE_PREFERENCE_RATES.brisk);
+  assert.ok(slow.targetPages < comfortable.targetPages);
+  assert.ok(comfortable.targetPages < brisk.targetPages);
+
+  // Optional defaultRate overrides preset without altering difficulty classification
+  const custom = computeIndependentGoalTarget({
+    timeToday: 20,
+    category: "book_switching",
+    stoppingSpot: "chapter 3",
+    pacePreference: "slow",
+    defaultRate: 0.55,
+  });
+  assert.equal(custom.paceSource, "adjusted_default");
+  assert.equal(custom.targetPages, 11);
+  assert.equal(classifyReadingDifficulty("I keep switching between books"), "book_switching");
+
+  // Faster measured reader is NOT artificially capped down to default comfortable/basePages rate
+  const fastReader = computeIndependentGoalTarget({
+    timeToday: 10,
+    category: "lack_of_time",
+    readerHistory: { pagesPerMinute: 1.2, currentPage: 50 },
+    stoppingSpot: "page 50",
+    pacePreference: "slow",
+  });
+  assert.equal(fastReader.paceSource, "reader_history");
+  assert.equal(fastReader.targetPages, 12);
+});
+
+test("time-only goals remain target_pages: null in coach parsing, fallback, and UI", () => {
+  const parsed = parseCoachJson(JSON.stringify({
+    difficulty_category: "not_returning",
+    problem_line: "Making tomorrow easy.",
+    do_this: "Spend 15 minutes with your book today, then bookmark your spot.",
+    if_stuck: SAFE_OPTIONAL_TIPS.not_returning,
+    done_when: "Stop after 15 minutes and mark your spot.",
+    target_pages: 9,
+    distress: false,
+  }), { timeToday: 15, category: "not_returning", stoppingSpot: "" });
+  assert.equal(parsed.data.target_pages, null);
+
+  const fb = makeWarmLeisureFallback({
+    title: "Malgudi Days",
+    stoppingSpot: "",
+    timeToday: 15,
+    category: "not_returning",
+    targetPages: null,
+  });
+  assert.equal(fb.target_pages, null);
+
+  // Confirm app/page.jsx no longer replaces null target_pages with basePages or clamps faster readers
+  const pageSrc = fs.readFileSync(path.resolve("app/page.jsx"), "utf8");
+  assert.equal(pageSrc.includes("Math.min(basePages, Math.round(Number(data.target_pages)))"), false);
+  assert.equal(pageSrc.includes("Math.min(baseGoalPages, Math.round(Number(coachResult.target_pages)))"), false);
+  assert.ok(pageSrc.includes("pacePreference: readingPace"));
+});
+
+test("makeWarmLeisureFallback is category-specific, gives not_returning a restart cue, and has no academic instructions", () => {
+  const outputs = new Map();
+  for (const cat of DIFFICULTY_CATEGORIES) {
+    const fb = makeWarmLeisureFallback({
+      title: "The Lean Startup",
+      stoppingSpot: "chapter 4",
+      timeToday: 15,
+      category: cat,
+      targetPages: 5,
+    });
+    assert.equal(fb.difficulty_category, cat);
+    assert.equal(findAcademicOrInterruptingInstruction(fb), null, `Academic/interrupting text found in fallback for ${cat}`);
+    assert.equal(findContradiction({ category: cat, problem: cat === "book_switching" ? "I keep switching books" : "", data: fb }), null);
+    outputs.set(cat, fb);
+  }
+
+  // Distinct problem_line and do_this across core categories
+  assert.notEqual(outputs.get("not_returning").do_this, outputs.get("book_switching").do_this);
+  assert.notEqual(outputs.get("hard_language").do_this, outputs.get("lack_of_time").do_this);
+  assert.notEqual(outputs.get("overwhelmed").do_this, outputs.get("losing_interest").do_this);
+
+  // not_returning must include a concrete restart cue for tomorrow
+  const notRet = outputs.get("not_returning");
+  assert.match(`${notRet.do_this} ${notRet.if_stuck} ${notRet.done_when}`, /bookmark|reminder|mark your spot/i);
+  assert.match(`${notRet.do_this} ${notRet.if_stuck}`, /tomorrow/i);
+});
+
+test("route.js fallback paths (missing key, daily cap, Sarvam error) contain no academic or skip-ahead instructions", () => {
+  const routeSrc = fs.readFileSync(path.resolve("app/api/restart-coach/route.js"), "utf8");
+  assert.equal(/skip ahead/i.test(routeSrc), false);
+  assert.equal(/read one paragraph slowly/i.test(routeSrc), false);
+  assert.ok(routeSrc.includes("makeWarmLeisureFallback("));
+  assert.ok(routeSrc.includes("pacePreference: safePace"));
+  assert.ok(routeSrc.includes("defaultRate: safeDefaultRate"));
 });

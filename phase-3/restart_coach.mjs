@@ -26,14 +26,29 @@ export const DIFFICULTY_CATEGORIES = [
   "other",
 ];
 
+export const PACE_PREFERENCE_RATES = {
+  slow: 0.3,
+  comfortable: 0.45,
+  brisk: 0.7,
+};
+
+export const DEFAULT_PACE_PREFERENCE = "comfortable";
+
+export function normalizePacePreference(pacePreference = DEFAULT_PACE_PREFERENCE) {
+  const key = String(pacePreference || "").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(PACE_PREFERENCE_RATES, key)
+    ? key
+    : DEFAULT_PACE_PREFERENCE;
+}
+
 export const SAFE_OPTIONAL_TIPS = {
-  book_switching: "Staying with one book for even a few minutes keeps the story alive.",
-  not_returning: "Even a short visit today helps you stay connected to your book.",
-  losing_interest: "No need to rush. Give this session a calm try at your own pace.",
+  book_switching: "Stay with this one book today — even a few minutes keeps the thread alive.",
+  not_returning: "Before you close the book, bookmark your spot or jot a quick note so tomorrow's restart feels easy.",
+  losing_interest: "No need to force it. Give this stretch a calm, low-pressure try at your own pace.",
   hard_language: "Not sure about a word or line? Ask Saar whenever you like.",
   lack_of_time: "Even a few calm minutes with your book count today.",
-  overwhelmed: "There's no rush to finish fast — just enjoy today's small session.",
-  focus_distraction: "No pressure to read perfectly. Return gently whenever you drift.",
+  overwhelmed: "Focus only on today's small session — the rest of the book can wait.",
+  focus_distraction: "No pressure to read perfectly. Place your phone face down and return gently whenever you drift.",
   other: "No need to rush. Enjoy the reading at your own pace.",
 };
 
@@ -75,46 +90,62 @@ export function userWantsToReconsiderBook(problem = "") {
 
 /**
  * Independent reading-time calibration (does NOT rely on Prism).
- * - Uses reader's measured `pagesPerMinute` if available.
- * - Otherwise uses a conservative adjustable rate based on difficulty & history.
+ * - Uses reader's measured `pagesPerMinute` if available (not capped by default rate).
+ * - Otherwise uses an adjustable `defaultRate` or `pacePreference` ("slow" | "comfortable" | "brisk",
+ *   defaulting to "comfortable").
+ * - Pace preference ONLY calibrates the reading target; it never changes difficulty classification.
  * - Keeps reading time separate from optional note-taking/reflection time.
- * - Returns `targetPages: null` when insufficient reliable info exists (e.g. no stopping spot/page info
- *   and very short session), avoiding arbitrary page targets.
+ * - Returns `targetPages: null` when insufficient reliable info exists, avoiding arbitrary page targets.
  */
 export function computeIndependentGoalTarget({
   timeToday = 5,
   category = "other",
   readerHistory = null,
   stoppingSpot = "",
+  pacePreference = DEFAULT_PACE_PREFERENCE,
+  defaultRate = null,
 } = {}) {
   const mins = Math.max(1, Number(timeToday) || 5);
   const measuredRate = Number(readerHistory?.pagesPerMinute);
   const hasMeasuredPace = Number.isFinite(measuredRate) && measuredRate > 0.05 && measuredRate <= 3;
 
+  const normalizedPace = normalizePacePreference(pacePreference);
+  const customDefaultRate = Number(defaultRate);
+  const hasCustomDefault = Number.isFinite(customDefaultRate) && customDefaultRate > 0.05 && customDefaultRate <= 3;
+
   let rate;
+  let paceSource;
   if (hasMeasuredPace) {
     rate = measuredRate;
+    paceSource = "reader_history";
+  } else if (hasCustomDefault) {
+    rate = customDefaultRate;
+    paceSource = "adjusted_default";
   } else {
-    // Conservative leisure-reading defaults (pages/min)
-    rate = 0.45;
-    if (category === "hard_language" || category === "overwhelmed") rate = 0.3;
-    else if (category === "focus_distraction") rate = 0.35;
-    else if (category === "lack_of_time") rate = 0.5;
+    rate = PACE_PREFERENCE_RATES[normalizedPace];
+    // For the default "comfortable" preference, gently soften pace on heavy/dense categories
+    if (normalizedPace === DEFAULT_PACE_PREFERENCE) {
+      if (category === "hard_language" || category === "overwhelmed") rate = Math.min(rate, 0.3);
+      else if (category === "focus_distraction") rate = Math.min(rate, 0.35);
+    }
+    paceSource = "conservative_estimate";
   }
 
-  // Frequent pauses/abandons -> slightly gentler repeatable pace
+  // Frequent pauses/abandons -> slightly gentler repeatable pace when no measured or custom rate is set
   if (readerHistory && typeof readerHistory === "object") {
     const pausedOrAbandoned =
       (Number(readerHistory.pausedBooks) || 0) + (Number(readerHistory.abandonedBooks) || 0);
-    if (!hasMeasuredPace && (pausedOrAbandoned >= 2 || Number(readerHistory.daysReadThisWeek) === 0)) {
-      rate = Math.min(rate, 0.35);
+    if (!hasMeasuredPace && !hasCustomDefault && normalizedPace === DEFAULT_PACE_PREFERENCE) {
+      if (pausedOrAbandoned >= 2 || Number(readerHistory.daysReadThisWeek) === 0) {
+        rate = Math.min(rate, 0.35);
+      }
     }
   }
 
   // Determine if we have enough context for a page-based target vs a pure time-based goal
   const hasPageAnchor =
     Boolean(readerHistory?.currentPage > 0) ||
-    Boolean(measuredRate > 0) ||
+    Boolean(hasMeasuredPace) ||
     /\b(page|p\.|ch|chapter|part|story|section)\b/i.test(String(stoppingSpot || ""));
 
   const readingMinutes = mins;
@@ -124,6 +155,8 @@ export function computeIndependentGoalTarget({
       targetPages: null,
       maxPages: Math.max(1, Math.round(readingMinutes * rate)),
       paceSource: "time_only",
+      pacePreference: normalizedPace,
+      rateUsed: rate,
     };
   }
 
@@ -132,18 +165,48 @@ export function computeIndependentGoalTarget({
     readingMinutes,
     targetPages: maxPages,
     maxPages,
-    paceSource: hasMeasuredPace ? "reader_history" : "conservative_estimate",
+    paceSource,
+    pacePreference: normalizedPace,
+    rateUsed: rate,
   };
 }
 
-export function computeMaxRealisticPages({ timeToday = 5, category = "other", readerHistory = null }) {
-  return computeIndependentGoalTarget({ timeToday, category, readerHistory, stoppingSpot: "page 1" }).maxPages;
+export function computeMaxRealisticPages({
+  timeToday = 5,
+  category = "other",
+  readerHistory = null,
+  pacePreference = DEFAULT_PACE_PREFERENCE,
+  defaultRate = null,
+}) {
+  return computeIndependentGoalTarget({
+    timeToday,
+    category,
+    readerHistory,
+    stoppingSpot: "page 1",
+    pacePreference,
+    defaultRate,
+  }).maxPages;
 }
 
-export function clampTargetPages(rawPages, timeToday, { category = "other", readerHistory = null } = {}) {
+export function clampTargetPages(
+  rawPages,
+  timeToday,
+  {
+    category = "other",
+    readerHistory = null,
+    pacePreference = DEFAULT_PACE_PREFERENCE,
+    defaultRate = null,
+  } = {}
+) {
   const num = Number(rawPages);
   if (!Number.isFinite(num) || num <= 0) return null;
-  const maxForSituation = computeMaxRealisticPages({ timeToday, category, readerHistory });
+  const maxForSituation = computeMaxRealisticPages({
+    timeToday,
+    category,
+    readerHistory,
+    pacePreference,
+    defaultRate,
+  });
   return Math.max(1, Math.min(maxForSituation, Math.round(num)));
 }
 
@@ -203,7 +266,8 @@ export function alignDoThisPageCount(doThis = "", targetPages) {
 }
 
 /**
- * Warm, calm, natural fallback for leisure readers.
+ * Category-specific, warm, non-academic fallbacks for leisure readers.
+ * Never invents page numbers, chapters, or book details.
  */
 export function makeWarmLeisureFallback({
   title = "",
@@ -215,18 +279,72 @@ export function makeWarmLeisureFallback({
   const bookName = title.trim() || "your book";
   const mins = Math.max(1, Number(timeToday) || 5);
   const place = stoppingSpot.trim();
-  const doThis = place
-    ? `Continue reading ${bookName} from ${place} for the next ${mins} minutes at your own pace.`
-    : `Spend ${mins} minutes with ${bookName} today. Stop wherever feels natural.`;
+  const fromSpot = place ? ` from ${place}` : "";
+
+  const templates = {
+    book_switching: {
+      problem_line: "Staying with one book at a time.",
+      do_this: `Stay with ${bookName}${fromSpot} for the next ${mins} minutes at your own pace.`,
+      if_stuck: SAFE_OPTIONAL_TIPS.book_switching,
+      done_when: `Stop after ${mins} minutes with ${bookName}.`,
+    },
+    not_returning: {
+      problem_line: "Making it easy to return tomorrow.",
+      do_this: `Read ${bookName}${fromSpot} for ${mins} minutes today, then leave a bookmark or quick reminder for tomorrow.`,
+      if_stuck: SAFE_OPTIONAL_TIPS.not_returning,
+      done_when: `Stop after ${mins} minutes and mark your spot.`,
+    },
+    losing_interest: {
+      problem_line: "Giving this stretch a gentle, low-pressure try.",
+      do_this: `Spend ${mins} unhurried minutes with ${bookName}${fromSpot} and see how it feels today.`,
+      if_stuck: SAFE_OPTIONAL_TIPS.losing_interest,
+      done_when: `Stop whenever ${mins} minutes feel right.`,
+    },
+    hard_language: {
+      problem_line: "Taking tougher phrasing at a calm pace.",
+      do_this: `Read ${bookName}${fromSpot} slowly for ${mins} minutes. Ask Saar anytime a word or line feels unclear.`,
+      if_stuck: SAFE_OPTIONAL_TIPS.hard_language,
+      done_when: `Stop whenever ${mins} minutes feel comfortable.`,
+    },
+    lack_of_time: {
+      problem_line: "Fitting a calm session into a busy day.",
+      do_this: `Enjoy a short ${mins}-minute session with ${bookName}${fromSpot} today.`,
+      if_stuck: SAFE_OPTIONAL_TIPS.lack_of_time,
+      done_when: `Stop right when ${mins} minutes are up.`,
+    },
+    overwhelmed: {
+      problem_line: "Taking a big book one small visit at a time.",
+      do_this: `Focus only on ${mins} relaxed minutes with ${bookName}${fromSpot} today.`,
+      if_stuck: SAFE_OPTIONAL_TIPS.overwhelmed,
+      done_when: `Stop after ${mins} minutes — you did enough today.`,
+    },
+    focus_distraction: {
+      problem_line: "Settling into a quieter reading moment.",
+      do_this: `Settle in with ${bookName}${fromSpot} for ${mins} distraction-free minutes at your own pace.`,
+      if_stuck: SAFE_OPTIONAL_TIPS.focus_distraction,
+      done_when: `Stop whenever ${mins} minutes feel right.`,
+    },
+    other: {
+      problem_line: "Getting back into your book calmly.",
+      do_this: place
+        ? `Continue reading ${bookName} from ${place} for the next ${mins} minutes at your own pace.`
+        : `Spend ${mins} minutes with ${bookName} today. Stop wherever feels natural.`,
+      if_stuck: SAFE_OPTIONAL_TIPS.other,
+      done_when: `Stop whenever ${mins} minutes feel right.`,
+    },
+  };
+
+  const resolvedCategory = Object.prototype.hasOwnProperty.call(templates, category) ? category : "other";
+  const chosen = templates[resolvedCategory];
 
   return {
-    difficulty_category: category,
-    problem_line: "Getting back into your book calmly.",
-    do_this: doThis,
-    if_stuck: SAFE_OPTIONAL_TIPS[category] || SAFE_OPTIONAL_TIPS.other,
-    done_when: `Stop whenever ${mins} minutes feel right.`,
+    difficulty_category: resolvedCategory,
+    problem_line: chosen.problem_line,
+    do_this: chosen.do_this,
+    if_stuck: chosen.if_stuck,
+    done_when: chosen.done_when,
     target_pages: targetPages,
-    hard_language: category === "hard_language",
+    hard_language: resolvedCategory === "hard_language",
     distress: false,
   };
 }
@@ -256,11 +374,20 @@ export function buildRestartCoachPrompt({
   timeToday,
   problem = "",
   readerHistory = null,
+  pacePreference = DEFAULT_PACE_PREFERENCE,
+  defaultRate = null,
   isRetry = false,
   retryReason = "",
 }) {
   const category = classifyReadingDifficulty(problem);
-  const calibrated = computeIndependentGoalTarget({ timeToday, category, readerHistory, stoppingSpot });
+  const calibrated = computeIndependentGoalTarget({
+    timeToday,
+    category,
+    readerHistory,
+    stoppingSpot,
+    pacePreference,
+    defaultRate,
+  });
   const focusNote = LEISURE_FOCUS_BY_CATEGORY[category] || LEISURE_FOCUS_BY_CATEGORY.other;
   const pageInstruction = calibrated.targetPages
     ? `Use target_pages=${calibrated.targetPages} (already calibrated independently for ${calibrated.readingMinutes} min and this reader's pace) OR keep the goal time-based.`
@@ -298,7 +425,17 @@ export function buildRestartCoachPrompt({
   return { system, user, category, calibrated };
 }
 
-export function parseCoachJson(rawText, { timeToday = 5, category = "other", readerHistory = null, stoppingSpot = "" } = {}) {
+export function parseCoachJson(
+  rawText,
+  {
+    timeToday = 5,
+    category = "other",
+    readerHistory = null,
+    stoppingSpot = "",
+    pacePreference = DEFAULT_PACE_PREFERENCE,
+    defaultRate = null,
+  } = {}
+) {
   const cleaned = String(rawText ?? "")
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
@@ -346,13 +483,19 @@ export function parseCoachJson(rawText, { timeToday = 5, category = "other", rea
     category: resolvedCategory,
     readerHistory,
     stoppingSpot,
+    pacePreference,
+    defaultRate,
   });
 
   const targetPages =
     calibrated.targetPages === null
       ? null
-      : clampTargetPages(parsed?.target_pages, timeToday, { category: resolvedCategory, readerHistory }) ??
-        calibrated.targetPages;
+      : clampTargetPages(parsed?.target_pages, timeToday, {
+          category: resolvedCategory,
+          readerHistory,
+          pacePreference,
+          defaultRate,
+        }) ?? calibrated.targetPages;
 
   return {
     valid: true,
@@ -385,6 +528,8 @@ async function singleAttempt({
   timeToday,
   problem,
   readerHistory,
+  pacePreference,
+  defaultRate,
   isRetry,
   retryReason,
   model,
@@ -397,6 +542,8 @@ async function singleAttempt({
     timeToday,
     problem,
     readerHistory,
+    pacePreference,
+    defaultRate,
     isRetry,
     retryReason,
   });
@@ -425,7 +572,14 @@ async function singleAttempt({
   const data = await res.json();
   const rawContent = data?.choices?.[0]?.message?.content ?? "";
   const usage = data?.usage ?? { prompt_tokens: 0, completion_tokens: 0 };
-  const parsed = parseCoachJson(rawContent, { timeToday, category, readerHistory, stoppingSpot });
+  const parsed = parseCoachJson(rawContent, {
+    timeToday,
+    category,
+    readerHistory,
+    stoppingSpot,
+    pacePreference,
+    defaultRate,
+  });
   const ruleFailure = parsed.valid
     ? runDeterministicChecks({ category: parsed.data.difficulty_category, problem, data: parsed.data })
     : null;
@@ -460,6 +614,8 @@ export async function callRestartCoach({
   timeToday,
   problem = "",
   readerHistory = null,
+  pacePreference = DEFAULT_PACE_PREFERENCE,
+  defaultRate = null,
   model = DEFAULT_RESTART_MODEL,
   apiKey = process.env.SARVAM_API_KEY,
   fetchImpl = fetch,
@@ -503,6 +659,8 @@ export async function callRestartCoach({
     timeToday: mins,
     problem,
     readerHistory,
+    pacePreference,
+    defaultRate,
     isRetry: false,
     retryReason: "",
     model,
@@ -568,6 +726,8 @@ export async function callRestartCoach({
     timeToday: mins,
     problem,
     readerHistory,
+    pacePreference,
+    defaultRate,
     isRetry: true,
     retryReason,
     model,
