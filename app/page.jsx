@@ -5334,11 +5334,6 @@ export default function SaarApp() {
                             }}
                           >
                             <p style={{ margin: 0 }}>{coachResult.if_stuck}</p>
-                            {Array.isArray(coachResult.strategySources) && coachResult.strategySources.length > 0 && (
-                              <p style={{ margin: "6px 0 0", fontSize: 11, color: MUTED, opacity: 0.9 }}>
-                                Backed by: {coachResult.strategySources[0].source}
-                              </p>
-                            )}
                           </div>
                         )}
                       </div>

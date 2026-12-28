@@ -146,8 +146,6 @@ export async function POST(req) {
 
     return NextResponse.json({
       ...coach.data,
-      strategySources: coach.strategySources ?? [],
-      ragMethod: coach.ragMethod ?? null,
       fallback: false,
       retried: coach.retried,
       tokensUsed: { prompt: coach.promptTokens, completion: coach.completionTokens },
