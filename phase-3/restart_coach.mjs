@@ -183,7 +183,7 @@ export function buildRestartCoachPrompt({
     'Avoid filler/vague words: "continue", "keep reading", "comfort", "window", "ease back in".',
     "Write if_stuck as ONE concrete backup tip that solves the SAME difficulty (MAX 18 words). NEVER contradict the goal.",
     "Write problem_line in MAX 12 words acknowledging their exact difficulty.",
-    "Write done_when in MAX 10 words stating when to stop using their chosen time or stopping point.",
+    "Write done_when in MAX 10 words stating when to stop using their chosen time or which part of the book.",
     "NEVER invent a specific page number when the reader only gave a chapter or stopping spot — use their exact words.",
     "NEVER advise switching to another book or starting a different book unless the reader explicitly asks to reconsider their current book.",
     "NEVER cite studies, authors, psychologists, or web sources.",
