@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildRestartCoachPrompt, clampTargetPages, parseCoachJson } from "../phase-3/restart_coach.mjs";
+import { READING_STRATEGIES, retrieveStrategiesLexical } from "../phase-3/reading_strategies.mjs";
 
 test("parseCoachJson requires all 4 fields: problem_line, do_this, if_stuck, done_when", () => {
   const valid = parseCoachJson(JSON.stringify({
@@ -52,4 +53,23 @@ test("buildRestartCoachPrompt enforces simple words and never just say stop", ()
   assert.ok(system.includes("if_stuck MUST give a concrete way to keep going"));
   assert.ok(system.includes("previous reply was missing"));
   assert.ok(user.includes("The English Patient"));
+});
+
+test("retrieveStrategiesLexical returns relevant research-backed strategies", () => {
+  assert.ok(READING_STRATEGIES.length >= 12);
+  const phoneHits = retrieveStrategiesLexical("my phone keeps distracting me", 2);
+  assert.ok(phoneHits.some((s) => s.id === "stimulus_control"));
+
+  const noisyHits = retrieveStrategiesLexical("reading in a noisy hostel with roommates", 2);
+  assert.ok(noisyHits.some((s) => s.id === "social_noise_buffer"));
+
+  const { system } = buildRestartCoachPrompt({
+    title: "A Doll's House",
+    stoppingSpot: "chapter 2",
+    timeToday: 5,
+    problem: "my phone keeps distracting me",
+    strategies: phoneHits,
+  });
+  assert.ok(system.includes("Environment Design"));
+  assert.ok(system.includes("American Psychological Association"));
 });

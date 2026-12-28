@@ -4,6 +4,8 @@
  * Rejects any reply missing a required field and supports 1 retry.
  */
 
+import { retrieveRelevantStrategies } from "./reading_strategies.mjs";
+
 const SARVAM_ENDPOINT = "https://api.sarvam.ai/v1/chat/completions";
 export const DEFAULT_RESTART_MODEL = "sarvam-105b-conversations";
 
@@ -21,15 +23,22 @@ export function buildRestartCoachPrompt({
   stoppingSpot = "",
   timeToday,
   problem = "",
+  strategies = [],
   isRetry = false,
 }) {
   const maxPages = Math.max(1, Math.round((Number(timeToday) || 5) * 0.7));
+  const strategyContext = Array.isArray(strategies) && strategies.length > 0
+    ? `Evidence-based reading strategies retrieved for this reader's exact problem (apply what fits naturally, never cite raw URLs): ${strategies
+        .map((s) => `[${s.title} — ${s.source}]: ${s.guidance}`)
+        .join(" | ")}`
+    : "";
   const system = [
     "You are Saar, a calm reading helper for adults in India restarting an unfinished book.",
     "Use simple, everyday words. Be concise, warm, and genuinely specific to the reader's EXACT problem.",
     `Use the reader's exact book title, stopping place, problem, and chosen time (${timeToday} minutes).`,
     `Choose target_pages (integer between 1 and ${maxPages}) based on how demanding the reader's exact situation sounds today — smaller when friction is high, closer to ${maxPages} when they mainly need a nudge.`,
     "Reason directly from whatever problem the reader wrote — it could be anything (environment, emotions, energy, focus, language, memory, social life, perfectionism, schedule, or anything unexpected). Never force it into a preset category.",
+    strategyContext,
     "Write do_this as ONE calm, short step (MAX 20 words, 1-2 lines). Never write a paragraph.",
     "Write if_stuck as ONE crisp backup tip (MAX 18 words). Never write a paragraph.",
     "Write problem_line in MAX 12 words.",
@@ -112,8 +121,8 @@ export function parseCoachJson(rawText, { timeToday = 5 } = {}) {
   };
 }
 
-async function singleAttempt({ title, stoppingSpot, timeToday, problem, isRetry, model, apiKey }) {
-  const { system, user } = buildRestartCoachPrompt({ title, stoppingSpot, timeToday, problem, isRetry });
+async function singleAttempt({ title, stoppingSpot, timeToday, problem, strategies, isRetry, model, apiKey }) {
+  const { system, user } = buildRestartCoachPrompt({ title, stoppingSpot, timeToday, problem, strategies, isRetry });
   const startMs = Date.now();
   const res = await fetch(SARVAM_ENDPOINT, {
     method: "POST",
@@ -162,18 +171,53 @@ export async function callRestartCoach({
     throw new Error("timeToday is required before calling the restart coach.");
   }
 
-  let first = await singleAttempt({ title, stoppingSpot, timeToday: Number(timeToday), problem, isRetry: false, model, apiKey });
+  // Retrieve top-2 evidence-based reading/habit psychology strategies via RAG
+  const rag = await retrieveRelevantStrategies(problem, { topK: 2, apiKey });
+  const strategySources = rag.strategies.map((s) => ({
+    title: s.title,
+    source: s.source,
+    sourceUrl: s.sourceUrl,
+  }));
+
+  let first = await singleAttempt({
+    title,
+    stoppingSpot,
+    timeToday: Number(timeToday),
+    problem,
+    strategies: rag.strategies,
+    isRetry: false,
+    model,
+    apiKey,
+  });
   if (first.valid) {
-    return { ...first, retried: false, model };
+    return {
+      ...first,
+      retried: false,
+      model,
+      ragMethod: rag.method,
+      strategySources,
+      promptTokens: first.promptTokens + rag.promptTokens,
+    };
   }
 
   // Reject missing-field reply and retry ONCE
-  let second = await singleAttempt({ title, stoppingSpot, timeToday: Number(timeToday), problem, isRetry: true, model, apiKey });
+  let second = await singleAttempt({
+    title,
+    stoppingSpot,
+    timeToday: Number(timeToday),
+    problem,
+    strategies: rag.strategies,
+    isRetry: true,
+    model,
+    apiKey,
+  });
   return {
     ...second,
     retried: true,
     model,
-    promptTokens: first.promptTokens + second.promptTokens,
+    ragMethod: rag.method,
+    strategySources,
+    promptTokens: first.promptTokens + second.promptTokens + rag.promptTokens,
     completionTokens: first.completionTokens + second.completionTokens,
     elapsedMs: first.elapsedMs + second.elapsedMs,
   };
