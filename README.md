@@ -367,7 +367,8 @@ Saar is built using:
 
 **Saar — Read more. Remember more.**
 
-[Saar_User_Help_Guide.pptx](https://github.com/user-attachments/files/36980170/Saar_User_Help_Guide.pptx)
+[Uploading Saar_User_Help_Guide.pdf…]()
+
 
 
 
