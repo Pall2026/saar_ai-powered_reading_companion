@@ -1,6 +1,6 @@
 # Saar — AI-Powered Reading Companion
 
-Vercel link - saarai-poweredreadingcompanion.vercel.app
+Vercel link - https://saarai-poweredreadingcompanion.vercel.app/
 
 **Read more. Remember more.**
 
