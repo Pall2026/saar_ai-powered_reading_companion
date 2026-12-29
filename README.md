@@ -1,4 +1,4 @@
-[Saar_User_Help_Guide.pptx](https://github.com/user-attachments/files/36980167/Saar_User_Help_Guide.pptx)# Saar — AI-Powered Reading Companion
+# Saar — AI-Powered Reading Companion
 
 Vercel link - https://saarai-poweredreadingcompanion.vercel.app/
 
