@@ -2379,18 +2379,10 @@ export default function SaarApp() {
                 )}
               </div>
             )}
-            {screen !== "profile_intro" && screen !== "book_added" && screen !== "results" && screen !== "restart_done" && screen !== "restart" && screen !== "restart_time" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
+            {screen === "restart_problem" && (
               <button
                 type="button"
-                onClick={() => {
-                  if (screen === "q1") setScreen("q_kind");
-                  else if (screen === "q_kind") setScreen("q3");
-                  else if (screen === "restart_problem") setScreen("restart_time");
-                  else if (screen === "q3") setScreen("q4");
-                  else if (screen === "q4") setScreen("q5");
-                  else if (screen === "q5") setScreen("q2");
-                  else loadPicks([]);
-                }}
+                onClick={() => setScreen("restart_time")}
                 style={s.skipBtn}
               >
                 Skip question
@@ -3287,16 +3279,16 @@ export default function SaarApp() {
                       id="saar-completion-reflection"
                       value={completionReflection}
                       onChange={(e) => setCompletionReflection(e.target.value.slice(0, 280))}
-                      placeholder="Write or say a short reflection..."
+                      placeholder={"Not sure what to write?\n• What surprised or moved you?\n• Any character or moment you liked?"}
                       rows={4}
                       maxLength={280}
                       style={{
                         ...s.input,
                         width: "100%",
-                        minHeight: 104,
+                        minHeight: 106,
                         padding: "10px 12px",
-                        fontSize: 14,
-                        lineHeight: 1.45,
+                        fontSize: 13.5,
+                        lineHeight: 1.5,
                         resize: "vertical",
                         fontFamily: "inherit",
                       }}
