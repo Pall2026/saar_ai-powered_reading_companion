@@ -8476,7 +8476,7 @@ export default function SaarApp() {
                 borderWidth: 1,
                 borderStyle: "solid",
                 borderColor: BORDER,
-                background: SURFACE,
+                background: CARD,
               }}
             >
               <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600, color: INK }}>
