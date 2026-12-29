@@ -114,6 +114,7 @@ export function buildRerankPrompt({
       "STRICT EVIDENCE DISCIPLINE: Do NOT invent or assume a book's tone (e.g. 'humorous', 'uplifting', 'gentle', 'reflective', 'healing'), format (e.g. 'visual art'), themes, or subtopics (e.g. 'counter-terrorism', 'coming-of-age') unless those qualities are literally stated in the candidate's supplied summary or genres.",
       "Do NOT use reader.stuckAt (reading friction like 'focus' or 'time') to justify recommending a topically unrelated book.",
       "Clearly distinguish TOPICAL relevance (core subject/themes) from READING-QUALITY relevance (tone/style) — never imply a quality-only pick matches the reader's topic.",
+      "MAIN-DOMAIN / GENRE PRIORITY: When candidates include books in the SAME main domain or genre as reader.enjoyed (e.g. 'business' / startup books for a business/startup reference, 'spy/espionage' for a spy reference, 'mystery/detective' for a detective reference, 'science_fiction' for a sci-fi reference), ALWAYS rank those same-domain candidates ahead of generic 'self_growth', productivity, or lifestyle books that only share reading qualities like 'actionable', 'practical', or 'insightful'.",
       "When reader.enjoyed is present, name their title (reader.enjoyed.title) in the reason ONLY if the link to the book's supplied summary is real and clear.",
       "Treat genreMatch as a soft preference only when no candidate matches both genre and theme.",
       "Recommend books based on WHY someone likes a particular story, not merely WHAT broad category it belongs to.",

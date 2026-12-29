@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
-import { filterPii } from "../../../phase-2/pii_filter.mjs";
+import { detectBlockedSensitiveContent, filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress, EMERGENCY_NUMBER, TELE_MANAS_NUMBER } from "../../../phase-2/distress_filter.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import { routeAskSaarIntent } from "../../../phase-3/ask_saar_router.mjs";
@@ -55,6 +55,18 @@ export async function POST(req) {
           assistantQuestion: String(body.previousTurn.assistantQuestion || "").trim().slice(0, 200),
         }
       : null;
+  const sensitiveCheck = detectBlockedSensitiveContent(rawMessage);
+  if (sensitiveCheck.blocked) {
+    return NextResponse.json({
+      piiBlocked: true,
+      intent: "pii_blocked",
+      reasons: sensitiveCheck.reasons,
+      message: sensitiveCheck.message,
+      distress: false,
+      piiRedacted: true,
+    });
+  }
+
   const pii = filterPii(rawMessage);
   const cleanMessage = pii.sanitized.trim();
 

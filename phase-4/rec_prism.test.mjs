@@ -132,7 +132,7 @@ test("UI updates: dailyMinutes starts null, Why we picked this separated, home l
   assert.ok(pageSrc.includes("Why we picked this"));
   assert.ok(pageSrc.includes("Complete today's goal"));
   assert.ok(pageSrc.includes("I&apos;ll continue tomorrow"));
-  assert.ok(pageSrc.includes("Approximately "));
+  assert.ok(pageSrc.includes("~{goalMins} min"));
   assert.ok(pageSrc.includes("Exact match"));
   assert.ok(pageSrc.includes("Closely related"));
 

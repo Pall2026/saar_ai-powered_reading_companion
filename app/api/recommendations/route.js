@@ -168,12 +168,7 @@ export async function POST(req) {
   } = (await req.json()) ?? {};
 
   const normalizedLang = lang === "hi" ? "hi" : "en";
-  const session = await getSessionUser();
-  const hindiPilotAllowlist = parseHindiPilotAllowlist();
-  const isHindiPilot =
-    normalizedLang === "hi" &&
-    Boolean(session?.userId) &&
-    hindiPilotAllowlist.has(session.userId);
+  await getSessionUser();
   const rawEnjoyedTitle = enjoyedMeta?.title ? String(enjoyedMeta.title).trim() : "";
   const rawEnjoyedSetting = enjoyedMeta?.setting ? String(enjoyedMeta.setting).trim() : "";
   const rawWhatLiked = enjoyedMeta?.whatLiked ? String(enjoyedMeta.whatLiked).trim() : "";
@@ -267,14 +262,10 @@ export async function POST(req) {
   try {
     const client = { query: queryWithRetry };
 
-    const eligibilityClause = isHindiPilot
-      ? "(is_recommendable = true OR (language = 'hi' AND source = 'hindi_wave1_verified'))"
-      : "is_recommendable = true";
-
     const params = [normalizedLang];
     const where = [
       "owner_id IS NULL",
-      eligibilityClause,
+      "is_recommendable = true",
       "language = $1",
       "page_count IS NOT NULL AND page_count > 0",
       "summary IS NOT NULL AND btrim(summary) <> ''",
@@ -384,7 +375,6 @@ export async function POST(req) {
       .update(
         JSON.stringify({
           lang: normalizedLang,
-          hindiPilot: isHindiPilot,
           profile,
           cleanNote,
           cleanEnjoyed,

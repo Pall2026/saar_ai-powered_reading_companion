@@ -7,7 +7,7 @@ function capitalizeFirst(str) {
   const s = String(str ?? "").trim();
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
 }
-import { filterPii } from "../phase-2/pii_filter.mjs";
+import { detectBlockedSensitiveContent, filterPii } from "../phase-2/pii_filter.mjs";
 import { detectDistress } from "../phase-2/distress_filter.mjs";
 import {
   CHALLENGE_TROUBLE_REASONS,
@@ -888,6 +888,7 @@ export default function SaarApp() {
   const [showIfStuckTip, setShowIfStuckTip] = useState(false);
   const [askExpanded, setAskExpanded] = useState(false);
   const [askMessages, setAskMessages] = useState([]);
+  const [piiPopupMessage, setPiiPopupMessage] = useState(null);
   const [askPhotoLoading, setAskPhotoLoading] = useState(false);
   const [cropDraft, setCropDraft] = useState(null); // { file, label }
   const cropConfirmRef = useRef(null);
@@ -967,7 +968,6 @@ export default function SaarApp() {
   const [dailyGoalPages, setDailyGoalPages] = useState(3);
   const [goalReason, setGoalReason] = useState("");
   const [noCloseMatch, setNoCloseMatch] = useState(false);
-  const [hindiPilotEligible, setHindiPilotEligible] = useState(false);
   const [recLang, setRecLang] = useState("en");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -1039,7 +1039,7 @@ export default function SaarApp() {
   }
 
   function persistBookLang(nextLang) {
-    const clean = nextLang === "hi" && hindiPilotEligible ? "hi" : "en";
+    const clean = nextLang === "hi" ? "hi" : "en";
     setRecLang(clean);
     try {
       const raw = window.localStorage.getItem("saar_reader_prefs_v1");
@@ -1057,7 +1057,7 @@ export default function SaarApp() {
   }
 
   function saveReaderPreferences() {
-    const safeBookLang = recLang === "hi" && hindiPilotEligible ? "hi" : "en";
+    const safeBookLang = recLang === "hi" ? "hi" : "en";
     try {
       const raw = window.localStorage.getItem("saar_reader_prefs_v1");
       const existing = raw ? JSON.parse(raw) : {};
@@ -1128,13 +1128,8 @@ export default function SaarApp() {
         const data = await res.json();
         if (active && data.user) {
           setUser(data.user);
-          setHindiPilotEligible(Boolean(data.hindiPilotEligible));
-          if (!data.hindiPilotEligible) setRecLang("en");
           await refreshShelf();
           setScreen("home");
-        } else if (active) {
-          setHindiPilotEligible(false);
-          setRecLang("en");
         }
       } catch {
         // Ignore gracefully
@@ -1372,6 +1367,14 @@ export default function SaarApp() {
       setExplainError("Please keep it under 60 words.");
       return;
     }
+    // Check BEFORE adding the message to chat or calling the API
+    const localSensitiveCheck = detectBlockedSensitiveContent(clean);
+    if (localSensitiveCheck.blocked) {
+      setSentenceInput("");
+      setExplainError(null);
+      setPiiPopupMessage(localSensitiveCheck.message);
+      return;
+    }
     const userMsg = { id: `u-${Date.now()}`, role: "user", text: clean };
     setAskMessages((prev) => [...prev, userMsg]);
     setSentenceInput("");
@@ -1420,6 +1423,14 @@ export default function SaarApp() {
         });
         setExplainSheetOpen(false);
         setScreen("results");
+        return;
+      }
+      if (data.piiBlocked) {
+        setAskMessages((prev) => prev.filter((m) => m.id !== userMsg.id));
+        setPiiPopupMessage(
+          data.message ||
+            "For your privacy, please don't share personal details like PAN, Aadhaar, phone numbers, emails, passwords, or ID photos here. Ask Saar is only for explaining words, lines, and pages from your book."
+        );
         return;
       }
       if (!res.ok) throw new Error(data.error || "Could not handle that right now.");
@@ -1782,8 +1793,6 @@ export default function SaarApp() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not sign in.");
       setUser(data.user);
-      setHindiPilotEligible(Boolean(data.hindiPilotEligible));
-      if (!data.hindiPilotEligible) setRecLang("en");
       setAuthModalOpen(false);
       setPassword("");
       if (pendingRestart) {
@@ -1817,8 +1826,6 @@ export default function SaarApp() {
       // Clear local session state even if the network request fails
     } finally {
       setUser(null);
-      setHindiPilotEligible(false);
-      setRecLang("en");
       setShelf([]);
       setSavedNotes([]);
       setSelectedCollectionKey(null);
@@ -2201,7 +2208,7 @@ export default function SaarApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: user?.id ?? null,
-          lang: hindiPilotEligible ? recLang : "en",
+          lang: recLang === "hi" ? "hi" : "en",
           friction: putDown || "not_sure",
           feeling: want || "relax",
           genres,
@@ -2259,9 +2266,8 @@ export default function SaarApp() {
     ? screen === "restart" ? 1 : screen === "restart_problem" ? 2 : 3
     : screen === "q1" || screen === "q_kind" ? 1 :
       screen === "q3" ? 2 :
-      screen === "q4" ? 3 :
-      screen === "q5" ? 4 : 5;
-  const totalSteps = isRestartFlow ? 3 : 5;
+      screen === "q4" ? 3 : 4;
+  const totalSteps = isRestartFlow ? 3 : 4;
   const progressPct = Math.round((stepNumber / totalSteps) * 100);
 
   return (
@@ -2379,15 +2385,7 @@ export default function SaarApp() {
                 )}
               </div>
             )}
-            {screen === "restart_problem" && (
-              <button
-                type="button"
-                onClick={() => setScreen("restart_time")}
-                style={s.skipBtn}
-              >
-                Skip question
-              </button>
-            )}
+            {/* Skip question intentionally omitted across all onboarding paths */}
           </div>
         </header>
         )}
@@ -5949,7 +5947,7 @@ export default function SaarApp() {
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                         <span style={{ fontSize: 12.5, color: MUTED }}>Book language</span>
                         <span style={{ fontSize: 13, fontWeight: 600, color: INK, textAlign: "right" }}>
-                          {hindiPilotEligible && recLang === "hi" ? "हिन्दी (Hindi)" : "English"}
+                          {recLang === "hi" ? "हिन्दी (Hindi)" : "English"}
                         </span>
                       </div>
                     </div>
@@ -5961,15 +5959,11 @@ export default function SaarApp() {
                           What language do you prefer reading books in?
                         </p>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                          {(hindiPilotEligible
-                            ? [
-                                { value: "en", label: "English" },
-                                { value: "hi", label: "हिन्दी (Hindi)" },
-                              ]
-                            : [{ value: "en", label: "English" }]
-                          ).map((opt) => {
-                            const effectiveLang = hindiPilotEligible ? recLang : "en";
-                            const selected = effectiveLang === opt.value;
+                          {[
+                            { value: "en", label: "English" },
+                            { value: "hi", label: "हिन्दी (Hindi)" },
+                          ].map((opt) => {
+                            const selected = recLang === opt.value;
                             return (
                               <button
                                 key={opt.value}
@@ -6505,7 +6499,7 @@ export default function SaarApp() {
         {/* Q1 (clean binary choice — no redundant "Something else" box) */}
         {screen === "q1" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>1 of 5</p>
+            <p style={s.stepLabel}>1 of 4</p>
             <h1 style={s.heading}>Where shall we start?</h1>
             <div style={s.options}>
               <button
@@ -6528,7 +6522,7 @@ export default function SaarApp() {
         {/* FIRST QUESTION IN "FIND SOMETHING NEW" */}
         {screen === "q_kind" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>1 of 5</p>
+            <p style={s.stepLabel}>1 of 4</p>
             <h1 style={s.heading}>What kind of books do you enjoy reading?</h1>
             <div style={s.options}>
               {[
@@ -6746,7 +6740,7 @@ export default function SaarApp() {
                 ? "Transcribing your voice note..."
                 : voiceRemaining !== null
                   ? `${voiceRemaining} voice notes left today · edit before continuing`
-                  : "Tap the mic to speak (max 30s, Hinglish/Hindi/English) or type."}
+                  : "Tap the mic to speak (max 30s, Hinglish/Hindi/English/Kannada) or type."}
             </p>
             {voiceError && (
               <p style={{ margin: "6px 0 0", fontSize: 12, color: "#9e2f2f", lineHeight: 1.4 }}>
@@ -7259,10 +7253,6 @@ export default function SaarApp() {
                   <h1 className="saar-heading" style={{ margin: 0, fontSize: 22, lineHeight: 1.2 }}>
                     Your reading goal
                   </h1>
-                  <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {restartTitle.trim() || "Your book"}
-                    {restartSpot.trim() ? ` · ${restartSpot.trim()}` : ""}
-                  </p>
                 </div>
               </div>
 
@@ -7392,35 +7382,51 @@ export default function SaarApp() {
                           Today&apos;s goal
                         </span>
                       </div>
-                      <span
-                        style={{
-                          padding: "3px 9px",
-                          borderRadius: 999,
-                          background: CARD,
-                          borderWidth: 1,
-                          borderStyle: "solid",
-                          borderColor: "rgba(154, 91, 14, 0.2)",
-                          color: restartDoneToday ? "#2f5737" : MARIGOLD,
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          fontVariantNumeric: "tabular-nums",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {goalPages !== null
-                          ? `${donePages} / ${goalPages} ${goalPages === 1 ? "page" : "pages"}`
-                          : `${doneMins} / ${goalMins} min`}
-                      </span>
+                      {isTailoredPace ? (
+                        <span
+                          style={{
+                            padding: "3px 9px",
+                            borderRadius: 999,
+                            background: "rgba(154, 91, 14, 0.12)",
+                            color: MARIGOLD,
+                            fontSize: 11,
+                            fontWeight: 700,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Tailored to you
+                        </span>
+                      ) : donePages > 0 || doneMins > 0 ? (
+                        <span
+                          style={{
+                            padding: "3px 9px",
+                            borderRadius: 999,
+                            background: CARD,
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: "rgba(154, 91, 14, 0.2)",
+                            color: restartDoneToday ? "#2f5737" : MARIGOLD,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            fontVariantNumeric: "tabular-nums",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {goalPages !== null
+                            ? `${donePages} / ${goalPages} ${goalPages === 1 ? "page" : "pages"}`
+                            : `${doneMins} / ${goalMins} min`}
+                        </span>
+                      ) : null}
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
-                      <span
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+                      <div
                         style={{
                           fontFamily: "var(--font-lora), Georgia, serif",
-                          fontSize: 32,
+                          fontSize: 34,
                           fontWeight: 700,
                           color: INK,
-                          lineHeight: 1.05,
+                          lineHeight: 1.08,
                           letterSpacing: "-0.02em",
                           fontVariantNumeric: "tabular-nums",
                         }}
@@ -7428,88 +7434,80 @@ export default function SaarApp() {
                         {goalPages !== null
                           ? `${goalPages} ${goalPages === 1 ? "page" : "pages"}`
                           : `${goalMins} ${goalMins === 1 ? "minute" : "minutes"}`}
-                      </span>
+                      </div>
                       {goalPages !== null && (
                         <span
                           style={{
                             display: "inline-flex",
                             alignItems: "center",
-                            gap: 4,
-                            padding: "4px 10px",
+                            gap: 5,
+                            padding: "5px 11px",
                             borderRadius: 999,
-                            background: "rgba(255, 253, 248, 0.85)",
+                            background: CARD,
                             borderWidth: 1,
                             borderStyle: "solid",
-                            borderColor: "rgba(154, 91, 14, 0.2)",
-                            color: MUTED,
-                            fontSize: 12.5,
+                            borderColor: "rgba(154, 91, 14, 0.25)",
+                            color: INK,
+                            fontSize: 13,
                             fontWeight: 600,
                             fontVariantNumeric: "tabular-nums",
                           }}
                         >
-                          <span>Approximately {goalMins} {goalMins === 1 ? "minute" : "minutes"}</span>
-                        </span>
-                      )}
-                      {isTailoredPace && (
-                        <span
-                          style={{
-                            padding: "4px 9px",
-                            borderRadius: 999,
-                            background: "rgba(154, 91, 14, 0.12)",
-                            color: MARIGOLD,
-                            fontSize: 11,
-                            fontWeight: 700,
-                          }}
-                        >
-                          Tailored to you
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={MARIGOLD} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <polyline points="12 7 12 12 15 14" />
+                          </svg>
+                          ~{goalMins} min
                         </span>
                       )}
                     </div>
 
-                    <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.48, color: INK }}>
+                    <p style={{ margin: "12px 0 0", fontSize: 14, lineHeight: 1.5, color: INK }}>
                       {coachResult.do_this || "Take it slowly — pause whenever you need a break."}
                     </p>
 
-                    {String(coachResult.if_stuck || "").trim() && (
-                      <div
-                        style={{
-                          marginTop: 12,
-                          padding: "11px 12px",
-                          borderRadius: 12,
-                          background: "rgba(255, 253, 248, 0.88)",
-                          borderWidth: 1,
-                          borderStyle: "solid",
-                          borderColor: "rgba(154, 91, 14, 0.18)",
-                        }}
-                      >
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: MARIGOLD, letterSpacing: "0.01em" }}>
-                            A little help for today
+                    {(() => {
+                      const tipText = String(coachResult.if_stuck || "").trim();
+                      const isGenericTip = !tipText || /^no need to rush\.\s*enjoy the reading at your own pace\.?$/i.test(tipText);
+                      if (isGenericTip) return null;
+                      return (
+                        <div
+                          style={{
+                            marginTop: 14,
+                            padding: "11px 13px",
+                            borderRadius: 12,
+                            background: "rgba(255, 253, 248, 0.88)",
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: "rgba(154, 91, 14, 0.18)",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: MARIGOLD, letterSpacing: "0.01em" }}>
+                              A little help for today
+                            </p>
+                            <span
+                              style={{
+                                padding: "2px 7px",
+                                borderRadius: 999,
+                                background: MARIGOLD_SOFT,
+                                color: MARIGOLD,
+                                fontSize: 10.5,
+                                fontWeight: 600,
+                              }}
+                            >
+                              Optional
+                            </span>
+                          </div>
+                          <p style={{ margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.48, color: INK }}>
+                            {tipText}
                           </p>
-                          <span
-                            style={{
-                              padding: "2px 7px",
-                              borderRadius: 999,
-                              background: MARIGOLD_SOFT,
-                              color: MARIGOLD,
-                              fontSize: 10.5,
-                              fontWeight: 600,
-                            }}
-                          >
-                            Optional
-                          </span>
+                          <p style={{ margin: "6px 0 0", fontSize: 11.5, color: MUTED, lineHeight: 1.35 }}>
+                            Skip if it doesn&apos;t fit your day.
+                          </p>
                         </div>
-                        <p style={{ margin: "3px 0 0", fontSize: 11.5, color: MUTED, lineHeight: 1.35 }}>
-                          A small suggestion based on what you shared.
-                        </p>
-                        <p style={{ margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.45, color: INK }}>
-                          {coachResult.if_stuck}
-                        </p>
-                        <p style={{ margin: "6px 0 0", fontSize: 11.5, color: MUTED, lineHeight: 1.35 }}>
-                          Skip this suggestion if it doesn&apos;t fit your day.
-                        </p>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {(() => {
                       const barrierSignal = `${coachResult?.difficulty_category || ""} ${coachResult?.interpretation?.primary_barrier || ""} ${coachResult?.interpretation?.underlying_trigger || ""} ${restartOther || ""}`;
@@ -8422,10 +8420,10 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* Q3 (step 2 of 5) */}
+        {/* Q3 (step 2 of 4) */}
         {screen === "q3" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>2 of 5</p>
+            <p style={s.stepLabel}>2 of 4</p>
             <h1 style={s.heading}>{QUESTIONS.want.prompt}</h1>
             <div style={s.options}>
               {QUESTIONS.want.options.map((opt) => (
@@ -8462,65 +8460,63 @@ export default function SaarApp() {
         {/* Q4 — clean taste lookup matching reference mockup */}
         {screen === "q4" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>3 of 5</p>
+            <p style={s.stepLabel}>3 of 4</p>
             <h1 style={s.heading}>What have you enjoyed lately?</h1>
             <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED, lineHeight: 1.45 }}>
               We&apos;ll use this to understand your taste and find books you might enjoy.
             </p>
-            {hindiPilotEligible && (
-              <div
-                data-testid="rec-lang-selector"
-                role="group"
-                aria-label="What language do you prefer reading books in?"
-                style={{
-                  marginBottom: 14,
-                  padding: "10px 12px",
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderStyle: "solid",
-                  borderColor: BORDER,
-                  background: SURFACE,
-                }}
-              >
-                <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600, color: INK }}>
-                  What language do you prefer reading books in?
-                </p>
-                <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-                  {[
-                    { value: "en", label: "English" },
-                    { value: "hi", label: "हिन्दी (Hindi)" },
-                  ].map((opt) => {
-                    const active = recLang === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        data-testid={`rec-lang-${opt.value}`}
-                        aria-pressed={active}
-                        onClick={() => persistBookLang(opt.value)}
-                        style={{
-                          borderWidth: 1,
-                          borderStyle: "solid",
-                          borderColor: active ? MARIGOLD : BORDER,
-                          borderRadius: 999,
-                          padding: "6px 12px",
-                          fontSize: 13,
-                          fontWeight: active ? 700 : 500,
-                          background: active ? MARIGOLD_SOFT : PAPER,
-                          color: active ? MARIGOLD : INK,
-                          cursor: "pointer",
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p style={{ margin: "6px 0 0", fontSize: 12, color: MUTED }}>
-                  You can change this preference anytime.
-                </p>
+            <div
+              data-testid="rec-lang-selector"
+              role="group"
+              aria-label="What language do you prefer reading books in?"
+              style={{
+                marginBottom: 14,
+                padding: "10px 12px",
+                borderRadius: 12,
+                borderWidth: 1,
+                borderStyle: "solid",
+                borderColor: BORDER,
+                background: SURFACE,
+              }}
+            >
+              <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600, color: INK }}>
+                What language do you prefer reading books in?
+              </p>
+              <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                {[
+                  { value: "en", label: "English" },
+                  { value: "hi", label: "हिन्दी (Hindi)" },
+                ].map((opt) => {
+                  const active = recLang === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      data-testid={`rec-lang-${opt.value}`}
+                      aria-pressed={active}
+                      onClick={() => persistBookLang(opt.value)}
+                      style={{
+                        borderWidth: 1,
+                        borderStyle: "solid",
+                        borderColor: active ? MARIGOLD : BORDER,
+                        borderRadius: 999,
+                        padding: "6px 12px",
+                        fontSize: 13,
+                        fontWeight: active ? 700 : 500,
+                        background: active ? MARIGOLD_SOFT : PAPER,
+                        color: active ? MARIGOLD : INK,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
-            )}
+              <p style={{ margin: "6px 0 0", fontSize: 12, color: MUTED }}>
+                You can change this preference anytime.
+              </p>
+            </div>
             <div style={{ position: "relative" }}>
               <svg
                 width="17"
@@ -8944,41 +8940,104 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* Q5 (step 4 of 5) */}
+        {/* Q5 (step 4 of 4 — time & pace, matching restart_time, leads directly to Show my books) */}
         {screen === "q5" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>4 of 5</p>
-            <h1 style={s.heading}>{QUESTIONS.time.prompt}</h1>
+            <p style={s.stepLabel}>4 of 4 · TODAY&apos;S TIME</p>
+            <h1 style={s.heading}>How much time can you realistically give reading today?</h1>
+            <p style={{ margin: "-8px 0 14px", fontSize: 13.5, color: MUTED, lineHeight: 1.45 }}>
+              Choose what feels manageable. You can always adjust your goal.
+            </p>
             <div style={s.options}>
-              {QUESTIONS.time.options.map((opt) => (
-                <button
-                  key={opt.label}
-                  type="button"
-                  onClick={() => {
-                    setDailyMinutes(opt.value);
-                  }}
-                  style={{ ...s.optionBtn, ...(dailyMinutes === opt.value ? s.optionSelected : {}) }}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              {[
+                { value: 5, label: "5 min", sub: "A little time" },
+                { value: 15, label: "15 min", sub: "A short session" },
+                { value: 30, label: "30 min", sub: "More time today" },
+              ].map((opt) => {
+                const selected = (dailyMinutes ?? 15) === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setDailyMinutes(opt.value)}
+                    style={{
+                      ...s.optionBtn,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      ...(selected ? s.optionSelected : {}),
+                    }}
+                  >
+                    <div style={{ textAlign: "left" }}>
+                      <div style={{ fontWeight: 700, fontSize: 15, color: INK }}>{opt.label}</div>
+                      <div style={{ fontSize: 12.5, color: MUTED, marginTop: 2 }}>{opt.sub}</div>
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: 999,
+                        borderWidth: selected ? 6 : 1.5,
+                        borderStyle: "solid",
+                        borderColor: selected ? MARIGOLD : BORDER,
+                        background: PAPER,
+                        flexShrink: 0,
+                      }}
+                    />
+                  </button>
+                );
+              })}
             </div>
-            {dailyMinutes === null && (
-              <p style={{ margin: "10px 0 0", fontSize: 12.5, color: MUTED, lineHeight: 1.4 }}>
-                Pick what feels comfortable — if you skip, we&apos;ll start gently with 15 min.
+            <div style={{ marginTop: 16 }}>
+              <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600, color: INK }}>
+                Comfortable reading pace
               </p>
-            )}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                {[
+                  { value: "slow", label: "Slow" },
+                  { value: "comfortable", label: "Comfortable" },
+                  { value: "brisk", label: "Brisk" },
+                ].map((p) => {
+                  const active = readingPace === p.value;
+                  return (
+                    <button
+                      key={p.value}
+                      type="button"
+                      onClick={() => setReadingPace(p.value)}
+                      style={{
+                        minHeight: 40,
+                        borderRadius: 12,
+                        borderWidth: 1.5,
+                        borderStyle: "solid",
+                        borderColor: active ? MARIGOLD : BORDER,
+                        background: active ? MARIGOLD_SOFT : CARD,
+                        color: active ? MARIGOLD : INK,
+                        fontSize: 13.5,
+                        fontWeight: active ? 700 : 500,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <p style={{ margin: "12px 0 0", fontSize: 12.5, color: MUTED, lineHeight: 1.45 }}>
+              Your reading goal will consider your available time and reading pace.
+            </p>
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q4")} style={s.backBtn}>Back</button>
               <button
                 type="button"
                 onClick={() => {
                   if (dailyMinutes === null) setDailyMinutes(15);
-                  setScreen("q2");
+                  loadPicks([]);
                 }}
                 style={{ ...s.primaryBtn, flex: 1 }}
               >
-                Next
+                Show my books
               </button>
             </div>
           </section>
@@ -9374,6 +9433,129 @@ export default function SaarApp() {
         )}
 
         {/* Username + password modal (NO email, NO phone; required 18+ checkbox on signup) */}
+        {piiPopupMessage && (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="saar-pii-title"
+            onClick={() => setPiiPopupMessage(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(46, 33, 18, 0.42)",
+              zIndex: 9999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 20,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "100%",
+                maxWidth: 344,
+                background: CARD,
+                borderRadius: 20,
+                borderWidth: 1.5,
+                borderStyle: "solid",
+                borderColor: "rgba(154, 91, 14, 0.25)",
+                padding: "24px 22px 20px",
+                boxShadow: "0 20px 44px rgba(46, 33, 18, 0.24)",
+                textAlign: "center",
+              }}
+            >
+              <div
+                aria-hidden="true"
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 999,
+                  background: MARIGOLD_SOFT,
+                  borderWidth: 1,
+                  borderStyle: "solid",
+                  borderColor: "rgba(154, 91, 14, 0.22)",
+                  color: MARIGOLD,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginBottom: 12,
+                }}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <line x1="12" y1="8" x2="12" y2="12" />
+                  <line x1="12" y1="16" x2="12.01" y2="16" />
+                </svg>
+              </div>
+              <h2
+                id="saar-pii-title"
+                style={{
+                  margin: "0 0 6px",
+                  fontFamily: "var(--font-lora), Georgia, serif",
+                  fontSize: 19,
+                  fontWeight: 700,
+                  color: INK,
+                  lineHeight: 1.3,
+                }}
+              >
+                Personal details aren&apos;t allowed
+              </h2>
+              <p style={{ margin: "0 0 12px", fontSize: 13.5, lineHeight: 1.45, color: MUTED }}>
+                For your privacy, please don&apos;t share:
+              </p>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "center",
+                  gap: 6,
+                  marginBottom: 14,
+                }}
+              >
+                {["PAN", "Aadhaar", "Phone", "Email", "Passwords", "ID photos"].map((label) => (
+                  <span
+                    key={label}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      background: PAPER,
+                      borderWidth: 1,
+                      borderStyle: "solid",
+                      borderColor: BORDER,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: INK,
+                    }}
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
+              <p
+                style={{
+                  margin: "0 0 18px",
+                  padding: "10px 12px",
+                  borderRadius: 12,
+                  background: MARIGOLD_SOFT,
+                  fontSize: 12.5,
+                  lineHeight: 1.45,
+                  color: INK,
+                }}
+              >
+                Ask Saar is only for explaining words, lines, and pages from your book.
+              </p>
+              <button
+                type="button"
+                onClick={() => setPiiPopupMessage(null)}
+                style={{ ...s.primaryBtn, width: "100%", minHeight: 44, fontSize: 14.5, fontWeight: 700 }}
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        )}
+
         {authModalOpen && (
           <div style={s.modalBackdrop} onClick={() => setAuthModalOpen(false)}>
             <form style={s.modalCard} onClick={(e) => e.stopPropagation()} onSubmit={handleAuthSubmit}>

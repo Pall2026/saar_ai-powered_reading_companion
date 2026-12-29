@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
-import { filterPii } from "../../../phase-2/pii_filter.mjs";
+import { detectBlockedSensitiveContent, filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { hashAnonIdentifier, INSERT_AI_USAGE_SQL } from "../../../phase-3/usage_guard.mjs";
 import {
@@ -139,6 +139,22 @@ export async function POST(req) {
 
     // Log usage right after Sarvam call (0 chat tokens, counted by row per IST day)
     await queryWithRetry(INSERT_AI_USAGE_SQL, [userId, anonKey, PHOTO_USAGE_PURPOSE, 0, 0]).catch(() => {});
+
+    const sensitivePhotoCheck = detectBlockedSensitiveContent(result.rawText || "", { isPhotoOcr: true });
+    if (sensitivePhotoCheck.blocked) {
+      return NextResponse.json(
+        {
+          piiBlocked: true,
+          error: sensitivePhotoCheck.message,
+          reasons: sensitivePhotoCheck.reasons,
+          lines: [],
+          text: "",
+          wordCount: 0,
+          remainingToday: Math.max(0, limitCheck.remaining - 1),
+        },
+        { status: 400 }
+      );
+    }
 
     const pii = filterPii(result.rawText || "");
     const safeLines = splitExtractedLines(pii.sanitized);

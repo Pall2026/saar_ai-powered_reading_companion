@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
-import { filterPii } from "../../../phase-2/pii_filter.mjs";
+import { detectBlockedSensitiveContent, filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress, EMERGENCY_NUMBER, TELE_MANAS_NUMBER } from "../../../phase-2/distress_filter.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import { explainSentence, validateSentenceInput } from "../../../phase-3/sentence_explainer.mjs";
@@ -31,6 +31,13 @@ export async function POST(req) {
   }
 
   const { sentence = "" } = (await req.json()) ?? {};
+  const sensitiveCheck = detectBlockedSensitiveContent(sentence);
+  if (sensitiveCheck.blocked) {
+    return NextResponse.json(
+      { piiBlocked: true, error: sensitiveCheck.message, reasons: sensitiveCheck.reasons },
+      { status: 400 }
+    );
+  }
   const pii = filterPii(sentence);
 
   const distress = detectDistress(pii.sanitized);
