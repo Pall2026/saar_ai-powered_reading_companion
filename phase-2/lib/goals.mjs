@@ -248,6 +248,40 @@ export function isValidSessionFeedback(value) {
 }
 
 /**
+ * Adjusts a time-based page estimate using the reader's previous session feeling.
+ * Used when recalculating today's goal from "Change today's time".
+ */
+export function adjustPagesForPreviousFeeling(basePages, previousFeedback = null) {
+  const safe = Math.max(1, Math.round(Number(basePages) || 1));
+  if (previousFeedback === "overwhelming" && safe > 1) {
+    return {
+      targetPages: Math.max(1, Math.min(safe - 1, Math.ceil(safe / 2))),
+      adjusted: true,
+      reason: "kept extra light after yesterday",
+    };
+  }
+  if (previousFeedback === "little_difficult" && safe > 1) {
+    return {
+      targetPages: Math.max(1, safe - 1),
+      adjusted: true,
+      reason: "trimmed slightly since yesterday felt tough",
+    };
+  }
+  if (previousFeedback === "concept_difficulty" && safe > 1) {
+    return {
+      targetPages: Math.max(1, safe - 1),
+      adjusted: true,
+      reason: "kept lighter — ask Saar anytime",
+    };
+  }
+  return {
+    targetPages: safe,
+    adjusted: false,
+    reason: null,
+  };
+}
+
+/**
  * Returns the previous completed session's feedback state for a single book.
  * - Never treats 'skipped' or null as 'comfortable'.
  * - `shouldPromptFollowUp` is true ONLY when the most recent prior completed
@@ -321,17 +355,28 @@ export function suggestDailyGoal({
       unit,
       target: smaller,
       suggestionType: "smaller",
-      suggestionText: `Yesterday felt heavy — try ${smaller} ${unit} today.`,
+      suggestionText: `Lighter after yesterday — try ${smaller} ${unit} today.`,
     };
   }
 
-  // Previous session was difficult or had concept struggles -> hold steady, never auto-increase
-  if (previousFeedback === "little_difficult" || previousFeedback === "concept_difficulty") {
+  // Previous session felt a little difficult -> gently lower by 1 (minimum 1)
+  if (previousFeedback === "little_difficult" && target > floor) {
+    const smaller = Math.max(floor, target - 1);
+    return {
+      unit,
+      target: smaller,
+      suggestionType: "smaller",
+      suggestionText: `Lighter since yesterday felt tough — ${smaller} ${unit} today.`,
+    };
+  }
+
+  // Previous session had concept struggles -> hold steady, never auto-increase
+  if (previousFeedback === "concept_difficulty") {
     return {
       unit,
       target,
       suggestionType: "keep",
-      suggestionText: `${target} ${unit} today, with Ask Saar ready anytime.`,
+      suggestionText: `${target} ${unit} today — ask Saar anytime a concept feels tricky.`,
     };
   }
 

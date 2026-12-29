@@ -168,7 +168,7 @@ test("completed-today Home state hides 'Mark next part done', preserves progress
   const src = fs.readFileSync(path.resolve("app/page.jsx"), "utf8");
   assert.ok(src.includes("Done for today ✓"));
   assert.ok(src.includes("Today's goal complete"));
-  assert.ok(src.includes("You've completed today's reading goal. Come back tomorrow to continue."));
+  assert.ok(src.includes("See you tomorrow for the next part."));
   assert.ok(src.includes("I struggled to understand some concepts"));
   assert.ok(src.includes("saar_daily_feeling_v1"));
   assert.equal(src.includes("Mark next part done"), false);

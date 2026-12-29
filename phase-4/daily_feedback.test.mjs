@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  adjustPagesForPreviousFeeling,
   getIstDateString,
   getPreviousSessionFeedback,
   isValidSessionFeedback,
@@ -183,6 +184,24 @@ test("3-day simulation: answered feedback persists, guides next day, never re-as
   });
   assert.ok(shortCal.targetPages < longCal.targetPages);
   assert.ok(shortCal.rateUsed <= 0.3);
+
+  // Feeling-aware "Change today's time" preview adjustment
+  const adjOver = adjustPagesForPreviousFeeling(10, "overwhelming");
+  assert.equal(adjOver.adjusted, true);
+  assert.ok(adjOver.targetPages <= 5);
+  assert.ok(adjOver.targetPages >= 1);
+
+  const adjDiff = adjustPagesForPreviousFeeling(6, "little_difficult");
+  assert.equal(adjDiff.adjusted, true);
+  assert.equal(adjDiff.targetPages, 5);
+
+  const adjConcept = adjustPagesForPreviousFeeling(6, "concept_difficulty");
+  assert.equal(adjConcept.adjusted, true);
+  assert.equal(adjConcept.targetPages, 5);
+
+  const adjComf = adjustPagesForPreviousFeeling(6, "comfortable");
+  assert.equal(adjComf.adjusted, false);
+  assert.equal(adjComf.targetPages, 6);
 });
 
 test("Skipped feedback is never treated as comfortable, and books remain strictly isolated", () => {

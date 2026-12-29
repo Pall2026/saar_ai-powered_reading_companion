@@ -15,6 +15,7 @@ import {
   DROP_REASONS,
   FINISH_FEELINGS,
   TIME_PRESETS,
+  adjustPagesForPreviousFeeling,
   adjustPlanForTrouble,
   computeChallengeRange,
   computeCookieProgress,
@@ -52,8 +53,9 @@ function HalfOrFullCookieSvg({ full = false, size = 68 }) {
   );
 }
 
-function ReadingJarSvg({ cookies = 0, halfCookie = false, width = 76, height = 92 }) {
+function ReadingJarSvg({ cookies = 0, halfCookie = false, inProgressCount = 0, width = 76, height = 92 }) {
   const filledCount = Math.min(5, Math.max(0, Math.round(Number(cookies) || 0)));
+  const bakingCount = Math.min(5 - filledCount, Math.max(0, Math.round(Number(inProgressCount) || 0)));
   const positions = [
     { cx: 30, cy: 76, r: 9 },
     { cx: 48, cy: 76, r: 9 },
@@ -62,21 +64,41 @@ function ReadingJarSvg({ cookies = 0, halfCookie = false, width = 76, height = 9
     { cx: 49, cy: 55, r: 8.5 },
   ];
   return (
-    <svg width={width} height={height} viewBox="0 0 80 96" aria-hidden="true">
-      {/* Lid */}
-      <rect x="20" y="6" width="40" height="10" rx="4" fill="#c98e46" stroke="#966122" strokeWidth="1.5" />
+    <svg width={width} height={height} viewBox="0 0 80 100" aria-hidden="true">
+      {/* Soft shelf shadow */}
+      <ellipse cx="40" cy="94" rx="24" ry="3.5" fill="rgba(46, 33, 18, 0.08)" />
+      {/* Warm cork lid */}
+      <rect x="20" y="6" width="40" height="10" rx="4" fill="#c98e46" stroke="#966122" strokeWidth="1.4" />
+      <rect x="23" y="8" width="12" height="2" rx="1" fill="rgba(255,255,255,0.28)" />
       <rect x="24" y="15" width="32" height="5" rx="2" fill="#e5be82" />
       {/* Jar glass */}
       <path
         d="M22 20 H58 C64 20 68 25 68 33 V78 C68 85 62 90 54 90 H26 C18 90 12 85 12 78 V33 C12 25 16 20 22 20 Z"
-        fill="rgba(255, 253, 248, 0.72)"
+        fill="rgba(255, 253, 248, 0.82)"
         stroke="#c9bda8"
-        strokeWidth="2"
+        strokeWidth="1.8"
       />
-      {/* Highlight */}
-      <path d="M20 30 V76" stroke="rgba(255,255,255,0.85)" strokeWidth="3.5" strokeLinecap="round" />
+      {/* Glass reflections */}
+      <path d="M19 30 V75" stroke="rgba(255,255,255,0.92)" strokeWidth="3.2" strokeLinecap="round" />
+      <path d="M61 36 V62" stroke="rgba(255,255,255,0.55)" strokeWidth="1.8" strokeLinecap="round" />
+      {/* Dotted cookie outlines for books currently in progress ("baking") */}
+      {positions.slice(filledCount, filledCount + bakingCount).map((p, idx) => (
+        <g key={`baking-${idx}`}>
+          <circle
+            cx={p.cx}
+            cy={p.cy}
+            r={p.r - 0.5}
+            fill="rgba(216, 150, 67, 0.14)"
+            stroke="rgba(154, 91, 14, 0.42)"
+            strokeWidth="1.3"
+            strokeDasharray="2.5 2.5"
+          />
+          <circle cx={p.cx - 2.5} cy={p.cy - 1.5} r="1" fill="rgba(154, 91, 14, 0.45)" />
+          <circle cx={p.cx + 2.5} cy={p.cy + 1.5} r="1" fill="rgba(154, 91, 14, 0.45)" />
+        </g>
+      ))}
       {/* Half cookie preview */}
-      {filledCount === 0 && halfCookie && (
+      {filledCount === 0 && bakingCount === 0 && halfCookie && (
         <g>
           <path d="M31 82 A9 9 0 0 1 49 82 Z" fill="#d89643" stroke="#9e621c" strokeWidth="1.4" />
           <circle cx="37" cy="79" r="1.4" fill="#532e16" />
@@ -3895,10 +3917,12 @@ export default function SaarApp() {
                         padding: 16,
                         ...(activeGoal.completed || isBookComplete
                           ? {
-                              borderTopWidth: 3,
+                              borderTopWidth: 1,
                               borderTopStyle: "solid",
-                              borderTopColor: SAGE,
+                              borderTopColor: "rgba(74, 107, 83, 0.25)",
+                              boxShadow: "inset 0 3px 0 #4a6b53, 0 8px 24px rgba(46, 33, 18, 0.06)",
                               background: "linear-gradient(180deg, rgba(74, 107, 83, 0.06) 0%, #fffdf8 42%)",
+                              overflow: "hidden",
                             }
                           : {}),
                       }}
@@ -3941,6 +3965,25 @@ export default function SaarApp() {
                       <p style={{ margin: "2px 0 12px", fontSize: 13, color: MUTED }}>
                         {challengeSub}
                       </p>
+                      {!activeGoal.completed &&
+                        !isBookComplete &&
+                        currentBook.previousFeedback?.feedback &&
+                        ["little_difficult", "overwhelming", "concept_difficulty"].includes(
+                          currentBook.previousFeedback.feedback
+                        ) &&
+                        currentBook.goalSuggestion?.suggestionText && (
+                          <p
+                            style={{
+                              margin: "-6px 0 12px",
+                              fontSize: 12.5,
+                              color: SAGE,
+                              fontWeight: 500,
+                              lineHeight: 1.4,
+                            }}
+                          >
+                            {currentBook.goalSuggestion.suggestionText}
+                          </p>
+                        )}
 
                       {troubleMessage && (
                         <div
@@ -4094,7 +4137,7 @@ export default function SaarApp() {
                           ) : (
                             <p style={{ margin: 0, fontSize: 13, color: SAGE, fontWeight: 600, textAlign: "center", lineHeight: 1.45 }}>
                               {savedTodayFeeling === "comfortable"
-                                ? "Glad today felt comfortable. We'll keep this gentle rhythm."
+                                ? "Glad today felt comfortable — nice rhythm."
                                 : savedTodayFeeling === "little_difficult"
                                   ? "Tomorrow will be lighter — today felt tough."
                                   : savedTodayFeeling === "overwhelming"
@@ -4384,62 +4427,139 @@ export default function SaarApp() {
                       + Start another challenge from Library
                     </button>
 
-                    {/* Your Reading Jar card */}
-                    <div
-                      style={{
-                        padding: 16,
-                        borderRadius: 18,
-                        background: "#f8eed9",
-                        border: "1px solid " + BORDER,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 12,
-                      }}
-                    >
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <p style={{ margin: 0, fontSize: 17, fontWeight: 700, color: INK }}>
-                          Your Reading Jar
-                        </p>
-                        <p style={{ margin: "4px 0 0", fontSize: 13, color: MUTED, lineHeight: 1.4 }}>
-                          Complete books to fill it with cookies!
-                        </p>
-                      </div>
-                      <ReadingJarSvg cookies={jarCount} halfCookie={false} width={68} height={82} />
-                      <div
-                        style={{
-                          padding: "8px 10px",
-                          borderRadius: 12,
-                          background: CARD,
-                          border: "1px solid " + BORDER,
-                          textAlign: "center",
-                          minWidth: 52,
-                        }}
-                      >
-                        <div style={{ fontSize: 14, fontWeight: 700, color: INK }}>{jarCount} / 5</div>
-                        <div style={{ fontSize: 11, color: MUTED }}>books</div>
-                      </div>
-                    </div>
-
-                    {/* Your progress 3-stat row */}
-                    <div>
-                      <p style={{ margin: "2px 0 8px", fontSize: 15, fontWeight: 700, color: INK }}>
-                        Your progress
-                      </p>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
-                        <div style={{ ...s.heroCard, padding: 12, textAlign: "center" }}>
-                          <div style={{ fontSize: 20, fontWeight: 700, color: INK }}>{jarCount}</div>
-                          <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>Books read</div>
+                    {/* Unified Your Reading Jar hero card (combines jar + progress cleanly) */}
+                    {(() => {
+                      const inProgressCount = shelf.filter((b) => b.status === "reading").length;
+                      return (
+                        <div
+                          style={{
+                            padding: "16px 16px 14px",
+                            borderRadius: 18,
+                            background: "linear-gradient(180deg, #faf1de 0%, #f5e8cc 100%)",
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: "rgba(154, 91, 14, 0.2)",
+                            boxShadow: "0 6px 20px rgba(154, 91, 14, 0.08)",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <p
+                                style={{
+                                  margin: 0,
+                                  fontFamily: "var(--font-lora), Georgia, serif",
+                                  fontSize: 18,
+                                  fontWeight: 700,
+                                  color: INK,
+                                }}
+                              >
+                                Your Reading Jar
+                              </p>
+                              <p style={{ margin: "3px 0 0", fontSize: 13, color: MUTED, lineHeight: 1.4 }}>
+                                {jarCount > 0
+                                  ? `${jarCount} of 5 cookies earned — keep going!`
+                                  : inProgressCount > 0
+                                    ? `${inProgressCount} ${inProgressCount === 1 ? "book" : "books"} baking. Finish one to drop your first cookie!`
+                                    : "Finish a book to drop your first cookie!"}
+                              </p>
+                              {/* 5-cookie progress strip */}
+                              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10 }}>
+                                {[0, 1, 2, 3, 4].map((slot) => {
+                                  const isDone = slot < jarCount;
+                                  const isBaking = !isDone && slot < jarCount + inProgressCount;
+                                  return (
+                                    <span
+                                      key={slot}
+                                      aria-hidden="true"
+                                      style={{
+                                        width: 14,
+                                        height: 14,
+                                        borderRadius: 999,
+                                        background: isDone
+                                          ? "#d89643"
+                                          : isBaking
+                                            ? "rgba(216, 150, 67, 0.22)"
+                                            : "rgba(46, 33, 18, 0.08)",
+                                        borderWidth: isBaking ? 1.2 : 0,
+                                        borderStyle: "dashed",
+                                        borderColor: "rgba(154, 91, 14, 0.5)",
+                                      }}
+                                    />
+                                  );
+                                })}
+                                <span style={{ marginLeft: 4, fontSize: 12, fontWeight: 700, color: INK, fontVariantNumeric: "tabular-nums" }}>
+                                  {jarCount} / 5
+                                </span>
+                              </div>
+                            </div>
+                            <ReadingJarSvg cookies={jarCount} halfCookie={false} inProgressCount={inProgressCount} width={72} height={90} />
+                          </div>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              marginTop: 12,
+                              paddingTop: 10,
+                              borderTopWidth: 1,
+                              borderTopStyle: "solid",
+                              borderTopColor: "rgba(154, 91, 14, 0.14)",
+                            }}
+                          >
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: MUTED, fontWeight: 500 }}>
+                              {jarCount === 0 && inProgressCount > 0 ? (
+                                <>
+                                  <span
+                                    aria-hidden="true"
+                                    style={{
+                                      width: 10,
+                                      height: 10,
+                                      borderRadius: 999,
+                                      background: "rgba(216, 150, 67, 0.22)",
+                                      borderWidth: 1.2,
+                                      borderStyle: "dashed",
+                                      borderColor: "rgba(154, 91, 14, 0.55)",
+                                    }}
+                                  />
+                                  In progress
+                                </>
+                              ) : (
+                                "Goal: 5 books finished"
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const text = `I've finished ${jarCount} of 5 books in my Saar Reading Jar (${inProgressCount} in progress). Read a little every day with Saar!`;
+                                try {
+                                  if (navigator.share) {
+                                    await navigator.share({ title: "My Saar Reading Jar", text });
+                                  } else if (navigator.clipboard) {
+                                    await navigator.clipboard.writeText(text);
+                                    setPrefsSavedFlash(true);
+                                    setTimeout(() => setPrefsSavedFlash(false), 2000);
+                                  }
+                                } catch {}
+                              }}
+                              style={{
+                                padding: "4px 10px",
+                                borderRadius: 999,
+                                borderWidth: 1,
+                                borderStyle: "solid",
+                                borderColor: "rgba(154, 91, 14, 0.25)",
+                                background: CARD,
+                                color: MARIGOLD,
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              Share jar
+                            </button>
+                          </div>
                         </div>
-                        <div style={{ ...s.heroCard, padding: 12, textAlign: "center" }}>
-                          <div style={{ fontSize: 20, fontWeight: 700, color: INK }}>{jarCount}</div>
-                          <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>Cookies</div>
-                        </div>
-                        <div style={{ ...s.heroCard, padding: 12, textAlign: "center" }}>
-                          <div style={{ fontSize: 20, fontWeight: 700, color: INK }}>5</div>
-                          <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>Book goal</div>
-                        </div>
-                      </div>
-                    </div>
+                      );
+                    })()}
                   </div>
                 );
               })()
@@ -6781,6 +6901,48 @@ export default function SaarApp() {
                     )}
                   </div>
 
+                  {/* Invite a reading buddy (quiet organic referral) */}
+                  <div style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: BORDER }}>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const text = "I'm reading a few calm pages every day with Saar. Try it out with me!";
+                        try {
+                          if (navigator.share) {
+                            await navigator.share({ title: "Read with Saar", text, url: window.location.origin });
+                          } else if (navigator.clipboard) {
+                            await navigator.clipboard.writeText(`${text} ${window.location.origin}`);
+                            setPrefsSavedFlash(true);
+                            setTimeout(() => setPrefsSavedFlash(false), 2000);
+                          }
+                        } catch {}
+                      }}
+                      style={{
+                        width: "100%",
+                        padding: "13px 16px",
+                        borderWidth: 0,
+                        background: "transparent",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <div>
+                        <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: INK }}>
+                          Invite a reading buddy
+                        </span>
+                        <span style={{ display: "block", fontSize: 12, color: MUTED, marginTop: 1 }}>
+                          Share Saar with someone who wants to read a little every day.
+                        </span>
+                      </div>
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: MARIGOLD, flexShrink: 0, marginLeft: 8 }}>
+                        Share ›
+                      </span>
+                    </button>
+                  </div>
+
                   {/* Log out */}
                   <div style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: BORDER }}>
                     <button
@@ -7130,6 +7292,15 @@ export default function SaarApp() {
               ? Math.min(180, Math.round(Number(restartCustomTime)))
               : Number(restartTimeToday) || 5;
           const estPages = estimatePagesFromMinutes(activeMinutes);
+          const matchingPreviewBook = shelf.find(
+            (b) =>
+              (restartEditingId && b.book_id === restartEditingId) ||
+              (restartTitle.trim() && String(b.title || "").toLowerCase() === restartTitle.trim().toLowerCase())
+          );
+          const feelingAdjustedPreview = adjustPagesForPreviousFeeling(
+            estPages,
+            matchingPreviewBook?.previousFeedback?.feedback || null
+          );
           const nextPreset = suggestNextTimePreset(activeMinutes, totalDaysRead || daysReadThisWeek || 0);
 
           return (
@@ -7306,7 +7477,9 @@ export default function SaarApp() {
               </div>
 
               <p style={{ margin: "14px 0 0", fontSize: 13.5, color: MUTED, lineHeight: 1.45 }}>
-                Your reading goal will consider your available time, current progress and reading pace.
+                {feelingAdjustedPreview.adjusted
+                  ? `Suggested today: ~${feelingAdjustedPreview.targetPages} ${feelingAdjustedPreview.targetPages === 1 ? "page" : "pages"} (${feelingAdjustedPreview.reason}).`
+                  : "Your reading goal will consider your available time, current progress and reading pace."}
               </p>
 
               {nextPreset && (
@@ -7391,6 +7564,7 @@ export default function SaarApp() {
                           problem: cleanProblem.trim(),
                           readerHistory,
                           pacePreference: readingPace,
+                          previousFeedback: matchingBook?.previousFeedback?.feedback || null,
                         }),
                       });
                       const data = await res.json().catch(() => ({}));
