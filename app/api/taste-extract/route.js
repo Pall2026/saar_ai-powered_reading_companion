@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
-import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { extractTasteWithSarvam } from "../../../phase-3/taste_extractor.mjs";
 import {
   checkSpendCap,
@@ -251,19 +250,6 @@ export async function POST(req) {
   // 1. PII filter first
   const pii = filterPii(rawText);
   const cleanText = pii.sanitized.trim();
-
-  // 2. Distress check next
-  const distressCheck = detectDistress(cleanText);
-  if (distressCheck.distress) {
-    return NextResponse.json({
-      distress: true,
-      emergency: distressCheck.emergency,
-      helpline: distressCheck.helpline,
-      supportMessage: distressCheck.message.en,
-      piiRedacted: !pii.safe,
-      tokensUsed: { prompt: 0, completion: 0 },
-    });
-  }
 
   if (!process.env.SARVAM_API_KEY) {
     console.warn("[taste-extract] reason=missing_api_key");

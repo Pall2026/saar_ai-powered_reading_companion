@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
-import { detectDistress, EMERGENCY_NUMBER, TELE_MANAS_NUMBER } from "../../../phase-2/distress_filter.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import {
   callRestartCoach,
@@ -101,18 +100,6 @@ export async function POST(req) {
   const piiTitle = filterPii(title);
   const piiSpot = filterPii(stoppingSpot);
   const piiProblem = filterPii(problem);
-
-  const localDistress = detectDistress(`${piiTitle.sanitized} ${piiSpot.sanitized} ${piiProblem.sanitized}`);
-  if (localDistress.distress) {
-    return NextResponse.json({
-      distress: true,
-      emergency: EMERGENCY_NUMBER,
-      helpline: TELE_MANAS_NUMBER,
-      supportMessage: localDistress.message.en,
-      fallback: false,
-      tokensUsed: { prompt: 0, completion: 0 },
-    });
-  }
 
   const parsedTime = Number(timeToday);
   if (!Number.isFinite(parsedTime) || parsedTime <= 0) {
@@ -239,22 +226,6 @@ export async function POST(req) {
       return NextResponse.json({
         ...makeFallback(piiTitle.sanitized, piiSpot.sanitized, parsedTime, piiProblem.sanitized, safePace, safeDefaultRate, safeHistory),
         interpretation: publicInterpretation,
-        tokensUsed: {
-          prompt: coach.promptTokens + (interpResult.promptTokens || 0),
-          completion: coach.completionTokens + (interpResult.completionTokens || 0),
-        },
-      });
-    }
-
-    if (coach.data.distress) {
-      return NextResponse.json({
-        distress: true,
-        emergency: EMERGENCY_NUMBER,
-        helpline: TELE_MANAS_NUMBER,
-        supportMessage:
-          coach.data.problem_line ||
-          `You don't have to face this alone. Please call Tele-MANAS at ${TELE_MANAS_NUMBER} (24×7, toll-free) or emergency services at ${EMERGENCY_NUMBER}.`,
-        fallback: false,
         tokensUsed: {
           prompt: coach.promptTokens + (interpResult.promptTokens || 0),
           completion: coach.completionTokens + (interpResult.completionTokens || 0),

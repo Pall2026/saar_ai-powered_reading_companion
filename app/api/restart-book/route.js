@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
-import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 
 export async function POST(req) {
@@ -34,16 +33,6 @@ export async function POST(req) {
 
   if (!title) {
     return NextResponse.json({ error: "Book title is required." }, { status: 400 });
-  }
-
-  const distressCheck = detectDistress(`${title} ${stoppingSpot ?? ""} ${author}`);
-  if (distressCheck.distress) {
-    return NextResponse.json({
-      distress: true,
-      emergency: distressCheck.emergency,
-      helpline: distressCheck.helpline,
-      supportMessage: distressCheck.message.en,
-    });
   }
 
   try {

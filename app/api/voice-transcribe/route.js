@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
-import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { hashAnonIdentifier, INSERT_AI_USAGE_SQL } from "../../../phase-3/usage_guard.mjs";
 import {
   checkDailyFeatureLimit,
@@ -134,20 +133,6 @@ export async function POST(req) {
 
     const pii = filterPii(result.transcript || "");
     const safeTranscript = pii.sanitized.trim();
-    const distressCheck = detectDistress(safeTranscript);
-
-    if (distressCheck.distress) {
-      return NextResponse.json({
-        distress: true,
-        emergency: distressCheck.emergency,
-        helpline: distressCheck.helpline,
-        supportMessage: distressCheck.message.en,
-        transcript: "",
-        wordCount: 0,
-        piiRedacted: !pii.safe,
-        remainingToday: Math.max(0, limitCheck.remaining - 1),
-      });
-    }
 
     if (!safeTranscript) {
       return NextResponse.json(

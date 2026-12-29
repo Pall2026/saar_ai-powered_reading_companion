@@ -155,7 +155,6 @@ test("routeAskSaarIntent preserves original message and metrics for all 8 conver
 test("app/api/ask-saar/route.js enforces safety, in-process reuse, usage logging, and hides internal rationale", () => {
   const src = fs.readFileSync(path.resolve("app/api/ask-saar/route.js"), "utf8");
   assert.ok(src.includes("filterPii("));
-  assert.ok(src.includes("detectDistress("));
   assert.ok(src.includes('"ask_saar_route"'));
   assert.ok(src.includes("explainSentence("));
   assert.ok(src.includes("interpretReadingDifficulty("));

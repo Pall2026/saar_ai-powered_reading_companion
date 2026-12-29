@@ -8,7 +8,6 @@ function capitalizeFirst(str) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
 }
 import { detectBlockedSensitiveContent, filterPii } from "../phase-2/pii_filter.mjs";
-import { detectDistress } from "../phase-2/distress_filter.mjs";
 import {
   CHALLENGE_TROUBLE_REASONS,
   COOKIE_TOTAL_PIECES,
@@ -966,7 +965,6 @@ export default function SaarApp() {
   const [tasteLoading, setTasteLoading] = useState(false);
   const [tasteWhatLiked, setTasteWhatLiked] = useState("");
   const [tasteEditing, setTasteEditing] = useState(false);
-  const [tasteDistress, setTasteDistress] = useState(null);
   const tasteLastCheckedRef = useRef("");
   const tasteReqIdRef = useRef(0);
   const [dailyMinutes, setDailyMinutes] = useState(null);
@@ -998,7 +996,6 @@ export default function SaarApp() {
   const [recLang, setRecLang] = useState("en");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [distress, setDistress] = useState(null);
 
   useEffect(() => {
     try {
@@ -1225,15 +1222,6 @@ export default function SaarApp() {
       body: JSON.stringify(payload),
     });
     const data = await res.json();
-    if (data.distress) {
-      setDistress({
-        emergency: data.emergency || "112",
-        helpline: data.helpline || "14416",
-        message: data.supportMessage,
-      });
-      setScreen("results");
-      return false;
-    }
     if (!res.ok) return false;
     await refreshShelf();
     return true;
@@ -1250,15 +1238,6 @@ export default function SaarApp() {
         body: JSON.stringify({ query: restartTitle }),
       });
       const data = await res.json();
-      if (data.distress) {
-        setDistress({
-          emergency: data.emergency || "112",
-          helpline: data.helpline || "14416",
-          message: data.supportMessage,
-        });
-        setScreen("results");
-        return;
-      }
       setSearchMatches(data.matches ?? []);
       setSearchDone(true);
     } finally {
@@ -1282,15 +1261,6 @@ export default function SaarApp() {
         });
         const data = await res.json();
         if (cancelled) return;
-        if (data.distress) {
-          setDistress({
-            emergency: data.emergency || "112",
-            helpline: data.helpline || "14416",
-            message: data.supportMessage,
-          });
-          setScreen("results");
-          return;
-        }
         setSearchMatches(data.matches ?? []);
         setSearchDone(true);
       } finally {
@@ -1341,16 +1311,6 @@ export default function SaarApp() {
         }),
       });
       const data = await res.json();
-      if (data.distress) {
-        setDistress({
-          emergency: data.emergency || "112",
-          helpline: data.helpline || "14416",
-          message: data.supportMessage,
-        });
-        setCoachResult(null);
-        setScreen("results");
-        return;
-      }
       setCoachResult(data);
     } catch {
       setCoachResult({
@@ -1374,15 +1334,6 @@ export default function SaarApp() {
       body: JSON.stringify(payload),
     });
     const data = await res.json();
-    if (data.distress) {
-      setDistress({
-        emergency: data.emergency || "112",
-        helpline: data.helpline || "14416",
-        message: data.supportMessage,
-      });
-      setScreen("results");
-      return null;
-    }
     if (!res.ok) return null;
     await refreshShelf();
     return data.bookId ?? null;
@@ -1444,16 +1395,6 @@ export default function SaarApp() {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (data.distress) {
-        setDistress({
-          emergency: data.emergency || "112",
-          helpline: data.helpline || "14416",
-          message: data.supportMessage,
-        });
-        setExplainSheetOpen(false);
-        setScreen("results");
-        return;
-      }
       if (data.piiBlocked) {
         setAskMessages((prev) => prev.filter((m) => m.id !== userMsg.id));
         setPiiPopupMessage(
@@ -1538,16 +1479,6 @@ export default function SaarApp() {
       if (typeof data.remainingToday === "number") setPhotoRemaining(data.remainingToday);
       if (!res.ok) {
         setExplainError(data.error || "Couldn't read that photo. Try again or type the line.");
-        return;
-      }
-      if (data.distress) {
-        setDistress({
-          emergency: data.emergency || "112",
-          helpline: data.helpline || "14416",
-          message: data.supportMessage,
-        });
-        setExplainSheetOpen(false);
-        setScreen("results");
         return;
       }
       const extracted = String(data.text || "").trim();
@@ -1712,16 +1643,6 @@ export default function SaarApp() {
       }),
     });
     const data = await res.json();
-    if (data.distress) {
-      setShowReflection(false);
-      setDistress({
-        emergency: data.emergency || "112",
-        helpline: data.helpline || "14416",
-        message: data.supportMessage,
-      });
-      setScreen("results");
-      return;
-    }
     if (res.ok) {
       setReflectionSaved(true);
       setReflectionText("");
@@ -1975,15 +1896,6 @@ export default function SaarApp() {
           setVoiceError(data.error || "Couldn't transcribe that clip. You can type instead.");
           return;
         }
-        if (data.distress) {
-          setDistress({
-            emergency: data.emergency || "112",
-            helpline: data.helpline || "14416",
-            message: data.supportMessage,
-          });
-          setScreen("results");
-          return;
-        }
         const heard = String(data.transcript || "").trim();
         if (!heard) {
           setVoiceError("Couldn't catch clear words. Try speaking closer to the mic or type instead.");
@@ -2071,14 +1983,12 @@ export default function SaarApp() {
     setTasteLoading(false);
     setTasteWhatLiked("");
     setTasteEditing(false);
-    setTasteDistress(null);
     tasteLastCheckedRef.current = "";
     setDailyMinutes(15);
     setQ5Other("");
     setPicks([]);
     setDismissedIds([]);
     setDismissFeedback({});
-    setDistress(null);
     setError(null);
   }
 
@@ -2086,7 +1996,6 @@ export default function SaarApp() {
     const trimmed = String(overrideText ?? enjoyed).trim();
     if (!trimmed) {
       setTasteTag(null);
-      setTasteDistress(null);
       tasteLastCheckedRef.current = "";
       return;
     }
@@ -2097,7 +2006,6 @@ export default function SaarApp() {
     const reqId = ++tasteReqIdRef.current;
 
     setTasteLoading(true);
-    setTasteDistress(null);
     try {
       const res = await fetch("/api/taste-extract", {
         method: "POST",
@@ -2108,15 +2016,6 @@ export default function SaarApp() {
       // Ignore stale responses if the user kept typing
       if (reqId !== tasteReqIdRef.current) return;
       const data = text ? JSON.parse(text) : {};
-      if (data.distress) {
-        setTasteDistress({
-          emergency: data.emergency || "112",
-          helpline: data.helpline || "14416",
-          message: data.supportMessage,
-        });
-        setTasteTag(null);
-        return;
-      }
       setTasteTag({
         title: data.title || trimmed,
         type: data.type || "unknown",
@@ -2170,7 +2069,6 @@ export default function SaarApp() {
   async function loadPicks(extraExcludeIds = dismissedIds) {
     setLoading(true);
     setError(null);
-    setDistress(null);
     setScreen("results");
 
     const unselectedThemes = Array.isArray(tasteTag?.unselectedThemes) ? tasteTag.unselectedThemes : [];
@@ -2251,15 +2149,6 @@ export default function SaarApp() {
       const data = text ? JSON.parse(text) : {};
       if (!res.ok) throw new Error(data.error || "Could not load recommendations.");
 
-      if (data.distress) {
-        setDistress({
-          emergency: data.emergency || "112",
-          helpline: data.helpline || "14416",
-          message: data.supportMessage,
-        });
-        setPicks([]);
-        return;
-      }
 
       setPicks(data.picks ?? []);
       setNoCloseMatch(Boolean(data.noCloseMatch));
@@ -3101,16 +2990,6 @@ export default function SaarApp() {
                     setPhotoError(data.error || "Couldn't read that photo. You can type your quote instead.");
                     return;
                   }
-                  if (data.distress) {
-                    setDistress({
-                      emergency: data.emergency || "112",
-                      helpline: data.helpline || "14416",
-                      message: data.supportMessage,
-                    });
-                    closeCelebration();
-                    setScreen("results");
-                    return;
-                  }
                   const lines = Array.isArray(data.lines) ? data.lines : [];
                   if (lines.length === 0) {
                     setPhotoError("No readable text found on this photo. Try a clearer page or type instead.");
@@ -3202,16 +3081,6 @@ export default function SaarApp() {
                       setVoiceError(data.error || "Couldn't transcribe that clip. You can type instead.");
                       return;
                     }
-                    if (data.distress) {
-                      setDistress({
-                        emergency: data.emergency || "112",
-                        helpline: data.helpline || "14416",
-                        message: data.supportMessage,
-                      });
-                      closeCelebration();
-                      setScreen("results");
-                      return;
-                    }
                     const heard = String(data.transcript || "").trim();
                     if (!heard) {
                       setVoiceError("Couldn't catch clear words. Try speaking closer to the mic or type instead.");
@@ -3253,17 +3122,6 @@ export default function SaarApp() {
                   .filter(Boolean)
                   .join("\n");
                 const checkPii = filterPii(combinedRaw);
-                const d = detectDistress(checkPii.sanitized);
-                if (d.distress) {
-                  setDistress({
-                    emergency: d.emergency || "112",
-                    helpline: d.helpline || "14416",
-                    message: d.message.en,
-                  });
-                  closeCelebration();
-                  setScreen("results");
-                  return;
-                }
                 setCompletionSaving(true);
                 const nowIso = new Date().toISOString();
                 const newNotes = [];
@@ -5312,16 +5170,6 @@ export default function SaarApp() {
             const raw = newReflectionText.trim();
             if (!raw) return;
             const pii = filterPii(raw);
-            const d = detectDistress(pii.sanitized);
-            if (d.distress) {
-              setDistress({
-                emergency: d.emergency || "112",
-                helpline: d.helpline || "14416",
-                message: d.message.en,
-              });
-              setScreen("results");
-              return;
-            }
             const cleanText = pii.sanitized.trim();
             if (!cleanText) return;
             const linkedBook = newReflectionBook
@@ -7937,16 +7785,6 @@ export default function SaarApp() {
                   onClick={async () => {
                     const combined = [restartTitle, restartSpot, restartOther].join(" ");
                     const pii = filterPii(combined);
-                    const d = detectDistress(pii.sanitized);
-                    if (d.distress) {
-                      setDistress({
-                        emergency: d.emergency || "112",
-                        helpline: d.helpline || "14416",
-                        message: d.message.en,
-                      });
-                      setScreen("results");
-                      return;
-                    }
                     const cleanTitle = filterPii(restartTitle).sanitized;
                     const cleanSpot = filterPii(restartSpot).sanitized;
                     const cleanProblem = filterPii(restartOther).sanitized;
@@ -7993,15 +7831,6 @@ export default function SaarApp() {
                         }),
                       });
                       const data = await res.json().catch(() => ({}));
-                      if (data.distress) {
-                        setDistress({
-                          emergency: data.emergency || "112",
-                          helpline: data.helpline || "14416",
-                          message: data.supportMessage,
-                        });
-                        setScreen("results");
-                        return;
-                      }
                       const hasServerTargetPages =
                         data.target_pages !== null &&
                         data.target_pages !== undefined &&
@@ -8022,7 +7851,6 @@ export default function SaarApp() {
                           done_when: `Stop whenever ${activeMinutes} minutes feel right.`,
                           target_pages: null,
                           hard_language: false,
-                          distress: false,
                           fallback: true,
                         });
                       }
@@ -8053,7 +7881,6 @@ export default function SaarApp() {
                         done_when: `Stop whenever ${activeMinutes} minutes feel right.`,
                         target_pages: null,
                         hard_language: false,
-                        distress: false,
                         fallback: true,
                       });
                     } finally {
@@ -9451,7 +9278,6 @@ export default function SaarApp() {
                   setEnjoyed(next);
                   if (next.trim().toLowerCase() !== tasteLastCheckedRef.current) {
                     setTasteTag(null);
-                    setTasteDistress(null);
                     setAddingTheme(false);
                   }
                 }}
@@ -9471,14 +9297,6 @@ export default function SaarApp() {
               </p>
             )}
 
-            {tasteDistress && (
-              <div style={{ ...s.card, marginTop: 14, border: "1px solid #B3261E" }}>
-                <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>{tasteDistress.message}</p>
-                <p style={{ margin: "10px 0 0", fontSize: 13, fontWeight: 600 }}>
-                  Emergency: {tasteDistress.emergency} · Tele-MANAS: {tasteDistress.helpline}
-                </p>
-              </div>
-            )}
 
             {tasteTag && (
               <>
@@ -9959,18 +9777,6 @@ export default function SaarApp() {
             {loading ? (
               <div style={s.heroCard}>
                 <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Finding your best match...</p>
-              </div>
-            ) : distress ? (
-              <div style={{ ...s.heroCard, border: "1.5px solid #d99b9b", borderTop: "3.5px solid #d99b9b", background: "#fff8f6" }}>
-                <h1 style={{ ...s.heading, fontSize: 22, marginBottom: 10 }}>We care about you</h1>
-                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55 }}>{distress.message}</p>
-                <div style={s.helplineBox}>
-                  <div><strong>Tele-MANAS:</strong> {distress.helpline} (24×7, toll-free)</div>
-                  <div style={{ marginTop: 4 }}><strong>Emergency:</strong> {distress.emergency}</div>
-                </div>
-                <button type="button" onClick={resetFlow} style={{ ...s.optionBtn, marginTop: 14 }}>
-                  Go back
-                </button>
               </div>
             ) : error ? (
               <div style={s.heroCard}>
@@ -10723,15 +10529,6 @@ const s = {
     fontSize: 12,
     cursor: "pointer",
     fontFamily: "inherit",
-  },
-  helplineBox: {
-    marginTop: 14,
-    padding: "12px 14px",
-    borderRadius: 12,
-    background: "#fff",
-    border: "1px solid #d99b9b",
-    fontSize: 15,
-    lineHeight: 1.45,
   },
   modalBackdrop: {
     position: "fixed",

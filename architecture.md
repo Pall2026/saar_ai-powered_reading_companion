@@ -59,7 +59,6 @@ The browser never calls Sarvam directly. Every AI call runs through a Next.js AP
 
 ## 4. Safety, Privacy & Cost Guardrails
 - **Pre-send PII modal (`phase-2/pii_filter.mjs` + `app/page.jsx`):** Blocks PAN, Aadhaar, 10-digit phone numbers, emails, passwords, and ID photos *client-side before* showing them in chat or calling `/api/ask-saar` (allows valid ISBN-10 via mod-11 checksum). Also enforced server-side in `/api/ask-saar`, `/api/explain-sentence`, and `/api/quote-photo`.
-- **Distress filter (`phase-2/distress_filter.mjs`):** Catches English/Hindi/Hinglish crisis phrases and surfaces `112` + **Tele-MANAS `14416`**.
 - **Spend caps (`phase-3/usage_guard.mjs`):** Tracked in `ai_usage` per IST day. Code defaults: `100,000` anon / `200,000` user / `2,000,000` global tokens (overridable via `DAILY_ANON_TOKEN_CAP`, `DAILY_USER_TOKEN_CAP`, `DAILY_GLOBAL_TOKEN_CAP` env vars).
 - **Tenant isolation:** Public catalog queries enforce `WHERE owner_id IS NULL AND is_recommendable = true`; user-added restart books keep `owner_id = userId, is_recommendable = false`. Saved quotes, reflections, and Rediscover results are strictly scoped to the authenticated user.
 
@@ -78,7 +77,7 @@ data/
 phase-0/                                 # SQL migrations 001–013 (UP/DOWN) + catalog scripts
   backups/                               # Gitignored local DB snapshots & staging JSONs
 phase-1/                                 # Open Library lookup, CSV seed, embed & cover scripts
-phase-2/                                 # pii_filter, distress_filter, lib/{auth,db,goals,pg_pool,recommendations,search_matches,templates}
+phase-2/                                 # pii_filter, lib/{auth,db,goals,pg_pool,recommendations,search_matches,templates}
 phase-3/                                 # Sarvam AI, embeddings, Prism, taxonomy, media & usage guard
 phase-4/                                 # Unit, safety, Prism & feedback test suites + eval datasets
 ```

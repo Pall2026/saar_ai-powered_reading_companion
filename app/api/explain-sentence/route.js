@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { detectBlockedSensitiveContent, filterPii } from "../../../phase-2/pii_filter.mjs";
-import { detectDistress, EMERGENCY_NUMBER, TELE_MANAS_NUMBER } from "../../../phase-2/distress_filter.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import { explainSentence, validateSentenceInput } from "../../../phase-3/sentence_explainer.mjs";
 import {
@@ -39,16 +38,6 @@ export async function POST(req) {
     );
   }
   const pii = filterPii(sentence);
-
-  const distress = detectDistress(pii.sanitized);
-  if (distress.distress) {
-    return NextResponse.json({
-      distress: true,
-      emergency: EMERGENCY_NUMBER,
-      helpline: TELE_MANAS_NUMBER,
-      supportMessage: distress.message.en,
-    });
-  }
 
   const check = validateSentenceInput(pii.sanitized);
   if (!check.ok) {

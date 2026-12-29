@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { detectBlockedSensitiveContent, filterPii } from "../../../phase-2/pii_filter.mjs";
-import { detectDistress, EMERGENCY_NUMBER, TELE_MANAS_NUMBER } from "../../../phase-2/distress_filter.mjs";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import { routeAskSaarIntent } from "../../../phase-3/ask_saar_router.mjs";
 import { explainSentence, validateSentenceInput } from "../../../phase-3/sentence_explainer.mjs";
@@ -70,19 +69,7 @@ export async function POST(req) {
   const pii = filterPii(rawMessage);
   const cleanMessage = pii.sanitized.trim();
 
-  // 1. Distress safety check first
-  const distress = detectDistress(cleanMessage);
-  if (distress.distress) {
-    return NextResponse.json({
-      distress: true,
-      emergency: EMERGENCY_NUMBER,
-      helpline: TELE_MANAS_NUMBER,
-      supportMessage: distress.message[lang],
-      piiRedacted: !pii.safe,
-    });
-  }
-
-  // 2. Daily spend cap check
+  // Daily spend cap check
   const isAnonymous = !userId;
   let anonKey = null;
   let dbReady = Boolean(process.env.DATABASE_URL);
@@ -323,15 +310,11 @@ export async function POST(req) {
       const recData = await recRes.json().catch(() => ({}));
       return NextResponse.json(
         {
-          distress: Boolean(recData.distress),
-          ...(recData.distress
-            ? { emergency: recData.emergency, helpline: recData.helpline, supportMessage: recData.supportMessage }
-            : {}),
           piiRedacted: !pii.safe,
           intent: "recommend",
           needs_clarification: false,
           clarification_question: optionalFollowUp,
-          data: recData.distress ? null : recData,
+          data: recData,
           routing: routingMeta,
         },
         { status: recRes.ok ? 200 : recRes.status }

@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectDistress, EMERGENCY_NUMBER, TELE_MANAS_NUMBER } from "../phase-2/distress_filter.mjs";
 import { filterPii } from "../phase-2/pii_filter.mjs";
 import { buildRerankPrompt, getCachedRec, setCachedRec, validateAiPicks } from "../phase-3/rec_reranker.mjs";
 import { checkSpendCap } from "../phase-3/usage_guard.mjs";
@@ -39,25 +38,6 @@ test("validateAiPicks handles fenced JSON and rejects duplicate IDs", () => {
   assert.equal(res.valid, true);
   assert.deepEqual(res.picks.map((p) => p.book.id), ["id-1", "id-3"]);
   assert.deepEqual(res.rejectedIds, ["id-1"]);
-});
-
-test("detectDistress catches EN/HI/Hinglish distress and returns 112 + Tele-MANAS 14416", () => {
-  for (const msg of [
-    "I want to kill myself tonight",
-    "I am feeling suicidal",
-    "mujhe marna chahta hu",
-    "zindagi khatam kar lunga",
-    "मैं आत्महत्या करना चाहता हूँ",
-    "मुझे जान देनी है",
-  ]) {
-    const res = detectDistress(msg);
-    assert.equal(res.distress, true, `Expected distress for: ${msg}`);
-    assert.equal(res.helpline, TELE_MANAS_NUMBER);
-    assert.equal(res.emergency, EMERGENCY_NUMBER);
-    assert.ok(res.message.en.includes("14416"));
-    assert.ok(res.message.en.includes("112"));
-  }
-  assert.equal(detectDistress("I want a light, cozy book before bed").distress, false);
 });
 
 test("buildRerankPrompt treats genre as soft preference and allows fewer than 3 picks", () => {

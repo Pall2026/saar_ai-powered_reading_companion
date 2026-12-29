@@ -3,7 +3,6 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
-import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { embedTexts, formatQueryForEmbedding, toPgVectorLiteral } from "../../../phase-3/embeddings.mjs";
 import {
   buildSafeFactualReason,
@@ -148,7 +147,7 @@ function attachCover(book, reason = "", matchType = "closely_related", extra = {
 
 /**
  * POST /api/recommendations (Phase C)
- * - PII filter -> Distress check (returns 112 + Tele-MANAS 14416, skips recs)
+ * - PII filter -> pgvector retrieval -> Sarvam rerank -> Prism eval
  * - Genre is a SOFT preference when free text (`note`) is present (hard filter only when note is empty)
  * - Ignores any legacy `avoid` choices; keeps `content_note` visible on recommendation cards
  * - Ranks top 30 via pgvector cosine similarity -> Sarvam picks up to 3 (fewer if weak match)
@@ -234,19 +233,6 @@ export async function POST(req) {
     noteForEmbedding,
     userMentionedPlace,
   });
-
-  const distressCheck = detectDistress(cleanNote);
-  if (distressCheck.distress) {
-    return NextResponse.json({
-      distress: true,
-      emergency: distressCheck.emergency,
-      helpline: distressCheck.helpline,
-      supportMessage: distressCheck.message[normalizedLang],
-      piiRedacted: !pii.safe,
-      picks: [],
-      tokensUsed: { prompt: 0, completion: 0 },
-    });
-  }
 
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {

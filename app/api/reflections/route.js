@@ -3,7 +3,6 @@ import { cookies } from "next/headers";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { buildCoverUrl, SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
-import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { callSarvam } from "../../../phase-3/sarvam_client.mjs";
 import {
   checkSpendCap,
@@ -63,7 +62,6 @@ export async function GET() {
 /**
  * POST /api/reflections
  * - Strips PII first.
- * - Checks for serious distress (skips Sarvam, returns care message + 112 & Tele-MANAS 14416).
  * - Enforces daily IST spend cap for BOTH anonymous callers and global ceiling.
  */
 export async function POST(req) {
@@ -84,22 +82,6 @@ export async function POST(req) {
 
   const normalizedLang = lang === "hi" ? "hi" : "en";
   const pii = filterPii(userText);
-
-  // Check distress BEFORE any AI call
-  const distressCheck = detectDistress(pii.sanitized);
-  if (distressCheck.distress) {
-    return NextResponse.json({
-      accepted: false,
-      distress: true,
-      emergency: distressCheck.emergency,
-      helpline: distressCheck.helpline,
-      supportMessage: distressCheck.message[normalizedLang],
-      piiRedacted: !pii.safe,
-      redactedTypes: pii.found,
-      aiFollowup: null,
-      capReached: false,
-    });
-  }
 
   let aiFollowup = null;
   let capReached = false;

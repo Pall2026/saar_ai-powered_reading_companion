@@ -395,7 +395,6 @@ Current safeguards include:
 - PII checks for email addresses, PAN, Aadhaar and 10-digit phone numbers.
 - An ISBN-10 checksum check to reduce false positives when detecting phone numbers.
 - English, Hindi and Hinglish distress checks.
-- Emergency support references including 112 and Tele-MANAS 14416.
 - Daily AI token and media usage limits.
 - Photo and audio uploads are not stored by the relevant processing flows.
 - Saved quotes and reflections are private.

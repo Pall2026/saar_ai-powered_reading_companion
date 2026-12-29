@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
-import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { mapSearchMatches } from "../../../phase-2/lib/search_matches.mjs";
 export { mapSearchMatches } from "../../../phase-2/lib/search_matches.mjs";
 
@@ -14,17 +13,6 @@ export async function POST(req) {
   const clean = pii.sanitized.trim();
   if (!clean) {
     return NextResponse.json({ matches: [] });
-  }
-
-  const distress = detectDistress(clean);
-  if (distress.distress) {
-    return NextResponse.json({
-      distress: true,
-      emergency: distress.emergency,
-      helpline: distress.helpline,
-      supportMessage: distress.message.en,
-      matches: [],
-    });
   }
 
   try {
