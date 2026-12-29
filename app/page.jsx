@@ -3870,7 +3870,7 @@ export default function SaarApp() {
                       ? `Read page ${range.startPage}`
                       : `Read pages ${range.startPage}–${range.endPage}`;
                 const challengeSub = activeGoal.completed && !isBookComplete
-                  ? "You've completed today's reading goal. Come back tomorrow to continue."
+                  ? "See you tomorrow for the next part."
                   : `${range.count} ${range.count === 1 ? "page" : "pages"}`;
 
                 return (
@@ -4096,7 +4096,7 @@ export default function SaarApp() {
                               {savedTodayFeeling === "comfortable"
                                 ? "Glad today felt comfortable. We'll keep this gentle rhythm."
                                 : savedTodayFeeling === "little_difficult"
-                                  ? "Tomorrow will be a little lighter since today felt tough."
+                                  ? "Tomorrow will be lighter — today felt tough."
                                   : savedTodayFeeling === "overwhelming"
                                     ? "We'll shrink tomorrow's goal so it feels calm and easy."
                                     : savedTodayFeeling === "concept_difficulty"
