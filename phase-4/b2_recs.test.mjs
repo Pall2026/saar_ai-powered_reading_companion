@@ -132,7 +132,7 @@ test("cache stores and returns recommendations without re-calling AI", () => {
 });
 
 test("cap blocks anonymous caller when exceeded (forcing fallback)", () => {
-  const check = checkSpendCap({ isAnonymous: true, callerTokensToday: 8000, globalTokensToday: 100 });
+  const check = checkSpendCap({ isAnonymous: true, callerTokensToday: 100000, globalTokensToday: 100 });
   assert.equal(check.allowed, false);
   assert.equal(check.reason, "anon_cap_reached");
 });

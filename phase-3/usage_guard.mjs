@@ -9,15 +9,15 @@ import crypto from "node:crypto";
 
 export function getSpendCaps(env = process.env) {
   return {
-    anonCap: Number(env.DAILY_ANON_TOKEN_CAP || 8000),
-    userCap: Number(env.DAILY_USER_TOKEN_CAP || 15000),
-    globalCap: Number(env.DAILY_GLOBAL_TOKEN_CAP || 500000),
+    anonCap: Number(env.DAILY_ANON_TOKEN_CAP || 100000),
+    userCap: Number(env.DAILY_USER_TOKEN_CAP || 200000),
+    globalCap: Number(env.DAILY_GLOBAL_TOKEN_CAP || 2000000),
   };
 }
 
-export const DEFAULT_DAILY_ANON_TOKEN_CAP = 8000;
-export const DEFAULT_DAILY_USER_TOKEN_CAP = 15000;
-export const DEFAULT_DAILY_GLOBAL_TOKEN_CAP = 500000;
+export const DEFAULT_DAILY_ANON_TOKEN_CAP = 100000;
+export const DEFAULT_DAILY_USER_TOKEN_CAP = 200000;
+export const DEFAULT_DAILY_GLOBAL_TOKEN_CAP = 2000000;
 
 export const SELECT_USER_DAILY_TOKENS_SQL = `
   SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0)::int AS total_tokens

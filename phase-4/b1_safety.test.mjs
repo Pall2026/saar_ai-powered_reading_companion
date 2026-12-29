@@ -68,11 +68,11 @@ test("data/curated_books.csv has 150 candidates and never verifies any row with 
   }
 });
 
-test("spend cap uses env defaults (8000/15000/500000) and supports env overrides", () => {
+test("spend cap uses env defaults (100000/200000/2000000) and supports env overrides", () => {
   assert.deepEqual(getSpendCaps({}), {
-    anonCap: 8000,
-    userCap: 15000,
-    globalCap: 500000,
+    anonCap: 100000,
+    userCap: 200000,
+    globalCap: 2000000,
   });
   assert.deepEqual(
     getSpendCaps({
@@ -82,9 +82,9 @@ test("spend cap uses env defaults (8000/15000/500000) and supports env overrides
     }),
     { anonCap: 4000, userCap: 9000, globalCap: 250000 }
   );
-  assert.equal(DEFAULT_DAILY_ANON_TOKEN_CAP, 8000);
-  assert.equal(DEFAULT_DAILY_USER_TOKEN_CAP, 15000);
-  assert.equal(DEFAULT_DAILY_GLOBAL_TOKEN_CAP, 500000);
+  assert.equal(DEFAULT_DAILY_ANON_TOKEN_CAP, 100000);
+  assert.equal(DEFAULT_DAILY_USER_TOKEN_CAP, 200000);
+  assert.equal(DEFAULT_DAILY_GLOBAL_TOKEN_CAP, 2000000);
 });
 
 test("hashAnonIdentifier throws when SESSION_SECRET is missing (no hard-coded fallback)", () => {
