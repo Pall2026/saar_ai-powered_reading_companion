@@ -941,6 +941,9 @@ export default function SaarApp() {
   const [challengeAcceptedDay, setChallengeAcceptedDay] = useState("");
   const [celebrationMsg, setCelebrationMsg] = useState("");
   const [readerName, setReaderName] = useState("");
+  const [loginMode, setLoginMode] = useState("password");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
   const [justAddedTitle, setJustAddedTitle] = useState("");
   const [justAddedBook, setJustAddedBook] = useState(null);
   const [libraryFilter, setLibraryFilter] = useState("all");
@@ -2416,7 +2419,7 @@ export default function SaarApp() {
         </header>
         )}
 
-        {screen !== "welcome" && screen !== "profile_intro" && screen !== "book_added" && screen !== "results" && screen !== "restart_done" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
+        {screen !== "welcome" && screen !== "profile_intro" && screen !== "q1" && screen !== "book_added" && screen !== "results" && screen !== "restart_done" && screen !== "home" && screen !== "library" && screen !== "saved" && screen !== "profile" && (
           <div style={s.progressTrack}>
             <div style={{ ...s.progressFill, width: `${progressPct}%` }} />
           </div>
@@ -2496,39 +2499,310 @@ export default function SaarApp() {
           </section>
         )}
 
-        {/* PROFILE INTRO (placeholder before full login is added later) */}
+        {/* PROFILE INTRO — Attractive preview Sign-In screen (name only required for now) */}
         {screen === "profile_intro" && (
-          <section style={s.block}>
-            <h1 style={s.heading}>What should we call you?</h1>
-            <p style={{ margin: "-8px 0 18px", fontSize: 14, color: MUTED, lineHeight: 1.5 }}>
-              Add a name for your profile. Full login comes later.
-            </p>
-            <input
-              id="welcome-reader-name"
-              type="text"
-              value={readerName}
-              onChange={(e) => {
-                const val = e.target.value;
-                setReaderName(val);
-                try {
-                  window.localStorage.setItem("saar_reader_name_v1", val);
-                } catch {}
-              }}
-              placeholder="Your first name"
-              style={{ ...s.input, minHeight: 50, fontSize: 16 }}
-            />
-            <div style={s.footerRow}>
-              <button type="button" onClick={() => setScreen("welcome")} style={s.backBtn}>
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={() => setScreen("q1")}
-                style={{ ...s.primaryBtn, flex: 1 }}
+          <section
+            style={{
+              minHeight: "calc(100vh - 96px)",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              padding: "20px 4px 28px",
+            }}
+          >
+            <div style={{ textAlign: "center", marginBottom: 20 }}>
+              <div
+                style={{
+                  width: 52,
+                  height: 52,
+                  borderRadius: 16,
+                  background: MARIGOLD_SOFT,
+                  border: "1.5px solid rgba(154, 91, 14, 0.22)",
+                  display: "grid",
+                  placeItems: "center",
+                  boxShadow: "0 8px 20px rgba(154, 91, 14, 0.12)",
+                  margin: "0 auto 14px",
+                }}
               >
-                Continue
-              </button>
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M12 3C7.5 7 5 11.2 5 14.5C5 18.1 8.1 21 12 21C15.9 21 19 18.1 19 14.5C19 11.2 16.5 7 12 3Z"
+                    fill="#fffdf8"
+                    stroke="#9a5b0e"
+                    strokeWidth="1.7"
+                  />
+                  <path d="M12 8V19" stroke="#3b5946" strokeWidth="1.5" strokeLinecap="round" />
+                  <path d="M12 13L8.8 11.2M12 15.6L15.2 13.8" stroke="#3b5946" strokeWidth="1.3" strokeLinecap="round" />
+                </svg>
+              </div>
+              <h1
+                style={{
+                  margin: 0,
+                  fontFamily: "var(--font-lora), Georgia, serif",
+                  fontSize: 27,
+                  fontWeight: 600,
+                  color: INK,
+                  letterSpacing: "-0.02em",
+                }}
+              >
+                Sign in to Saar
+              </h1>
+              <p style={{ margin: "6px 0 0", fontSize: 13.5, color: MUTED, lineHeight: 1.45 }}>
+                Pick up right where you left off, a few calm pages at a time.
+              </p>
             </div>
+
+            <div
+              style={{
+                background: CARD,
+                borderRadius: 20,
+                border: `1px solid ${BORDER}`,
+                boxShadow: "inset 0 3px 0 #9a5b0e, 0 12px 32px rgba(46, 33, 18, 0.08)",
+                padding: "18px 18px 20px",
+                overflow: "hidden",
+              }}
+            >
+              {/* Segmented mode toggle: Sign in | OTP */}
+              <div
+                role="tablist"
+                aria-label="Sign in method"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 6,
+                  padding: 4,
+                  borderRadius: 12,
+                  background: "#f3ece0",
+                  marginBottom: 16,
+                }}
+              >
+                {[
+                  { id: "password", label: "Sign in" },
+                  { id: "otp", label: "OTP" },
+                ].map((tab) => {
+                  const active = loginMode === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setLoginMode(tab.id);
+                        setLoginError("");
+                      }}
+                      style={{
+                        border: "none",
+                        borderRadius: 9,
+                        padding: "8px 10px",
+                        fontSize: 13.5,
+                        fontWeight: active ? 700 : 500,
+                        background: active ? CARD : "transparent",
+                        color: active ? INK : MUTED,
+                        boxShadow: active ? "0 1px 4px rgba(46, 33, 18, 0.1)" : "none",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {loginMode === "password" ? (
+                <div style={{ display: "grid", gap: 13 }}>
+                  <div>
+                    <label
+                      htmlFor="welcome-reader-name"
+                      style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: INK, marginBottom: 6 }}
+                    >
+                      Username
+                    </label>
+                    <input
+                      id="welcome-reader-name"
+                      type="text"
+                      value={readerName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setReaderName(val);
+                        if (loginError) setLoginError("");
+                        try {
+                          window.localStorage.setItem("saar_reader_name_v1", val);
+                        } catch {}
+                      }}
+                      placeholder="Enter your username"
+                      style={{ ...s.input, minHeight: 48, fontSize: 15 }}
+                      autoComplete="username"
+                    />
+                  </div>
+
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                      <label
+                        htmlFor="welcome-reader-password"
+                        style={{ fontSize: 12.5, fontWeight: 700, color: INK }}
+                      >
+                        Password
+                      </label>
+                      <span
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          color: MARIGOLD,
+                          background: MARIGOLD_SOFT,
+                          padding: "2px 7px",
+                          borderRadius: 999,
+                        }}
+                      >
+                        Optional
+                      </span>
+                    </div>
+                    <input
+                      id="welcome-reader-password"
+                      type="password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="Not required right now"
+                      style={{ ...s.input, minHeight: 48, fontSize: 15 }}
+                      autoComplete="current-password"
+                    />
+                    <p style={{ margin: "5px 0 0", fontSize: 11.5, color: MUTED, lineHeight: 1.4 }}>
+                      Preview mode — just enter your username to explore Saar.
+                    </p>
+                  </div>
+
+                  {loginError && (
+                    <p style={{ margin: 0, fontSize: 12.5, color: "#9c2f24", fontWeight: 600 }}>
+                      {loginError}
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = readerName.trim();
+                      if (!clean) {
+                        setLoginError("Please enter your username to continue.");
+                        return;
+                      }
+                      setReaderName(clean);
+                      try {
+                        window.localStorage.setItem("saar_reader_name_v1", clean);
+                      } catch {}
+                      setLoginError("");
+                      setScreen("q1");
+                    }}
+                    style={{ ...s.primaryBtn, width: "100%", minHeight: 50, marginTop: 4 }}
+                  >
+                    Sign in
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: "grid", gap: 13 }}>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                      <label
+                        htmlFor="welcome-reader-otp"
+                        style={{ fontSize: 12.5, fontWeight: 700, color: INK }}
+                      >
+                        Mobile number or email
+                      </label>
+                      <span
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          color: MUTED,
+                          background: "#f0e8da",
+                          padding: "2px 7px",
+                          borderRadius: 999,
+                        }}
+                      >
+                        Coming soon
+                      </span>
+                    </div>
+                    <input
+                      id="welcome-reader-otp"
+                      type="text"
+                      disabled
+                      placeholder="OTP login will be enabled at launch"
+                      style={{
+                        ...s.input,
+                        minHeight: 48,
+                        fontSize: 14.5,
+                        background: "#f6f1e8",
+                        color: MUTED,
+                        cursor: "not-allowed",
+                      }}
+                    />
+                    <p style={{ margin: "6px 0 0", fontSize: 12, color: MUTED, lineHeight: 1.45 }}>
+                      For this preview, switch back to <strong>Sign in</strong> and enter just your username — no password or OTP needed yet.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLoginMode("password")}
+                    style={{ ...s.primaryBtn, width: "100%", minHeight: 48 }}
+                  >
+                    Continue with username only
+                  </button>
+                </div>
+              )}
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  margin: "16px 0 12px",
+                  color: MUTED,
+                  fontSize: 11.5,
+                }}
+              >
+                <span style={{ flex: 1, height: 1, background: BORDER }} />
+                <span>or</span>
+                <span style={{ flex: 1, height: 1, background: BORDER }} />
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setScreen("welcome")}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: MUTED,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    padding: "4px 2px",
+                    cursor: "pointer",
+                  }}
+                >
+                  ← Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMode((m) => (m === "password" ? "otp" : "password"));
+                    setLoginError("");
+                  }}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: MARIGOLD,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    padding: "4px 2px",
+                    cursor: "pointer",
+                  }}
+                >
+                  {loginMode === "password" ? "Try OTP sign-in" : "Use username & password"}
+                </button>
+              </div>
+            </div>
+
+            <p style={{ margin: "14px 0 0", textAlign: "center", fontSize: 11.5, color: MUTED, lineHeight: 1.45 }}>
+              Full password &amp; OTP verification will be turned on at launch.
+            </p>
           </section>
         )}
 
@@ -4135,17 +4409,116 @@ export default function SaarApp() {
                               </button>
                             </>
                           ) : (
-                            <p style={{ margin: 0, fontSize: 13, color: SAGE, fontWeight: 600, textAlign: "center", lineHeight: 1.45 }}>
-                              {savedTodayFeeling === "comfortable"
-                                ? "Glad today felt comfortable — nice rhythm."
-                                : savedTodayFeeling === "little_difficult"
-                                  ? "Tomorrow will be lighter — today felt tough."
-                                  : savedTodayFeeling === "overwhelming"
-                                    ? "We'll shrink tomorrow's goal so it feels calm and easy."
-                                    : savedTodayFeeling === "concept_difficulty"
-                                      ? "Ask Saar anytime a concept feels tricky — tomorrow will stay light."
-                                      : "All set for today. See you tomorrow."}
-                            </p>
+                            <div style={{ display: "grid", gap: 10 }}>
+                              <p style={{ margin: 0, fontSize: 13, color: SAGE, fontWeight: 600, textAlign: "center", lineHeight: 1.45 }}>
+                                {savedTodayFeeling === "comfortable"
+                                  ? "Glad today felt comfortable — nice rhythm."
+                                  : savedTodayFeeling === "little_difficult"
+                                    ? "Tomorrow will be lighter — today felt tough."
+                                    : savedTodayFeeling === "overwhelming"
+                                      ? "We'll shrink tomorrow's goal so it feels calm and easy."
+                                      : savedTodayFeeling === "concept_difficulty"
+                                        ? "Ask Saar anytime a concept feels tricky — tomorrow will stay light."
+                                        : "All set for today. See you tomorrow."}
+                              </p>
+                              {!isBookComplete && (() => {
+                                const tomorrowAdjusted = adjustPagesForPreviousFeeling(
+                                  targetPages,
+                                  savedTodayFeeling === "skipped" ? null : savedTodayFeeling
+                                );
+                                const tomorrowRange = computeChallengeRange(
+                                  currentPage,
+                                  tomorrowAdjusted.targetPages,
+                                  bookTotalPages
+                                );
+                                if (tomorrowRange.count <= 0) return null;
+                                const isLighter = tomorrowAdjusted.adjusted;
+                                const tomorrowHeadline =
+                                  tomorrowRange.startPage === tomorrowRange.endPage
+                                    ? `Read page ${tomorrowRange.startPage}`
+                                    : `Read pages ${tomorrowRange.startPage}–${tomorrowRange.endPage}`;
+                                return (
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 10,
+                                      padding: "10px 12px",
+                                      borderRadius: 12,
+                                      background: isLighter ? "rgba(74, 107, 83, 0.06)" : "#f7f2e7",
+                                      border: isLighter
+                                        ? "1px solid rgba(74, 107, 83, 0.18)"
+                                        : `1px solid ${BORDER}`,
+                                    }}
+                                  >
+                                    <div
+                                      aria-hidden="true"
+                                      style={{
+                                        width: 30,
+                                        height: 30,
+                                        borderRadius: 9,
+                                        background: isLighter ? "rgba(74, 107, 83, 0.12)" : MARIGOLD_SOFT,
+                                        display: "grid",
+                                        placeItems: "center",
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      <svg
+                                        width="15"
+                                        height="15"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke={isLighter ? SAGE : MARIGOLD}
+                                        strokeWidth="2"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                      >
+                                        <rect x="3" y="4" width="18" height="18" rx="2" />
+                                        <line x1="16" y1="2" x2="16" y2="6" />
+                                        <line x1="8" y1="2" x2="8" y2="6" />
+                                        <line x1="3" y1="10" x2="21" y2="10" />
+                                      </svg>
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <p
+                                        style={{
+                                          margin: 0,
+                                          fontSize: 10.5,
+                                          fontWeight: 700,
+                                          color: MUTED,
+                                          letterSpacing: "0.04em",
+                                          textTransform: "uppercase",
+                                        }}
+                                      >
+                                        Tomorrow&apos;s goal
+                                      </p>
+                                      <p style={{ margin: "2px 0 0", fontSize: 14, fontWeight: 700, color: INK }}>
+                                        {tomorrowHeadline}
+                                      </p>
+                                      {isLighter && (
+                                        <p style={{ margin: "2px 0 0", fontSize: 11.5, color: SAGE, lineHeight: 1.35 }}>
+                                          {`Trimmed from ${targetPages} ${targetPages === 1 ? "page" : "pages"} based on today.`}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <span
+                                      style={{
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                        color: isLighter ? SAGE : MUTED,
+                                        background: isLighter ? "rgba(74, 107, 83, 0.12)" : "rgba(46, 33, 18, 0.06)",
+                                        padding: "3px 8px",
+                                        borderRadius: 999,
+                                        whiteSpace: "nowrap",
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      {`${tomorrowRange.count}p · ${isLighter ? "lighter" : "steady"}`}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
+                            </div>
                           )}
                         </div>
                       ) : troubleOpen ? (
@@ -6969,25 +7342,54 @@ export default function SaarApp() {
           );
         })()}
 
-        {/* Q1 (clean binary choice — no redundant "Something else" box) */}
+        {/* Q1 (clean binary fork — no step count until user chooses their path) */}
         {screen === "q1" && (
           <section style={s.block}>
-            <p style={s.stepLabel}>1 of 4</p>
+            <p style={s.stepLabel}>Getting started</p>
             <h1 style={s.heading}>Where shall we start?</h1>
             <div style={s.options}>
-              <button
-                type="button"
-                onClick={() => {
-                  clearRestartState();
-                  setScreen("restart");
-                }}
-                style={s.optionBtn}
-              >
-                Finish a book I left
-              </button>
-              <button type="button" onClick={() => setScreen("q_kind")} style={s.optionBtn}>
-                Find something new
-              </button>
+              {[
+                {
+                  label: "Finish a book I left",
+                  sub: "Pick up where you stopped",
+                  onClick: () => {
+                    clearRestartState();
+                    setScreen("restart");
+                  },
+                },
+                {
+                  label: "Find something new",
+                  sub: "Get picks matched to your taste",
+                  onClick: () => setScreen("q_kind"),
+                },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={opt.onClick}
+                  style={{
+                    ...s.optionBtn,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    padding: "16px 16px",
+                    textAlign: "left",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 15.5, fontWeight: 700, color: INK, lineHeight: 1.3 }}>
+                      {opt.label}
+                    </div>
+                    <div style={{ fontSize: 12.5, fontWeight: 400, color: MUTED, marginTop: 3, lineHeight: 1.35 }}>
+                      {opt.sub}
+                    </div>
+                  </div>
+                  <span aria-hidden="true" style={{ fontSize: 20, color: MARIGOLD, fontWeight: 500, flexShrink: 0 }}>
+                    ›
+                  </span>
+                </button>
+              ))}
             </div>
           </section>
         )}
@@ -7102,19 +7504,42 @@ export default function SaarApp() {
               {restartEditingId ? "Update your book details" : "Which book are you picking back up?"}
             </h1>
             <label style={s.otherLabel}>Book title</label>
-            <input
-              type="text"
-              value={restartTitle}
-              onChange={(e) => {
-                setRestartTitle(e.target.value);
-                setRestartAuthor("");
-                setRestartCoverId(null);
-                setRestartCoverUrl(null);
-                setSearchDone(false);
-              }}
-              placeholder="Start typing a title..."
-              style={s.input}
-            />
+            <div style={{ position: "relative" }}>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke={MUTED}
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  left: 13,
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  pointerEvents: "none",
+                }}
+              >
+                <circle cx="11" cy="11" r="7" />
+                <line x1="20" y1="20" x2="16.65" y2="16.65" />
+              </svg>
+              <input
+                type="text"
+                value={restartTitle}
+                onChange={(e) => {
+                  setRestartTitle(e.target.value);
+                  setRestartAuthor("");
+                  setRestartCoverId(null);
+                  setRestartCoverUrl(null);
+                  setSearchDone(false);
+                }}
+                placeholder="Start typing a title..."
+                style={{ ...s.input, paddingLeft: 38 }}
+              />
+            </div>
             {searchingBooks && (
               <p style={{ margin: "6px 0 0", fontSize: 12, color: MUTED }}>Searching Open Library...</p>
             )}
@@ -7164,7 +7589,7 @@ export default function SaarApp() {
               style={s.input}
             />
 
-            <div style={s.footerRow}>
+            <div style={{ ...s.footerRow, marginTop: 22 }}>
               <button type="button" onClick={() => setScreen(restartEditingId ? "home" : "q1")} style={s.backBtn}>Back</button>
               <button
                 type="button"
@@ -7178,7 +7603,7 @@ export default function SaarApp() {
                     : { background: "#e9dec9", color: "#574c3e", boxShadow: "none", cursor: "not-allowed" }),
                 }}
               >
-                {restartTitle.trim() ? "Next" : "Enter a book title"}
+                Next
               </button>
             </div>
           </section>
@@ -10210,7 +10635,7 @@ const s = {
     borderColor: BORDER,
     background: CARD,
     color: INK,
-    fontSize: 15,
+    fontSize: 16,
     boxSizing: "border-box",
     boxShadow: "inset 0 1px 2px rgba(46, 33, 18, 0.04)",
   },

@@ -13,6 +13,8 @@
   --shadow-md: 0 10px 26px rgba(46, 33, 18, 0.08), 0 2px 6px rgba(46, 33, 18, 0.04);
   --shadow-btn: 0 6px 16px rgba(154, 91, 14, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   --shadow-frame: 0 24px 60px rgba(46, 33, 18, 0.16);
+  --font-lora: var(--font-serif);
+  --font-jakarta: var(--font-sans);
 }
 
 *,
