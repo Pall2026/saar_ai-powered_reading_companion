@@ -2375,7 +2375,7 @@ export default function SaarApp() {
                 maxWidth: 260,
               }}
             >
-              Finish the books you buy, a few calm pages at a time.
+              Read more. Remember more.
             </p>
             <button
               type="button"
