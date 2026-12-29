@@ -683,7 +683,8 @@ test("Bare-title embedding query preserves distinctive genre/premise/style while
       whatLiked: "the heartwarming friendship and feeling of belonging",
     },
   });
-  assert.ok(explicitQ.startsWith("friendship. belonging."));
+  assert.ok(explicitQ.includes("subgenre:"));
+  assert.ok(explicitQ.includes("friendship. belonging."));
   assert.ok(explicitQ.includes("heartwarming friendship and feeling of belonging"));
   assert.ok(!/insightful/i.test(explicitQ), "generic qualities still stripped in explicit mode");
 

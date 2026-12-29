@@ -53,16 +53,19 @@ export function buildRecommendationEmbeddingQuery({ cleanEnjoyed = null, noteFor
     cleanEnjoyed?.preference_sufficient === false && !whatLiked;
 
   if (!isBareTitleWithMetadata && (topics.length > 0 || Boolean(whatLiked))) {
-    return [
+    return dedupeDistinctiveParts([
+      cleanEnjoyed?.primary_genre ? `primary genre: ${cleanEnjoyed.primary_genre}` : "",
+      cleanEnjoyed?.subgenre ? `subgenre: ${cleanEnjoyed.subgenre}` : "",
       ...topics,
       whatLiked,
       ...nonGenericQualities,
       userMentionedPlace && cleanEnjoyed?.setting ? `setting: ${cleanEnjoyed.setting}` : "",
-    ].filter(Boolean).join(". ");
+    ]).join(". ");
   }
 
-  // Bare-title input (or no explicit preferences): lead with distinctive identity
+  // Bare-title input (or no explicit preferences): lead with main genre & subgenre, then premise/style/themes
   const parts = dedupeDistinctiveParts([
+    cleanEnjoyed?.primary_genre ? `primary genre: ${cleanEnjoyed.primary_genre}` : "",
     cleanEnjoyed?.subgenre ? `subgenre: ${cleanEnjoyed.subgenre}` : "",
     cleanEnjoyed?.narrative_premise ? `premise: ${cleanEnjoyed.narrative_premise}` : "",
     cleanEnjoyed?.storytelling_style ? `style: ${cleanEnjoyed.storytelling_style}` : "",

@@ -8775,6 +8775,37 @@ export default function SaarApp() {
                         Tap any chip to select or unselect it.
                       </p>
 
+                      {(tasteTag.primary_genre || tasteTag.subgenre) && (
+                        <p
+                          style={{
+                            margin: "0 0 8px",
+                            padding: "8px 10px",
+                            borderRadius: 10,
+                            background: MARIGOLD_SOFT,
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: "rgba(154, 91, 14, 0.22)",
+                            fontSize: 12.5,
+                            color: INK,
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {tasteTag.primary_genre && (
+                            <>
+                              <span style={{ fontWeight: 700, color: MARIGOLD }}>Genre: </span>
+                              {capitalizeFirst(tasteTag.primary_genre)}
+                            </>
+                          )}
+                          {tasteTag.primary_genre && tasteTag.subgenre ? " · " : ""}
+                          {tasteTag.subgenre && (
+                            <>
+                              <span style={{ fontWeight: 700, color: MARIGOLD }}>Sub-genre: </span>
+                              {capitalizeFirst(tasteTag.subgenre)}
+                            </>
+                          )}
+                        </p>
+                      )}
+
                       {tasteTag.character_journey && (
                         <p
                           style={{
@@ -8782,7 +8813,9 @@ export default function SaarApp() {
                             padding: "8px 10px",
                             borderRadius: 10,
                             background: PAPER,
-                            border: `1px solid ${BORDER}`,
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: BORDER,
                             fontSize: 12.5,
                             color: INK,
                             lineHeight: 1.4,
