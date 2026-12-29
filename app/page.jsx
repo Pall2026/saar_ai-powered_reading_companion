@@ -3880,15 +3880,61 @@ export default function SaarApp() {
                         {getTimeGreeting(readerName)}
                       </h1>
                       <p style={{ margin: "3px 0 0", fontSize: 14, color: MUTED }}>
-                        Ready for today&apos;s reading?
+                        {activeGoal.completed && !isBookComplete
+                          ? "Nice work today."
+                          : isBookComplete
+                            ? "You finished a book!"
+                            : "Ready for today's reading?"}
                       </p>
                     </div>
 
                     {/* Your reading challenge card */}
-                    <div style={{ ...s.heroCard, padding: 16 }}>
-                      <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: MARIGOLD }}>
-                        {challengeLabel}
-                      </p>
+                    <div
+                      style={{
+                        ...s.heroCard,
+                        padding: 16,
+                        ...(activeGoal.completed || isBookComplete
+                          ? {
+                              borderTopWidth: 3,
+                              borderTopStyle: "solid",
+                              borderTopColor: SAGE,
+                              background: "linear-gradient(180deg, rgba(74, 107, 83, 0.06) 0%, #fffdf8 42%)",
+                            }
+                          : {}),
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        {(activeGoal.completed || isBookComplete) && (
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              width: 18,
+                              height: 18,
+                              borderRadius: 999,
+                              background: SAGE,
+                              color: "#fff",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              fontSize: 11,
+                              fontWeight: 700,
+                              flexShrink: 0,
+                            }}
+                          >
+                            ✓
+                          </span>
+                        )}
+                        <p
+                          style={{
+                            margin: 0,
+                            fontSize: 13,
+                            fontWeight: 700,
+                            color: activeGoal.completed || isBookComplete ? SAGE : MARIGOLD,
+                          }}
+                        >
+                          {activeGoal.completed && !isBookComplete ? "Done for today" : challengeLabel}
+                        </p>
+                      </div>
                       <p style={{ margin: "6px 0 0", fontSize: 22, fontWeight: 700, color: INK, lineHeight: 1.25 }}>
                         {challengeHeadline}
                       </p>
@@ -3929,16 +3975,79 @@ export default function SaarApp() {
                           <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: INK }}>
                             {currentBook.title}
                           </p>
-                          <p style={{ margin: "2px 0 0", fontSize: 12, color: MUTED }}>
-                            {bookTotalPages > 0
-                              ? `Page ${Math.max(1, currentPage || 1)} of ${bookTotalPages}`
-                              : `Page ${Math.max(1, currentPage || 1)}`}
-                          </p>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 2 }}>
+                            <p style={{ margin: 0, fontSize: 12, color: MUTED, fontVariantNumeric: "tabular-nums" }}>
+                              {bookTotalPages > 0
+                                ? `Page ${Math.max(1, currentPage || 1)} of ${bookTotalPages}`
+                                : `Page ${Math.max(1, currentPage || 1)}`}
+                            </p>
+                            {bookTotalPages > 0 && (
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: activeGoal.completed ? SAGE : MARIGOLD, fontVariantNumeric: "tabular-nums" }}>
+                                {Math.min(100, Math.round((Math.max(1, currentPage || 1) / bookTotalPages) * 100))}%
+                              </span>
+                            )}
+                          </div>
+                          {bookTotalPages > 0 && (
+                            <div
+                              style={{
+                                marginTop: 6,
+                                height: 4,
+                                borderRadius: 999,
+                                background: "rgba(46, 33, 18, 0.08)",
+                                overflow: "hidden",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  width: `${Math.min(100, Math.max(2, Math.round((Math.max(1, currentPage || 1) / bookTotalPages) * 100)))}%`,
+                                  height: "100%",
+                                  borderRadius: 999,
+                                  background: activeGoal.completed || isBookComplete ? SAGE : MARIGOLD,
+                                }}
+                              />
+                            </div>
+                          )}
                         </div>
                       </div>
 
                       {activeGoal.completed && !isBookComplete ? (
                         <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid " + BORDER }}>
+                          {/* Calm 7-day reading rhythm strip */}
+                          <div
+                            aria-label="Reading rhythm this week"
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 4,
+                              marginBottom: 12,
+                              padding: "8px 10px",
+                              borderRadius: 10,
+                              background: "rgba(74, 107, 83, 0.06)",
+                            }}
+                          >
+                            {["M", "T", "W", "T", "F", "S", "S"].map((lbl, idx) => {
+                              const todayIdx = (new Date().getDay() + 6) % 7; // Mon=0..Sun=6
+                              const isToday = idx === todayIdx;
+                              const filled = isToday;
+                              return (
+                                <div key={`${lbl}-${idx}`} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, flex: 1 }}>
+                                  <span style={{ fontSize: 10, fontWeight: isToday ? 700 : 500, color: isToday ? SAGE : MUTED }}>
+                                    {lbl}
+                                  </span>
+                                  <span
+                                    style={{
+                                      width: 10,
+                                      height: 10,
+                                      borderRadius: 999,
+                                      background: filled ? SAGE : "rgba(46, 33, 18, 0.12)",
+                                    }}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+
                           {!savedTodayFeeling ? (
                             <>
                               <p style={{ margin: "0 0 8px", fontSize: 13.5, fontWeight: 600, color: INK }}>
@@ -3983,10 +4092,16 @@ export default function SaarApp() {
                               </button>
                             </>
                           ) : (
-                            <p style={{ margin: 0, fontSize: 13, color: SAGE, fontWeight: 600, textAlign: "center" }}>
-                              {savedTodayFeeling === "skipped"
-                                ? "All set for today. See you tomorrow."
-                                : `Noted ("${feedbackLabels[savedTodayFeeling] || savedTodayFeeling}"). See you tomorrow.`}
+                            <p style={{ margin: 0, fontSize: 13, color: SAGE, fontWeight: 600, textAlign: "center", lineHeight: 1.45 }}>
+                              {savedTodayFeeling === "comfortable"
+                                ? "Glad today felt comfortable. We'll keep this gentle rhythm."
+                                : savedTodayFeeling === "little_difficult"
+                                  ? "Tomorrow will be a little lighter since today felt tough."
+                                  : savedTodayFeeling === "overwhelming"
+                                    ? "We'll shrink tomorrow's goal so it feels calm and easy."
+                                    : savedTodayFeeling === "concept_difficulty"
+                                      ? "Ask Saar anytime a concept feels tricky — tomorrow will stay light."
+                                      : "All set for today. See you tomorrow."}
                             </p>
                           )}
                         </div>
