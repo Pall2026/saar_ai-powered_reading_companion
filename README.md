@@ -1,5 +1,7 @@
 # Saar — AI-Powered Reading Companion
 
+Vercel link - saarai-poweredreadingcompanion.vercel.app
+
 **Read more. Remember more.**
 
 Saar is a calm, mobile-first AI reading companion designed for adults in India. It helps readers discover books, return to unfinished reads, build sustainable reading habits, understand difficult passages, and preserve the quotes and ideas that matter to them.
