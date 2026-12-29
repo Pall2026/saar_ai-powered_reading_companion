@@ -99,7 +99,7 @@ const NON_FICTION_GENRES = new Set([
 ]);
 
 function isBroadGenreBoundary(cleanGenres) {
-  if (!Array.isArray(cleanGenres) || cleanGenres.length === 0) return false;
+  if (!Array.isArray(cleanGenres) || cleanGenres.length < 3) return false;
   const allFiction = cleanGenres.every((g) => FICTION_GENRES.has(g));
   const allNonFiction = cleanGenres.every((g) => NON_FICTION_GENRES.has(g));
   return allFiction || allNonFiction;
@@ -275,16 +275,17 @@ export async function POST(req) {
     // Fiction / Non-fiction boundary is ALWAYS a hard filter, even when free-text note exists,
     // so choosing Fiction never returns biographies/non-fiction (and vice versa).
     // Also explicitly exclude the opposite broad category to block any future dual-tagged rows.
-    const allFiction = cleanGenres.length > 0 && cleanGenres.every((g) => FICTION_GENRES.has(g));
-    const allNonFiction = cleanGenres.length > 0 && cleanGenres.every((g) => NON_FICTION_GENRES.has(g));
+    const isBoundary = isBroadGenreBoundary(cleanGenres);
+    const allFiction = isBoundary && cleanGenres.every((g) => FICTION_GENRES.has(g));
+    const allNonFiction = isBoundary && cleanGenres.every((g) => NON_FICTION_GENRES.has(g));
     const excludedGenres = allFiction
       ? Array.from(NON_FICTION_GENRES)
       : allNonFiction
         ? Array.from(FICTION_GENRES)
         : [];
-    const allowedGenres = isBroadGenreBoundary(cleanGenres) ? cleanGenres : [];
+    const allowedGenres = isBoundary ? cleanGenres : [];
 
-    const enforceGenreFilter = cleanGenres.length > 0 && (!cleanNote || isBroadGenreBoundary(cleanGenres));
+    const enforceGenreFilter = cleanGenres.length > 0 && (!cleanNote || isBoundary);
     if (enforceGenreFilter) {
       params.push(cleanGenres);
       where.push(`genres && $${params.length}::text[]`);
@@ -357,8 +358,10 @@ export async function POST(req) {
       ...(row.cosine_sim !== undefined && row.cosine_sim !== null ? { cosineSimilarity: Number(row.cosine_sim) } : {}),
     }));
     if (candidates.length === 0) {
+      console.info("[recommendations] 0 candidates", { lang: normalizedLang, genres: cleanGenres, hasNote: Boolean(cleanNote) });
       return NextResponse.json({
         distress: false,
+        noCloseMatch: true,
         picks: [],
         preferShort,
         dailyGoalPages,
@@ -616,10 +619,7 @@ export async function POST(req) {
     const hasCloseMatch = picks.some(
       (p) => p.matchType === "exact_match" || p.matchType === "closely_related"
     );
-    noCloseMatch =
-      Boolean(noCloseMatch) ||
-      picks.length === 0 ||
-      !hasCloseMatch;
+    noCloseMatch = picks.length === 0 || !hasCloseMatch;
 
     const payload = {
       distress: false,

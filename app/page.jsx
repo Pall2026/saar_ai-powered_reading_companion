@@ -6560,6 +6560,58 @@ export default function SaarApp() {
                 </button>
               ))}
             </div>
+            <div
+              data-testid="rec-lang-selector"
+              role="group"
+              aria-label="What language do you prefer reading books in?"
+              style={{
+                marginTop: 20,
+                paddingTop: 18,
+                borderTopWidth: 1,
+                borderTopStyle: "solid",
+                borderTopColor: BORDER,
+              }}
+            >
+              <p style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 700, color: INK, lineHeight: 1.35 }}>
+                What language do you prefer reading books in?
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                {[
+                  { value: "en", label: "English" },
+                  { value: "hi", label: "हिन्दी (Hindi)" },
+                ].map((opt) => {
+                  const active = recLang === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      data-testid={`rec-lang-${opt.value}`}
+                      aria-pressed={active}
+                      onClick={() => persistBookLang(opt.value)}
+                      style={{
+                        minHeight: 48,
+                        borderWidth: active ? 1.5 : 1,
+                        borderStyle: "solid",
+                        borderColor: active ? MARIGOLD : BORDER,
+                        borderRadius: 12,
+                        padding: "0 14px",
+                        fontSize: 14.5,
+                        fontWeight: active ? 700 : 500,
+                        background: active ? MARIGOLD_SOFT : CARD,
+                        color: active ? INK : MUTED,
+                        cursor: "pointer",
+                        boxShadow: active ? "none" : "0 1px 2px rgba(46, 33, 18, 0.04)",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p style={{ margin: "8px 0 0", fontSize: 12.5, color: MUTED }}>
+                You can change this preference anytime.
+              </p>
+            </div>
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q1")} style={s.backBtn}>Back</button>
               <button type="button" onClick={() => setScreen("q3")} style={{ ...s.primaryBtn, flex: 1 }}>
@@ -8465,58 +8517,6 @@ export default function SaarApp() {
             <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED, lineHeight: 1.45 }}>
               We&apos;ll use this to understand your taste and find books you might enjoy.
             </p>
-            <div
-              data-testid="rec-lang-selector"
-              role="group"
-              aria-label="What language do you prefer reading books in?"
-              style={{
-                marginBottom: 14,
-                padding: "10px 12px",
-                borderRadius: 12,
-                borderWidth: 1,
-                borderStyle: "solid",
-                borderColor: BORDER,
-                background: CARD,
-              }}
-            >
-              <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600, color: INK }}>
-                What language do you prefer reading books in?
-              </p>
-              <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-                {[
-                  { value: "en", label: "English" },
-                  { value: "hi", label: "हिन्दी (Hindi)" },
-                ].map((opt) => {
-                  const active = recLang === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      data-testid={`rec-lang-${opt.value}`}
-                      aria-pressed={active}
-                      onClick={() => persistBookLang(opt.value)}
-                      style={{
-                        borderWidth: 1,
-                        borderStyle: "solid",
-                        borderColor: active ? MARIGOLD : BORDER,
-                        borderRadius: 999,
-                        padding: "6px 12px",
-                        fontSize: 13,
-                        fontWeight: active ? 700 : 500,
-                        background: active ? MARIGOLD_SOFT : PAPER,
-                        color: active ? MARIGOLD : INK,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <p style={{ margin: "6px 0 0", fontSize: 12, color: MUTED }}>
-                You can change this preference anytime.
-              </p>
-            </div>
             <div style={{ position: "relative" }}>
               <svg
                 width="17"
