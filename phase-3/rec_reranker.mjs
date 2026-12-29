@@ -110,7 +110,10 @@ export function buildRerankPrompt({
       '- "exact_match": ONLY when premise/central conflict AND core themes AND tone all genuinely align with the reader\'s stated taste. NEVER award exact_match based only on broad warmth, humour, country, setting, genre, or a surface-level keyword.',
       '- "closely_related": meaningful overlap in 1–2 dimensions with noticeable differences in premise/setting/tone (briefly note the real link and the difference).',
       '- "something_different": a deliberate exploratory alternative that does not closely reproduce the original experience.',
-      "For `reason` (shown under 'Why we picked this'): write 1–2 concise sentences explaining HOW the book fits the reader's stated preferences/dislikes — do NOT merely paraphrase or copy the candidate's `summary`. Use ONLY facts supported by each candidate's supplied summary, genres, page_count, or reader.enjoyed metadata. When a candidate summary is very short or truncated, use cautious metadata-only wording instead of inventing details.",
+      "For `reason` (shown under 'Why we picked this'): write 1–2 concise, COMPLETE sentences (MAX 280 characters total, ending with a period) explaining HOW the book fits the reader's stated preferences/dislikes — do NOT merely paraphrase or copy the candidate's `summary`. Use ONLY facts literally supported by each candidate's supplied summary, genres, page_count, or reader.enjoyed metadata. When a candidate summary is very short or truncated, use cautious metadata-only wording instead of inventing details.",
+      "STRICT EVIDENCE DISCIPLINE: Do NOT invent or assume a book's tone (e.g. 'humorous', 'uplifting', 'gentle', 'reflective', 'healing'), format (e.g. 'visual art'), themes, or subtopics (e.g. 'counter-terrorism', 'coming-of-age') unless those qualities are literally stated in the candidate's supplied summary or genres.",
+      "Do NOT use reader.stuckAt (reading friction like 'focus' or 'time') to justify recommending a topically unrelated book.",
+      "Clearly distinguish TOPICAL relevance (core subject/themes) from READING-QUALITY relevance (tone/style) — never imply a quality-only pick matches the reader's topic.",
       "When reader.enjoyed is present, name their title (reader.enjoyed.title) in the reason ONLY if the link to the book's supplied summary is real and clear.",
       "Treat genreMatch as a soft preference only when no candidate matches both genre and theme.",
       "Recommend books based on WHY someone likes a particular story, not merely WHAT broad category it belongs to.",
@@ -123,7 +126,7 @@ export function buildRerankPrompt({
       "A shared broad genre alone MUST score low on `coreTheme` and `storyline` (e.g. a psychological thriller about murder does NOT match spy/espionage/counter-terrorism; a dramatic novel does NOT match a war story; generic fiction does NOT match women's empowerment).",
       "Respect any reader dislikes/exclusions as hard constraints. Use setting/country ONLY as a soft tiebreaker.",
       "Do NOT pad to 3 picks with weak matches: return FEWER than 3 picks (even 0 picks with `noCloseMatch: true`) when candidates do not genuinely match the reader's core themes and storyline.",
-      "Keep the picks meaningfully distinct in angle or author when comparable options exist — never sacrifice a genuinely strong top pick just for novelty.",
+      "Keep the picks meaningfully distinct in angle or author when comparable options exist — prefer different authors as a soft tiebreaker, without dropping a genuinely stronger match when the catalogue is narrow.",
       "Set `noCloseMatch: true` ONLY when NO candidate is `exact_match` or `closely_related`.",
       "NEVER invent book details, writing styles, character traits, themes, settings, chapter lengths, or similarities not supported by the supplied metadata.",
       "NEVER invent book refs. Copy exact `ref` strings (like \"1\", \"2\") from the candidates.",
@@ -195,10 +198,7 @@ export function validateAiPicks(rawText, allowedCandidates, maxPicks = 3, { excl
       continue;
     }
     const rawReason = typeof item?.reason === "string" ? item.reason.trim() : "";
-    const reason =
-      rawReason.length <= 260
-        ? rawReason
-        : rawReason.slice(0, 259).replace(/\s+\S*$/, "").replace(/[,;:\s]+$/, "") + "…";
+    const reason = trimToCompleteSentences(rawReason, 340);
     // Preserve per-pick tier honestly; map legacy "close" -> "closely_related".
     // Never overwrite a valid `exact_match` or `closely_related` with `noCloseMatch`.
     let baseTier = "closely_related";
@@ -237,41 +237,205 @@ export function validateAiPicks(rawText, allowedCandidates, maxPicks = 3, { excl
 }
 
 /**
- * Safe factual fallback reason when Prism rejects or metadata is sparse.
- * Uses ONLY verified book metadata (genres / page_count) — never invents a personal
- * connection or unsupported similarity. Describes uncertain matches honestly as exploratory.
+ * Keeps complete sentences up to `maxLen` without mid-sentence `…` truncation.
  */
-export function buildSafeFactualReason(book, enjoyed = null, { matchType = "something_different" } = {}) {
+export function trimToCompleteSentences(text = "", maxLen = 340) {
+  const clean = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  if (clean.length <= maxLen && /[.!?।]$/.test(clean)) return clean;
+
+  // Prefer keeping whole complete sentences that fit inside maxLen
+  const sentences = clean.match(/[^.!?।]+[.!?।]+/g);
+  if (sentences && sentences.length > 0) {
+    let out = "";
+    for (const s of sentences) {
+      const candidate = out ? `${out} ${s.trim()}` : s.trim();
+      if (candidate.length <= maxLen) {
+        out = candidate;
+      } else {
+        break;
+      }
+    }
+    if (out) return out;
+  }
+
+  // Fallback: trim cleanly on a word boundary and end with a period
+  const trimmed = clean.slice(0, maxLen).replace(/\s+\S*$/, "").replace(/[,;:\s…]+$/, "");
+  return trimmed ? (/[.!?।]$/.test(trimmed) ? trimmed : `${trimmed}.`) : "";
+}
+
+export function isIncompleteSentence(text = "") {
+  const clean = String(text ?? "").trim();
+  if (!clean) return true;
+  if (clean.endsWith("…") || clean.endsWith("...")) return true;
+  return !/[.!?।]$/.test(clean);
+}
+
+function filterSupportedTerms(terms = [], book = {}) {
+  const haystack = `${book?.summary ?? ""} ${Array.isArray(book?.genres) ? book.genres.join(" ") : ""}`.toLowerCase();
+  if (!haystack.trim()) return [];
+  return [...new Set(
+    terms
+      .map((t) => String(t ?? "").trim())
+      .filter(Boolean)
+      .filter((term) => {
+        const lower = term.toLowerCase();
+        if (haystack.includes(lower)) return true;
+        // Require substantive word match (4+ chars) to stay strictly grounded
+        const words = lower.split(/\s+/).filter((w) => w.length >= 4);
+        return words.length > 0 && words.every((w) => haystack.includes(w));
+      })
+  )];
+}
+
+/**
+ * Safe factual fallback reason when Prism rejects or metadata is sparse.
+ * - Uses ONLY verified book metadata (genres / page_count) and literally supported terms.
+ * - Never repeats unmatched reader preferences as reasons for recommending a book.
+ * - Distinguishes strong_topical_match, strong_quality_match, and exploratory options.
+ */
+export function buildSafeFactualReason(book, enjoyed = null, { matchType = "something_different", internalTier = null } = {}) {
   const genres =
     Array.isArray(book?.genres) && book.genres.length > 0
       ? book.genres.slice(0, 2).map((g) => String(g).replace(/_/g, " ")).join(" and ")
       : "";
   const pages = Number(book?.page_count) > 0 ? `${book.page_count} pages` : "";
   const enjoyedTitle = String(enjoyed?.title ?? "").trim();
-  const signalList = [
-    ...(Array.isArray(enjoyed?.themes) ? enjoyed.themes : []),
-    ...(Array.isArray(enjoyed?.qualities) ? enjoyed.qualities : []),
-  ]
-    .map((s) => String(s ?? "").trim())
-    .filter(Boolean);
-  const topSignals = [...new Set(signalList.map((s) => s.toLowerCase()))]
-    .slice(0, 2)
-    .join(" and ");
-
   const bookLabel = genres ? `A ${genres} read` : "A book";
   const pageNote = pages ? ` (${pages})` : "";
 
-  if (enjoyedTitle && topSignals) {
-    return matchType === "something_different"
-      ? `${bookLabel}${pageNote} offered as something different while keeping your interest in ${topSignals} (from ${enjoyedTitle}) in mind.`
-      : `${bookLabel}${pageNote} selected with your interest in ${topSignals} (from ${enjoyedTitle}) in mind.`;
+  const supportedTopics = filterSupportedTerms(Array.isArray(enjoyed?.themes) ? enjoyed.themes : [], book).slice(0, 2);
+  const supportedQualities = filterSupportedTerms(Array.isArray(enjoyed?.qualities) ? enjoyed.qualities : [], book).slice(0, 2);
+
+  // Quality-only match: mention ONLY supported quality connection (never unmatched topics)
+  if (internalTier === "strong_quality_match") {
+    if (supportedQualities.length > 0) {
+      return `${bookLabel}${pageNote} offered as an exploratory pick with a ${supportedQualities.join(" and ")} feel — a different topic${enjoyedTitle ? ` from ${enjoyedTitle}` : ""}.`;
+    }
+    return `${bookLabel}${pageNote} offered as an exploratory different direction${enjoyedTitle ? ` from ${enjoyedTitle}` : ""}, without claiming the same topic.`;
+  }
+
+  // Broadly related / weak / something_different: NEVER echo unmatched topical preferences
+  if (matchType === "something_different" || internalTier === "broadly_related_weak" || internalTier === "irrelevant") {
+    if (enjoyedTitle) {
+      return `${bookLabel}${pageNote} offered as a different direction from ${enjoyedTitle}.`;
+    }
+    return `${bookLabel}${pageNote} chosen to match what you're in the mood for right now.`;
+  }
+
+  // Strong topical / closely related: only name themes literally supported by book metadata
+  if (supportedTopics.length > 0) {
+    return `${bookLabel}${pageNote} selected for its supported connection to ${supportedTopics.join(" and ")}${enjoyedTitle ? ` (as in ${enjoyedTitle})` : ""}.`;
   }
   if (enjoyedTitle) {
-    return matchType === "something_different"
-      ? `${bookLabel}${pageNote} offered as a different direction from ${enjoyedTitle}.`
-      : `${bookLabel}${pageNote} chosen as a close next read after ${enjoyedTitle}.`;
+    return `${bookLabel}${pageNote} chosen as a close next read after ${enjoyedTitle}.`;
   }
   return `${bookLabel}${pageNote} chosen to match what you're in the mood for right now.`;
+}
+
+/**
+ * Pure finalization helper shared by `/api/recommendations` and unit tests:
+ * 1) Filters out individually irrelevant picks (`internalTier === "irrelevant"`).
+ *    Does NOT drop valid picks merely because holistic Prism failed (`ev.pass === false`).
+ * 2) Preserves `internalMatchTier` and `needsCautiousReason` on every returned pick.
+ * 3) On `rejected_fallback`, passes each pick's actual `internalTier` into `buildSafeFactualReason()`.
+ * 4) Tracks original grounding score separately from safe replacement metadata (never claiming
+ *    an unevaluated replacement is Prism-approved).
+ */
+export function finalizeRecommendationPicks({
+  picks = [],
+  perPick = [],
+  enjoyed = null,
+  prismAvailable = true,
+  prismPass = true,
+  isDuplicateFn = () => false,
+  allowedGenres = null,
+  excludedGenres = null,
+} = {}) {
+  const allowedSet = Array.isArray(allowedGenres) && allowedGenres.length > 0 ? new Set(allowedGenres) : null;
+  const excludedSet = Array.isArray(excludedGenres) && excludedGenres.length > 0 ? new Set(excludedGenres) : null;
+  const passesGenreBoundary = (book) => {
+    const bookGenres = Array.isArray(book?.genres) ? book.genres : [];
+    if (allowedSet && !bookGenres.some((g) => allowedSet.has(g))) return false;
+    if (excludedSet && bookGenres.some((g) => excludedSet.has(g))) return false;
+    return true;
+  };
+  const hasPerPick = Array.isArray(perPick) && perPick.length === picks.length;
+  const finalized = [];
+  const diagnostics = [];
+
+  for (let idx = 0; idx < picks.length; idx += 1) {
+    const p = picks[idx];
+    const info = hasPerPick ? perPick[idx] : null;
+    const internalMatchTier = info?.internalTier ?? p.internalMatchTier ?? null;
+    const matchType = info?.uiMatchType ?? p.matchType ?? "something_different";
+    const needsCautiousReason = Boolean(info?.needsCautiousReason ?? p.needsCautiousReason ?? false);
+    const originalGroundedScore =
+      typeof info?.groundedScore === "number" ? info.groundedScore : null;
+
+    // 0. Enforce hard genre boundary (never let something_different bypass Fiction/Non-fiction)
+    if (!passesGenreBoundary(p?.book)) {
+      diagnostics.push({
+        title: p?.book?.title ?? "",
+        excluded: true,
+        reasonCode: "genre_boundary_mismatch",
+        internalMatchTier,
+        originalGroundedScore,
+        safeReplacementUsed: false,
+        replacementEvaluated: false,
+      });
+      continue;
+    }
+
+    // 1. Exclude individually irrelevant recommendations (never refill with irrelevant candidates)
+    if (internalMatchTier === "irrelevant") {
+      diagnostics.push({
+        title: p?.book?.title ?? "",
+        excluded: true,
+        reasonCode: "irrelevant",
+        internalMatchTier,
+        originalGroundedScore,
+        safeReplacementUsed: false,
+        replacementEvaluated: false,
+      });
+      continue;
+    }
+
+    const perPickNeedsSafe = Boolean(info && (info.needsCautiousReason || info.groundedScore < 0.6));
+    const holisticRejected = prismAvailable && !prismPass;
+    const duplicateOnOutage = !prismAvailable && Boolean(isDuplicateFn(p.reason, p.book?.summary));
+    const safeReplacementUsed = perPickNeedsSafe || holisticRejected || duplicateOnOutage;
+
+    const reason = safeReplacementUsed
+      ? buildSafeFactualReason(p.book, enjoyed, {
+          matchType,
+          internalTier: internalMatchTier,
+        })
+      : p.reason;
+
+    finalized.push({
+      ...p,
+      reason,
+      matchType,
+      internalMatchTier,
+      needsCautiousReason,
+      safeReplacementUsed,
+      replacementEvaluated: false,
+    });
+
+    diagnostics.push({
+      title: p?.book?.title ?? "",
+      excluded: false,
+      internalMatchTier,
+      uiMatchType: matchType,
+      originalGroundedScore,
+      safeReplacementUsed,
+      replacementReason: safeReplacementUsed ? reason : null,
+      replacementEvaluated: false,
+    });
+  }
+
+  return { picks: finalized, diagnostics };
 }
 
 export async function rerankWithSarvam({

@@ -83,7 +83,13 @@ export async function POST(req) {
     readerHistory = null,
     pacePreference = "comfortable",
     defaultRate = null,
+    previousFeedback = null,
   } = (await req.json()) ?? {};
+  const allowedFeedback = new Set(["comfortable", "little_difficult", "overwhelming", "concept_difficulty"]);
+  const safePrevFeedback =
+    typeof previousFeedback === "string" && allowedFeedback.has(previousFeedback)
+      ? previousFeedback
+      : null;
   const safePace = normalizePacePreference(pacePreference);
   const parsedDefaultRate = Number(defaultRate);
   const safeDefaultRate =
@@ -185,6 +191,7 @@ export async function POST(req) {
       pacePreference: safePace,
       defaultRate: safeDefaultRate,
       semanticProfile,
+      previousFeedback: safePrevFeedback,
     });
 
     if (dbReady) {

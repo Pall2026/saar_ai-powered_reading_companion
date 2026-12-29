@@ -6,13 +6,20 @@ import {
   alignDoThisPageCount,
   buildRestartCoachPrompt,
   callRestartCoach,
+  BUSINESS_CONCEPT_TIP,
+  CONCEPT_GAP_TIP,
+  CONTEXT_AND_VOCAB_TIP,
+  CONTEXT_GAP_TIP,
+  SCIENCE_CONCEPT_TIP,
   clampTargetPages,
   classifyReadingDifficulty,
   classifyReadingProfile,
   computeIndependentGoalTarget,
   computeMaxRealisticPages,
+  detectContextAndVocabSignals,
   DIFFICULTY_CATEGORIES,
   findAcademicOrInterruptingInstruction,
+  findBarrierMismatchTip,
   findContradiction,
   findDurationMismatch,
   makeWarmLeisureFallback,
@@ -796,4 +803,361 @@ test("overwhelmed regression: length anxiety phrases classify cleanly, stay dist
   });
   assert.ok(system.includes("do NOT need to finish the entire book today"));
   assert.ok(system.includes("NEVER give generic mind-wandering/focus advice"));
+});
+
+test("Phase 1 regression: useSemantic preserves category guardrails and findBarrierMismatchTip blocks generic focus drift", async () => {
+  const scenarios = [
+    { problem: "This book is too long. I don't think I'll finish it.", expected: "overwhelmed" },
+    { problem: "There are too many pages and it feels overwhelming.", expected: "overwhelmed" },
+    { problem: "I struggle with difficult business concepts and lose interest.", expected: "hard_language" },
+    { problem: "I start reading, then reach for my phone.", expected: "focus_distraction" },
+    { problem: "I don't have enough time to read.", expected: "lack_of_time" },
+    { problem: "I'm bored with the story.", expected: "losing_interest" },
+  ];
+
+  for (const s of scenarios) {
+    assert.equal(classifyReadingProfile(s.problem).primary, s.expected, `Failed for: ${s.problem}`);
+  }
+
+  // Multi-barrier causal sequence preserved in semantic prompt
+  const semanticMulti = {
+    is_semantic: true,
+    input_kind: "reading_difficulty",
+    primary_barrier: "difficult business concepts",
+    underlying_trigger: "unfamiliar terminology",
+    secondary_barriers: ["losing interest", "reaching for phone"],
+    causal_sequence: ["difficult business concepts", "losing interest", "reaching for phone"],
+    emotional_context: null,
+    suggested_intervention: "offer optional Ask Saar help and keep phone aside",
+  };
+  const multiPrompt = buildRestartCoachPrompt({
+    title: "The Lean Startup",
+    stoppingSpot: "Chapter 2",
+    timeToday: 30,
+    problem: "I struggle with difficult business concepts, lose interest, and reach for my phone.",
+    semanticProfile: semanticMulti,
+  });
+  assert.ok(multiPrompt.system.includes("difficult business concepts"));
+  assert.ok(multiPrompt.system.includes("unfamiliar terminology"));
+  assert.ok(multiPrompt.system.includes("causal_sequence"));
+  assert.ok(multiPrompt.system.includes("GUARDRAIL (hard_language)"));
+
+  // useSemantic MUST preserve overwhelmed guardrail (previously dropped!)
+  const semanticOverwhelmed = {
+    is_semantic: true,
+    input_kind: "reading_difficulty",
+    primary_barrier: "the book feels too long to read",
+    underlying_trigger: null,
+    secondary_barriers: [],
+    causal_sequence: [],
+    emotional_context: null,
+    suggested_intervention: "reduce pressure of finishing the whole book",
+  };
+  const ovPrompt = buildRestartCoachPrompt({
+    title: "The Lean Startup",
+    stoppingSpot: "Chapter 2",
+    timeToday: 30,
+    problem: "The book is too long to read",
+    semanticProfile: semanticOverwhelmed,
+  });
+  assert.ok(ovPrompt.system.includes("GUARDRAIL (overwhelmed)"));
+  assert.ok(ovPrompt.system.includes("NEVER give generic mind-wandering/focus advice"));
+  assert.ok(ovPrompt.system.includes("Do NOT treat every reading difficulty as a focus or mind-wandering problem"));
+
+  // findBarrierMismatchTip blocks generic focus/mind-wandering drift on non-focus barriers
+  assert.equal(
+    findBarrierMismatchTip({
+      category: "overwhelmed",
+      problem: "The book is too long to read",
+      data: { if_stuck: "If your mind wanders, simply rest your eyes for a breath before turning the page again." },
+      semanticProfile: semanticOverwhelmed,
+    }),
+    "barrier_tip_mismatch:overwhelmed"
+  );
+  assert.equal(
+    findBarrierMismatchTip({
+      category: "hard_language",
+      problem: "I struggle with difficult business concepts and lose interest.",
+      data: { if_stuck: "If your mind wanders, gently return to the next sentence." },
+    }),
+    "barrier_tip_mismatch:hard_language"
+  );
+  // Valid length-pressure tip passes cleanly
+  assert.equal(
+    findBarrierMismatchTip({
+      category: "overwhelmed",
+      problem: "The book is too long to read",
+      data: { if_stuck: "You don't need to finish the whole book today — the rest can wait." },
+      semanticProfile: semanticOverwhelmed,
+    }),
+    null
+  );
+  // Focus tip IS allowed when the reader actually reported phone/distraction in a multi-barrier sequence
+  assert.equal(
+    findBarrierMismatchTip({
+      category: "overwhelmed",
+      problem: "The book is too long and I get distracted by my phone.",
+      data: { if_stuck: "If your mind wanders, gently return to the next sentence." },
+      semanticProfile: { ...semanticOverwhelmed, secondary_barriers: ["phone distraction"] },
+    }),
+    null
+  );
+
+  // End-to-end: callRestartCoach retries when Attempt 1 gives generic mind-wandering tip on overwhelmed
+  let calls = 0;
+  const mockFetch = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return mockSarvamReply({
+        difficulty_category: "overwhelmed",
+        problem_line: "The book feels big right now.",
+        do_this: "Read Chapter 2 of The Lean Startup for 30 minutes today.",
+        if_stuck: "If your mind wanders, simply rest your eyes for a breath.",
+        done_when: "Stop after 30 minutes.",
+        target_pages: 9,
+        hard_language: false,
+        distress: false,
+      });
+    }
+    return mockSarvamReply({
+      difficulty_category: "overwhelmed",
+      problem_line: "The book feels big right now.",
+      do_this: "Read Chapter 2 of The Lean Startup for 30 minutes today.",
+      if_stuck: "You don't need to finish the whole book today — let the rest wait.",
+      done_when: "Stop after 30 minutes.",
+      target_pages: 9,
+      hard_language: false,
+      distress: false,
+    });
+  };
+  const res = await callRestartCoach({
+    title: "The Lean Startup",
+    stoppingSpot: "Chapter 2",
+    timeToday: 30,
+    problem: "The book is too long to read",
+    semanticProfile: semanticOverwhelmed,
+    apiKey: "test-key",
+    fetchImpl: mockFetch,
+    prismEvaluator: async () => ({ available: true, pass: true, failedCriteria: [], scores: {}, inputTokens: 10, elapsedMs: 5 }),
+  });
+  assert.equal(calls, 2);
+  assert.equal(res.retried, true);
+  assert.equal(res.source, "generated_prism_approved");
+  assert.match(res.data.if_stuck, /don't need to finish/i);
+});
+
+test("The English Patient regression: historical context + difficult vocabulary preserves both barriers separately", async () => {
+  const problem =
+    "I don't know the historical background or context behind this book. The English is very advanced, and I struggle with difficult vocabulary.";
+  const signals = detectContextAndVocabSignals({ problem });
+  assert.equal(signals.hasContextGap, true);
+  assert.equal(signals.hasVocabGap, true);
+
+  const semantic = {
+    is_semantic: true,
+    input_kind: "reading_difficulty",
+    primary_barrier: "Difficult vocabulary and advanced English",
+    underlying_trigger: "Lack of historical background and context",
+    secondary_barriers: ["Unfamiliar historical context"],
+    causal_sequence: ["Unfamiliar historical context", "Difficult vocabulary", "Hard to follow text"],
+    emotional_context: null,
+    suggested_intervention: "Offer optional Ask Saar explanations for both context and vocabulary separately",
+  };
+
+  // Prompt MUST instruct addressing BOTH barriers separately, offering Ask Saar, without homework
+  const { system } = buildRestartCoachPrompt({
+    title: "The English Patient",
+    stoppingSpot: "Chapter 1",
+    timeToday: 15,
+    problem,
+    semanticProfile: semantic,
+  });
+  assert.ok(system.includes("MULTI-BARRIER (CONTEXT + VOCABULARY)"));
+  assert.ok(system.includes("Keep vocabulary separate from historical-context explanations"));
+  assert.ok(system.includes("Do NOT invent historical facts"));
+  assert.ok(system.includes("do NOT turn reading into homework"));
+
+  // Rejects generic encouragement filler ("No need to rush. Enjoy the reading at your own pace.")
+  assert.equal(
+    findBarrierMismatchTip({
+      category: "hard_language",
+      problem,
+      data: { if_stuck: "No need to rush. Enjoy the reading at your own pace." },
+      semanticProfile: semantic,
+    }),
+    "barrier_tip_mismatch:context_and_vocab"
+  );
+
+  // Rejects vocab-only tip that ignores historical context gap
+  assert.equal(
+    findBarrierMismatchTip({
+      category: "hard_language",
+      problem,
+      data: { if_stuck: "Ask Saar anytime a word or line feels unclear." },
+      semanticProfile: semantic,
+    }),
+    "barrier_tip_mismatch:context_and_vocab"
+  );
+
+  // Accepts tailored dual-barrier suggestion
+  assert.equal(
+    findBarrierMismatchTip({
+      category: "hard_language",
+      problem,
+      data: { if_stuck: CONTEXT_AND_VOCAB_TIP },
+      semanticProfile: semantic,
+    }),
+    null
+  );
+
+  // Context-only fallback addresses background gap instead of generic encouragement
+  const contextOnlyFb = makeWarmLeisureFallback({
+    title: "The English Patient",
+    stoppingSpot: "Chapter 1",
+    timeToday: 15,
+    category: "other",
+    problem: "I don't know the historical background behind this book.",
+  });
+  assert.equal(contextOnlyFb.if_stuck, CONTEXT_GAP_TIP);
+
+  // Dual-barrier fallback preserves BOTH barriers distinctly
+  const dualFb = makeWarmLeisureFallback({
+    title: "The English Patient",
+    stoppingSpot: "Chapter 1",
+    timeToday: 15,
+    category: "hard_language",
+    problem,
+  });
+  assert.equal(dualFb.if_stuck, CONTEXT_AND_VOCAB_TIP);
+  assert.match(dualFb.if_stuck, /historical/i);
+  assert.match(dualFb.if_stuck, /English words/i);
+  assert.match(dualFb.if_stuck, /Ask Saar/i);
+  assert.doesNotMatch(dualFb.if_stuck, /\bMBA\b|business/i);
+  assert.equal(findAcademicOrInterruptingInstruction(dualFb), null);
+});
+
+test("Intervention isolation: business/science concepts and vocab-only never leak historical-context advice", () => {
+  // 1. The Lean Startup: business concepts + "do not have an MBA or business background"
+  const leanProblem =
+    "Business concepts and terminology feel complex because I do not have an MBA or business background.";
+  const leanSemantic = {
+    is_semantic: true,
+    input_kind: "reading_difficulty",
+    primary_barrier: "Complex business concepts and terminology in the book",
+    underlying_trigger: "Lack of MBA or business background, making the subject matter feel inaccessible",
+    secondary_barriers: [],
+    causal_sequence: [
+      "Reader does not have an MBA or business background",
+      "Business concepts and terminology feel complex as a result",
+    ],
+  };
+  const leanSignals = detectContextAndVocabSignals({ problem: leanProblem, semanticProfile: leanSemantic });
+  assert.equal(leanSignals.hasContextGap, false, "business background must NOT trigger historical context");
+  assert.equal(leanSignals.hasConceptGap, true);
+  assert.equal(leanSignals.hasVocabGap, true);
+  assert.equal(leanSignals.conceptDomain, "business");
+
+  const leanPrompt = buildRestartCoachPrompt({
+    title: "The Lean Startup",
+    stoppingSpot: "chapter 2",
+    timeToday: 20,
+    problem: leanProblem,
+    semanticProfile: leanSemantic,
+  });
+  assert.ok(leanPrompt.system.includes("CONCEPTUAL COMPLEXITY (business)"));
+  assert.ok(leanPrompt.system.includes("NOT a historical-context problem"));
+  assert.ok(leanPrompt.system.includes("NEVER mention historical references"));
+  assert.ok(!leanPrompt.system.includes("MULTI-BARRIER (CONTEXT + VOCABULARY)"));
+
+  // Deterministic guard MUST catch leaked historical-reference advice
+  assert.equal(
+    findBarrierMismatchTip({
+      category: "hard_language",
+      problem: leanProblem,
+      data: { if_stuck: CONTEXT_AND_VOCAB_TIP },
+      semanticProfile: leanSemantic,
+    }),
+    "barrier_tip_mismatch:leaked_historical_context"
+  );
+
+  // Fallback for The Lean Startup addresses business concepts in plain language with zero historical leak
+  const leanFb = makeWarmLeisureFallback({
+    title: "The Lean Startup",
+    stoppingSpot: "chapter 2",
+    timeToday: 20,
+    category: "hard_language",
+    problem: leanProblem,
+    semanticProfile: leanSemantic,
+  });
+  assert.equal(leanFb.if_stuck, BUSINESS_CONCEPT_TIP);
+  assert.match(leanFb.if_stuck, /MBA|business/i);
+  assert.match(leanFb.if_stuck, /plain-language|everyday|relatable/i);
+  assert.doesNotMatch(leanFb.if_stuck, /historical/i);
+  assert.equal(findAcademicOrInterruptingInstruction(leanFb), null);
+
+  // 2. Science book: unfamiliar scientific concepts
+  const sciProblem = "The scientific concepts feel dense because I do not have a science background.";
+  const sciSignals = detectContextAndVocabSignals({ problem: sciProblem });
+  assert.equal(sciSignals.hasContextGap, false, "science background must NOT trigger historical context");
+  assert.equal(sciSignals.hasConceptGap, true);
+  assert.equal(sciSignals.conceptDomain, "science");
+
+  const sciFb = makeWarmLeisureFallback({
+    title: "A Brief History of Time",
+    stoppingSpot: "chapter 1",
+    timeToday: 15,
+    category: "hard_language",
+    problem: sciProblem,
+  });
+  // Note: book title is NOT passed into detectContextAndVocabSignals, only problem + semanticProfile
+  assert.equal(sciFb.if_stuck, SCIENCE_CONCEPT_TIP);
+  assert.doesNotMatch(sciFb.if_stuck, /historical|MBA|business/i);
+
+  // 3. Novel with advanced English vocabulary only (no historical-context problem)
+  const novelProblem = "The novel uses very advanced English vocabulary and I struggle with hard words.";
+  const novelSignals = detectContextAndVocabSignals({ problem: novelProblem });
+  assert.equal(novelSignals.hasContextGap, false);
+  assert.equal(novelSignals.hasConceptGap, false);
+  assert.equal(novelSignals.hasVocabGap, true);
+
+  const novelFb = makeWarmLeisureFallback({
+    title: "The God of Small Things",
+    stoppingSpot: "chapter 2",
+    timeToday: 15,
+    category: "hard_language",
+    problem: novelProblem,
+  });
+  assert.equal(novelFb.if_stuck, SAFE_OPTIONAL_TIPS.hard_language);
+  assert.doesNotMatch(novelFb.if_stuck, /historical|MBA|business|science/i);
+
+  // 4. Multiple barriers: business concepts + phone distraction
+  const multiProblem = "Complex business concepts confuse me and I reach for my phone.";
+  const multiSignals = detectContextAndVocabSignals({ problem: multiProblem });
+  assert.equal(multiSignals.hasContextGap, false);
+  assert.equal(multiSignals.hasConceptGap, true);
+  assert.equal(multiSignals.conceptDomain, "business");
+
+  const multiFb = makeWarmLeisureFallback({
+    title: "Zero to One",
+    stoppingSpot: "chapter 1",
+    timeToday: 20,
+    category: "hard_language",
+    secondary: ["focus_distraction"],
+    pattern: "comprehension_to_distraction",
+    problem: multiProblem,
+  });
+  assert.match(multiFb.if_stuck, /Ask Saar/i);
+  assert.match(multiFb.if_stuck, /mobile|phone/i);
+  assert.doesNotMatch(multiFb.if_stuck, /historical/i);
+
+  // 5. Generic conceptual tip (non-business/science/tech domain) still stays non-historical
+  const genericConceptFb = makeWarmLeisureFallback({
+    title: "Thinking, Fast and Slow",
+    stoppingSpot: "chapter 1",
+    timeToday: 20,
+    category: "hard_language",
+    problem: "The abstract concepts and theory feel hard to follow.",
+  });
+  assert.equal(genericConceptFb.if_stuck, CONCEPT_GAP_TIP);
+  assert.doesNotMatch(genericConceptFb.if_stuck, /historical/i);
 });

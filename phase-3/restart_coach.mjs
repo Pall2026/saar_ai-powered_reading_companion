@@ -52,6 +52,84 @@ export const SAFE_OPTIONAL_TIPS = {
   other: "No need to rush. Enjoy the reading at your own pace.",
 };
 
+export const CONTEXT_GAP_TIP =
+  "Don't worry about knowing every historical or background reference right away — ask Saar for quick context in simple language whenever one comes up.";
+
+export const CONTEXT_AND_VOCAB_TIP =
+  "No need to know every historical reference upfront — ask Saar for simple background when one matters. Keep any tricky English words in a separate list and ask Saar for meanings whenever you like.";
+
+export const CONCEPT_GAP_TIP =
+  "You don't need specialist training to enjoy this book. When a concept feels complex, ask Saar to explain it in simple everyday language with a relatable example, and keep an optional list of unfamiliar terms to revisit later.";
+
+export const BUSINESS_CONCEPT_TIP =
+  "You don't need an MBA or business background to enjoy this book. When a business concept feels complex, ask Saar for a plain-language explanation with a relatable example, and keep an optional list of unfamiliar business terms to revisit later.";
+
+export const SCIENCE_CONCEPT_TIP =
+  "You don't need a science background to enjoy this book. When a scientific concept feels complex, ask Saar for a plain-language explanation with a relatable example, and keep an optional list of unfamiliar terms to revisit later.";
+
+export const TECHNICAL_CONCEPT_TIP =
+  "You don't need a technical background to enjoy this book. When an idea feels complex, ask Saar for a plain-language explanation with a relatable example, and keep an optional list of unfamiliar terms to revisit later.";
+
+const HISTORICAL_CONTEXT_PATTERN =
+  /\b(historical|history|cultural\s+(?:context|background|references?)|setting\s+(?:context|background)|period\s+(?:context|setting|background)|historical\s+(?:background|context|references?|events?)|world\s+war|colonial|era|period\s+drama|past\s+events?)\b/i;
+
+const DOMAIN_BACKGROUND_PATTERN =
+  /\b(?:business|mba|finance|financial|marketing|economics?|technical|tech|science|scientific|physics|biology|chemistry|math(?:ematics?)?|coding|programming|engineering|medical|legal|law|accounting|startup)\s+(?:background|context|degree|training|knowledge|concepts?|terms?|terminology|jargon|ideas?)\b/i;
+
+const CONCEPT_GAP_PATTERN =
+  /\b(concepts?|theor(?:y|ies)|abstract\s+ideas?|mba|business\s+(?:concepts?|terms?|terminology|jargon|background|knowledge)|finance|financial|economics?|scientific|science\s+(?:concepts?|terms?|background|knowledge)|physics|biology|chemistry|technical\s+(?:concepts?|terms?|background|jargon)|engineering|medical|legal|math(?:ematical)?|without\s+a\s+\w+\s+background|do(?:n'?t|\s+not)\s+have\s+(?:an?|any)\s+[\w\s]{0,20}background)\b/i;
+
+const VOCAB_GAP_PATTERN =
+  /\b(vocab(?:ulary)?|words?|advanced\s+english|difficult\s+english|hard\s+english|tough\s+english|jargon|terminology|terms?|phrasing|language)\b/i;
+
+const LEAKED_HISTORICAL_TIP_PATTERN =
+  /\b(historical\s+(?:references?|background|context|events?))\b/i;
+
+export function getConceptTipForDomain(domain = "general") {
+  if (domain === "business") return BUSINESS_CONCEPT_TIP;
+  if (domain === "science") return SCIENCE_CONCEPT_TIP;
+  if (domain === "technical") return TECHNICAL_CONCEPT_TIP;
+  return CONCEPT_GAP_TIP;
+}
+
+export function detectContextAndVocabSignals({ problem = "", semanticProfile = null } = {}) {
+  const text = [
+    problem,
+    semanticProfile?.primary_barrier || "",
+    semanticProfile?.underlying_trigger || "",
+    ...(Array.isArray(semanticProfile?.secondary_barriers) ? semanticProfile.secondary_barriers : []),
+    ...(Array.isArray(semanticProfile?.causal_sequence) ? semanticProfile.causal_sequence : []),
+  ].join(" ");
+
+  const hasHistoricalContext = HISTORICAL_CONTEXT_PATTERN.test(text);
+  const hasDomainBackground = DOMAIN_BACKGROUND_PATTERN.test(text);
+  const hasConceptGap = CONCEPT_GAP_PATTERN.test(text) || hasDomainBackground;
+  // Bare "background"/"context" should NOT trigger historical-context advice when the
+  // user is actually talking about a business, science, or technical background gap.
+  const hasGenericContext =
+    !hasConceptGap && /\b(background|context)\s+(?:behind|of|for)\s+(?:this|the)\s+(?:book|story|novel)\b/i.test(text);
+
+  let conceptDomain = null;
+  if (hasConceptGap) {
+    if (/\b(business|mba|startup|entrepreneur\w*|finance|financial|marketing|accounting|economics?)\b/i.test(text)) {
+      conceptDomain = "business";
+    } else if (/\b(science|scientific|physics|biology|chemistry|astronomy|quantum|neuroscience)\b/i.test(text)) {
+      conceptDomain = "science";
+    } else if (/\b(technical|tech|coding|programming|software|engineering|algorithm|computer)\b/i.test(text)) {
+      conceptDomain = "technical";
+    } else {
+      conceptDomain = "general";
+    }
+  }
+
+  return {
+    hasContextGap: hasHistoricalContext || hasGenericContext,
+    hasVocabGap: VOCAB_GAP_PATTERN.test(text),
+    hasConceptGap,
+    conceptDomain,
+  };
+}
+
 /**
  * Detects ALL matching difficulty signals in the reader's text and resolves a
  * structured causal profile: `{ primary, trigger, secondary, matched, hasMultiple, pattern }`.
@@ -65,7 +143,7 @@ const DIFFICULTY_PATTERNS = {
   hard_language: /\b(english|words?|vocabulary|vocab|language|understand|confus\w*|hard to read|complex|dense|jargon|concepts?|business\s+(?:words?|terms?|jargon|concepts?)|terminology|technical\s+terms?|unfamiliar\s+(?:words?|terms?|concepts?)|difficult\s+(?:words?|terms?|concepts?|language|business)|dialogue)\b/,
   losing_interest: /\b(boring|bored|lost interest|lose interest|losing interest|dull|slow part|dragging|not interesting|don't like|dont like|uninteresting)\b/,
   focus_distraction: /\b(phone|mobile|smartphone|instagram|reels?|youtube|shorts?|tiktok|social\s+media|short[- ]form|distract(?:ed|ing|ions?)?|focus(?:ed|ing)?|concentrat(?:e|ed|ing|ion)?|adhd|noise|noisy|roommate|mind\s+wander(?:s|ing)?|scroll(?:ing|ed)?|doomscroll(?:ing)?|notifications?|immersed\s+in\s+(?:it|my\s+(?:phone|mobile)))\b/,
-  lack_of_time: /\b(busy|no time|lack of time|work|schedule|rush|only (?:a few|\d+) minutes|hectic|don't have time|dont have time|short on time)\b/,
+  lack_of_time: /\b(busy|no time|lack of time|work|schedule|rush|only (?:a few|\d+) minutes|hectic|don'?t have (?:enough |much |any )?time|not enough time|short on time|little time)\b/,
   overwhelmed: /\b(overwhelm\w*|too\s+long|long\s+book|length(?:\s+of)?|thick|huge|big\s+book|many\s+pages|hundreds\s+of\s+pages|so\s+many\s+pages|intimidat\w*|daunting|exhausted|scared\s+to\s+start|heavy|(?:don'?t\s+think|won'?t|can'?t|never|hard\s+to)\s+(?:i'?ll\s+)?finish|feels?\s+endless|takes?\s+forever)\b/,
 };
 
@@ -173,6 +251,7 @@ export function computeIndependentGoalTarget({
   stoppingSpot = "",
   pacePreference = DEFAULT_PACE_PREFERENCE,
   defaultRate = null,
+  previousFeedback = null,
 } = {}) {
   const mins = Math.max(1, Number(timeToday) || 5);
   const measuredRate = Number(readerHistory?.pagesPerMinute);
@@ -197,6 +276,11 @@ export function computeIndependentGoalTarget({
       if (category === "hard_language" || category === "overwhelmed") rate = Math.min(rate, 0.3);
     }
     paceSource = "conservative_estimate";
+  }
+
+  // If the previous session felt overwhelming, gently soften today's target without assuming low skill
+  if (previousFeedback === "overwhelming" && !hasMeasuredPace) {
+    rate = Math.min(rate, 0.3);
   }
 
   // Frequent pauses/abandons -> slightly gentler repeatable pace when no measured or custom rate is set
@@ -353,6 +437,8 @@ export function makeWarmLeisureFallback({
   targetPages = null,
   secondary = [],
   pattern = null,
+  problem = "",
+  semanticProfile = null,
 }) {
   const bookName = title.trim() || "your book";
   const mins = Math.max(1, Number(timeToday) || 5);
@@ -453,15 +539,36 @@ export function makeWarmLeisureFallback({
 
   const resolvedCategory = Object.prototype.hasOwnProperty.call(templates, category) ? category : "other";
   const chosen = templates[resolvedCategory];
+  const { hasContextGap, hasVocabGap, hasConceptGap, conceptDomain } = detectContextAndVocabSignals({
+    problem,
+    semanticProfile,
+  });
+  const tailoredIfStuck =
+    hasContextGap && hasVocabGap
+      ? CONTEXT_AND_VOCAB_TIP
+      : hasContextGap
+        ? CONTEXT_GAP_TIP
+        : hasConceptGap
+          ? getConceptTipForDomain(conceptDomain)
+          : chosen.if_stuck;
 
   return {
     difficulty_category: resolvedCategory,
-    problem_line: chosen.problem_line,
+    problem_line:
+      hasContextGap && hasVocabGap
+        ? "Taking unfamiliar context and tougher vocabulary one piece at a time."
+        : hasContextGap
+          ? "Exploring the story's background at a calm pace."
+          : hasConceptGap
+            ? conceptDomain === "business"
+              ? "Taking unfamiliar business concepts in plain language."
+              : "Taking complex ideas one plain-language step at a time."
+            : chosen.problem_line,
     do_this: chosen.do_this,
-    if_stuck: chosen.if_stuck,
+    if_stuck: tailoredIfStuck,
     done_when: chosen.done_when,
     target_pages: targetPages,
-    hard_language: resolvedCategory === "hard_language",
+    hard_language: resolvedCategory === "hard_language" || hasVocabGap || hasConceptGap,
     distress: false,
   };
 }
@@ -485,6 +592,17 @@ const LEISURE_FOCUS_BY_CATEGORY = {
     "Encourage a calm, natural, enjoyable session with their book tailored to what they shared.",
 };
 
+const PREVIOUS_FEEDBACK_NOTES = {
+  comfortable:
+    "PREVIOUS SESSION FEEDBACK: The reader felt comfortable yesterday. Maintain a calm, realistic goal based on today's exact minutesToday and calibrated pace — do NOT automatically increase page count just because it's a new day.",
+  little_difficult:
+    "PREVIOUS SESSION FEEDBACK: Yesterday's session felt a little difficult. Keep today's goal gentle and reassuring, offering optional Ask Saar plain-language help (with relatable examples if concepts are complex) without interrupting reading flow.",
+  overwhelming:
+    "PREVIOUS SESSION FEEDBACK: Yesterday's session felt overwhelming. Keep today's commitment small, manageable, and explicitly reassure the reader they do not need to finish it all today.",
+  concept_difficulty:
+    "PREVIOUS SESSION FEEDBACK: Yesterday the reader struggled to understand some concepts. Keep the session calm and invite them to tap Ask Saar for plain-language explanations with relatable everyday examples whenever a concept feels unclear — without making lookup mandatory.",
+};
+
 export function buildRestartCoachPrompt({
   title = "",
   stoppingSpot = "",
@@ -494,12 +612,18 @@ export function buildRestartCoachPrompt({
   pacePreference = DEFAULT_PACE_PREFERENCE,
   defaultRate = null,
   semanticProfile = null,
+  previousFeedback = null,
   isRetry = false,
   retryReason = "",
 }) {
   const useSemantic = Boolean(semanticProfile && semanticProfile.is_semantic === true);
   const profile = classifyReadingProfile(problem);
   const category = profile.primary;
+  const safePrevFeedback =
+    typeof previousFeedback === "string" &&
+    Object.prototype.hasOwnProperty.call(PREVIOUS_FEEDBACK_NOTES, previousFeedback)
+      ? previousFeedback
+      : null;
   const calibrated = computeIndependentGoalTarget({
     timeToday,
     category,
@@ -507,6 +631,7 @@ export function buildRestartCoachPrompt({
     stoppingSpot,
     pacePreference,
     defaultRate,
+    previousFeedback: safePrevFeedback,
   });
 
   let focusNote = LEISURE_FOCUS_BY_CATEGORY[category] || LEISURE_FOCUS_BY_CATEGORY.other;
@@ -525,7 +650,11 @@ export function buildRestartCoachPrompt({
     }
     if (semanticProfile.emotional_context) parts.push(`emotional_context="${semanticProfile.emotional_context}"`);
     if (semanticProfile.suggested_intervention) parts.push(`suggested_approach="${semanticProfile.suggested_intervention}"`);
-    parts.push("Address the reader's ACTUAL meaning and full causal chain gently. Make if_stuck complement do_this WITHOUT repeating it. Never invent emotions or clinical labels, and never turn reading into homework.");
+    parts.push("Address the reader's ACTUAL meaning and full causal chain gently. Make if_stuck complement do_this WITHOUT repeating it. Do NOT treat every reading difficulty as a focus or mind-wandering problem. Never invent emotions or clinical labels, and never turn reading into homework.");
+    // Preserve category-specific guardrails even when semantic interpretation is primary
+    if (category && category !== "other" && LEISURE_FOCUS_BY_CATEGORY[category]) {
+      parts.push(`GUARDRAIL (${category}): ${LEISURE_FOCUS_BY_CATEGORY[category]}`);
+    }
     focusNote = parts.join(" ");
   } else if (profile.pattern === "comprehension_to_distraction") {
     focusNote =
@@ -537,9 +666,34 @@ export function buildRestartCoachPrompt({
     focusNote += ` Also keep in mind these connected secondary difficulties: ${profile.secondary.join(", ")}. Address the trigger first and make if_stuck add a complementary, non-repetitive optional step.`;
   }
 
+  const { hasContextGap, hasVocabGap, hasConceptGap, conceptDomain } = detectContextAndVocabSignals({
+    problem,
+    semanticProfile,
+  });
+  const multiContextVocab = hasContextGap && hasVocabGap;
+  if (multiContextVocab) {
+    focusNote +=
+      " MULTI-BARRIER (CONTEXT + VOCABULARY): The reader reported BOTH (1) an unfamiliar historical/background context gap AND (2) difficult English vocabulary. In if_stuck, address BOTH separately and optionally: reassure them they don't need to understand every historical reference upfront, invite them to ask Saar for simple background/context when a reference matters, AND separately mention keeping an optional list of difficult English words to ask Saar about anytime. Keep vocabulary separate from historical-context explanations. Do NOT invent historical facts, do NOT tell them to research everything before reading, and do NOT turn reading into homework.";
+  } else if (hasContextGap) {
+    focusNote +=
+      " CONTEXT GAP: The reader lacks historical or background context. In if_stuck, reassure them they don't need to understand every reference before continuing and invite them to ask Saar for simple background when one comes up. Do NOT invent historical facts or assign pre-reading research.";
+  } else if (hasConceptGap) {
+    const domainLabel =
+      conceptDomain === "business"
+        ? "business concepts (e.g. without assuming an MBA)"
+        : conceptDomain === "science"
+          ? "scientific concepts (without assuming a science background)"
+          : conceptDomain === "technical"
+            ? "technical concepts (without assuming a technical background)"
+            : "unfamiliar specialist concepts";
+    focusNote += ` CONCEPTUAL COMPLEXITY (${conceptDomain || "general"}): The reader finds ${domainLabel} complex — this is NOT a historical-context problem. In if_stuck, reassure them they do not need specialist background to enjoy the book, invite them to ask Saar for plain-language explanations with relatable everyday examples when a concept blocks understanding, and${hasVocabGap ? " mention keeping an optional list of unfamiliar terms to revisit later." : " keep it warm and optional."} NEVER mention historical references, eras, or historical background.`;
+  }
+
   const pageInstruction = calibrated.targetPages
     ? `Use target_pages=${calibrated.targetPages} (already calibrated independently for ${calibrated.readingMinutes} min and this reader's pace) OR keep the goal time-based.`
     : `Set target_pages to null and keep the goal cleanly time-based (${calibrated.readingMinutes} minutes).`;
+
+  const feedbackNote = safePrevFeedback ? PREVIOUS_FEEDBACK_NOTES[safePrevFeedback] : "";
 
   const spotClause = stoppingSpot.trim()
     ? `starting from "${stoppingSpot.trim()}"`
@@ -549,14 +703,21 @@ export function buildRestartCoachPrompt({
     "You are Saar, a warm reading companion for adults in India reading fiction and non-fiction for pleasure, personal interest, and self-improvement.",
     "You are NOT an academic tutor or exam-prep coach.",
     useSemantic ? focusNote : `Reader difficulty profile: primary="${category}", trigger="${profile.trigger}", secondary=${JSON.stringify(profile.secondary)}. ${focusNote}`,
+    feedbackNote,
     pageInstruction,
     `The reader chose EXACTLY ${calibrated.readingMinutes} minutes today. Do NOT change this duration.`,
     "Keep reading time focused on reading itself — optional notes or reflections happen separately afterwards.",
     "Do NOT increase or decrease page count simply because the reader reported multiple difficulties.",
-    `Write do_this as ONE simple, natural, warm invitation (MAX 22 words) using EXACTLY ${calibrated.readingMinutes} minutes, ${spotClause}.`,
-    category === "other" && !useSemantic
-      ? "Write if_stuck as ONE optional, supportive tip (MAX 16 words) that complements do_this without repeating it."
-      : "Write if_stuck as ONE optional, practical, supportive tip tailored to this difficulty (MAX 18 words) that complements do_this WITHOUT repeating it. Avoid generic 'enjoy reading' advice.",
+    `Write do_this as ONE simple, natural, warm invitation (MAX 22 words) using ${calibrated.readingMinutes} minutes (say "for ${calibrated.readingMinutes} minutes", NOT "for exactly ${calibrated.readingMinutes} minutes"), ${spotClause}. Refer to "the book", "the chapter", or "these pages" — do NOT assume every book is a "story" (it may be non-fiction).`,
+    multiContextVocab
+      ? "Write if_stuck (MAX 42 words) covering BOTH the historical/background context gap (via optional Ask Saar explanations) AND a separate optional list of difficult English words (via Ask Saar whenever needed). Avoid generic 'no need to rush' or 'enjoy reading' filler."
+      : hasContextGap
+        ? "Write if_stuck (MAX 26 words) reassuring them they don't need to know every background reference upfront and offering Ask Saar for simple context when needed. Avoid generic 'enjoy reading' filler."
+        : hasConceptGap
+          ? "Write if_stuck (MAX 38 words) reassuring them they don't need specialist training, offering plain-language Ask Saar explanations with relatable examples when a concept feels complex, and mentioning an optional list of unfamiliar terms. Do NOT mention historical references."
+          : category === "other" && !useSemantic
+            ? "Write if_stuck as ONE optional, supportive tip (MAX 16 words) that complements do_this without repeating it."
+            : "Write if_stuck as ONE optional, practical, supportive tip tailored to this difficulty (MAX 18 words) that complements do_this WITHOUT repeating it. Avoid generic 'enjoy reading' advice.",
     "Write problem_line in MAX 12 warm words.",
     `Write done_when in MAX 10 words stating when to stop using their exact ${calibrated.readingMinutes} minutes or which part of the book.`,
     'Avoid filler/vague words: "continue", "keep reading", "comfort", "window", "ease back in".',
@@ -685,6 +846,79 @@ export function findDurationMismatch({ timeToday, data = null }) {
   return null;
 }
 
+const GENERIC_FOCUS_TIP_PATTERN =
+  /\b(mind\s+wanders?|mind\s+drifts?|rest\s+your\s+eyes|close\s+your\s+eyes|return\s+to\s+the\s+next\s+sentence|back\s+to\s+the\s+next\s+sentence|refocus|lose\s+focus|drifts?\s+off|zoning\s+out|attention\s+drifts?)\b/i;
+
+const FOCUS_OR_EYE_SIGNAL_PATTERN =
+  /\b(focus|distract\w*|phone|mobile|reel|short|scroll\w*|notif\w*|instagram|youtube|social\s+media|concentrat\w*|wanders?|attention|sleepy|tired|eye\s*strain|eyes?\s+hurt|headache)\b/i;
+
+const NON_FOCUS_BARRIERS = new Set([
+  "overwhelmed",
+  "hard_language",
+  "lack_of_time",
+  "losing_interest",
+  "book_switching",
+  "not_returning",
+]);
+
+/**
+ * Deterministic guard against semantic drift in `if_stuck` — e.g. advising a reader
+ * who feels overwhelmed by book length (or blocked by difficult concepts) to
+ * "rest your eyes when your mind wanders". Allows focus tips when the reader
+ * actually reported focus, distraction, fatigue, or eye strain (including in
+ * multi-barrier causal sequences).
+ */
+const GENERIC_ENCOURAGEMENT_PATTERN =
+  /^\s*(?:no\s+need\s+to\s+rush[.,!\s]*)?(?:enjoy\s+the\s+reading|read\s+at\s+your\s+own\s+pace|take\s+it\s+slowly|just\s+enjoy)[.!,\s]*(?:at\s+your\s+own\s+pace[.!,\s]*)?$/i;
+
+export function findBarrierMismatchTip({ category, problem = "", data = null, semanticProfile = null }) {
+  if (!data) return null;
+  const tip = String(data.if_stuck || "").trim();
+  if (!tip) return null;
+
+  const { hasContextGap, hasVocabGap, hasConceptGap } = detectContextAndVocabSignals({
+    problem,
+    semanticProfile,
+  });
+
+  // Never allow historical-context advice to leak into non-historical problems
+  if (!hasContextGap && LEAKED_HISTORICAL_TIP_PATTERN.test(tip)) {
+    return "barrier_tip_mismatch:leaked_historical_context";
+  }
+
+  if (hasContextGap) {
+    const mentionsContext = /\b(historical|history|background|context|reference|event|era|setting)\b/i.test(tip);
+    const mentionsVocab = /\b(vocab(?:ulary)?|words?|english|meaning|term|phrasing)\b/i.test(tip);
+    if (GENERIC_ENCOURAGEMENT_PATTERN.test(tip)) {
+      return hasVocabGap ? "barrier_tip_mismatch:context_and_vocab" : "barrier_tip_mismatch:context_gap";
+    }
+    if (hasVocabGap && (!mentionsContext || !mentionsVocab)) {
+      return "barrier_tip_mismatch:context_and_vocab";
+    }
+    if (!hasVocabGap && !mentionsContext) {
+      return "barrier_tip_mismatch:context_gap";
+    }
+  } else if (hasConceptGap) {
+    if (GENERIC_ENCOURAGEMENT_PATTERN.test(tip)) {
+      return "barrier_tip_mismatch:concept_gap";
+    }
+  }
+
+  if (!NON_FOCUS_BARRIERS.has(category)) return null;
+  if (!GENERIC_FOCUS_TIP_PATTERN.test(tip)) return null;
+
+  const readerSignals = [
+    problem,
+    semanticProfile?.primary_barrier || "",
+    semanticProfile?.underlying_trigger || "",
+    ...(Array.isArray(semanticProfile?.secondary_barriers) ? semanticProfile.secondary_barriers : []),
+    ...(Array.isArray(semanticProfile?.causal_sequence) ? semanticProfile.causal_sequence : []),
+  ].join(" ");
+
+  if (FOCUS_OR_EYE_SIGNAL_PATTERN.test(readerSignals)) return null;
+  return `barrier_tip_mismatch:${category}`;
+}
+
 function runDeterministicChecks({ category, problem, data, timeToday, semanticProfile = null }) {
   const contradiction = findContradiction({
     category,
@@ -698,6 +932,8 @@ function runDeterministicChecks({ category, problem, data, timeToday, semanticPr
   if (academic) return academic;
   const durationErr = findDurationMismatch({ timeToday, data });
   if (durationErr) return durationErr;
+  const mismatchTip = findBarrierMismatchTip({ category, problem, data, semanticProfile });
+  if (mismatchTip) return mismatchTip;
   return null;
 }
 
@@ -710,6 +946,7 @@ async function singleAttempt({
   pacePreference,
   defaultRate,
   semanticProfile,
+  previousFeedback,
   isRetry,
   retryReason,
   model,
@@ -725,6 +962,7 @@ async function singleAttempt({
     pacePreference,
     defaultRate,
     semanticProfile,
+    previousFeedback,
     isRetry,
     retryReason,
   });
@@ -805,6 +1043,7 @@ export async function callRestartCoach({
   pacePreference = DEFAULT_PACE_PREFERENCE,
   defaultRate = null,
   semanticProfile = null,
+  previousFeedback = null,
   model = DEFAULT_RESTART_MODEL,
   apiKey = process.env.SARVAM_API_KEY,
   fetchImpl = fetch,
@@ -883,6 +1122,7 @@ export async function callRestartCoach({
     pacePreference,
     defaultRate,
     semanticProfile,
+    previousFeedback,
     isRetry: false,
     retryReason: "",
     model,
@@ -963,6 +1203,7 @@ export async function callRestartCoach({
     pacePreference,
     defaultRate,
     semanticProfile,
+    previousFeedback,
     isRetry: true,
     retryReason,
     model,
@@ -1039,6 +1280,8 @@ export async function callRestartCoach({
         targetPages: second.calibrated.targetPages,
         secondary: second.profile?.secondary ?? [],
         pattern: second.profile?.pattern ?? null,
+        problem,
+        semanticProfile,
       }),
       source: "deterministic_fallback",
       prism_approved: false,
@@ -1066,6 +1309,8 @@ export async function callRestartCoach({
       targetPages: second.calibrated.targetPages,
       secondary: second.profile?.secondary ?? [],
       pattern: second.profile?.pattern ?? null,
+      problem,
+      semanticProfile,
     }),
     source: "deterministic_fallback",
     prism_approved: false,

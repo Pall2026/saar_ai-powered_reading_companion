@@ -21,9 +21,11 @@ import {
   countCookiesInJar,
   estimatePagesFromMinutes,
   getChipDisplay,
+  getBookCompletionKey,
   getChipPositions,
   getIstDateString,
   getReflectionQuestion,
+  isBookDoneToday,
   shouldShowDailyChallenge,
   suggestNextTimePreset,
 } from "../phase-2/lib/goals.mjs";
@@ -463,6 +465,322 @@ function NavIcon({ name, active }) {
   );
 }
 
+function PhotoCropModal({ file, label = "Crop the text area", onCancel, onConfirm }) {
+  const [imgUrl, setImgUrl] = useState(null);
+  const [crop, setCrop] = useState({ x: 0.08, y: 0.2, w: 0.84, h: 0.5 });
+  const [applying, setApplying] = useState(false);
+  const stageRef = useRef(null);
+  const imgRef = useRef(null);
+  const dragRef = useRef(null);
+
+  useEffect(() => {
+    if (!file) {
+      setImgUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setImgUrl(url);
+    setCrop({ x: 0.08, y: 0.2, w: 0.84, h: 0.5 });
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  if (!file || !imgUrl) return null;
+
+  const MIN_SIZE = 0.12;
+
+  const startDrag = (mode, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    dragRef.current = {
+      mode,
+      startX: e.clientX,
+      startY: e.clientY,
+      rectW: rect.width,
+      rectH: rect.height,
+      orig: { ...crop },
+    };
+  };
+
+  const onMove = (e) => {
+    const d = dragRef.current;
+    if (!d) return;
+    e.preventDefault();
+    const dx = (e.clientX - d.startX) / d.rectW;
+    const dy = (e.clientY - d.startY) / d.rectH;
+    const { orig, mode } = d;
+    let { x, y, w, h } = orig;
+
+    if (mode === "move") {
+      x = Math.max(0, Math.min(1 - w, orig.x + dx));
+      y = Math.max(0, Math.min(1 - h, orig.y + dy));
+    } else {
+      if (mode.includes("e")) {
+        w = Math.max(MIN_SIZE, Math.min(1 - orig.x, orig.w + dx));
+      }
+      if (mode.includes("s")) {
+        h = Math.max(MIN_SIZE, Math.min(1 - orig.y, orig.h + dy));
+      }
+      if (mode.includes("w")) {
+        const nextX = Math.max(0, Math.min(orig.x + orig.w - MIN_SIZE, orig.x + dx));
+        w = orig.w + (orig.x - nextX);
+        x = nextX;
+      }
+      if (mode.includes("n")) {
+        const nextY = Math.max(0, Math.min(orig.y + orig.h - MIN_SIZE, orig.y + dy));
+        h = orig.h + (orig.y - nextY);
+        y = nextY;
+      }
+    }
+    setCrop({ x, y, w, h });
+  };
+
+  const endDrag = () => {
+    dragRef.current = null;
+  };
+
+  const handleCropAndUse = async () => {
+    const imgEl = imgRef.current;
+    if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) {
+      onConfirm(file);
+      return;
+    }
+    setApplying(true);
+    try {
+      const sx = Math.round(crop.x * imgEl.naturalWidth);
+      const sy = Math.round(crop.y * imgEl.naturalHeight);
+      const sw = Math.max(1, Math.round(crop.w * imgEl.naturalWidth));
+      const sh = Math.max(1, Math.round(crop.h * imgEl.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = sw;
+      canvas.height = sh;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(imgEl, sx, sy, sw, sh, 0, 0, sw, sh);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+      if (!blob) {
+        onConfirm(file);
+        return;
+      }
+      const croppedFile = new File([blob], "cropped-page.jpg", { type: "image/jpeg" });
+      onConfirm(croppedFile);
+    } catch {
+      onConfirm(file);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const handleStyle = (pos) => ({
+    position: "absolute",
+    width: 28,
+    height: 28,
+    display: "flex",
+    alignItems: pos.includes("n") ? "flex-start" : "flex-end",
+    justifyContent: pos.includes("w") ? "flex-start" : "flex-end",
+    cursor: `${pos}-resize`,
+    touchAction: "none",
+    ...(pos === "nw" ? { top: -4, left: -4 } : {}),
+    ...(pos === "ne" ? { top: -4, right: -4 } : {}),
+    ...(pos === "sw" ? { bottom: -4, left: -4 } : {}),
+    ...(pos === "se" ? { bottom: -4, right: -4 } : {}),
+  });
+
+  const bracketStyle = (pos) => ({
+    width: 16,
+    height: 16,
+    borderColor: "#f7c772",
+    borderStyle: "solid",
+    borderWidth: 0,
+    ...(pos.includes("n") ? { borderTopWidth: 3.5 } : { borderBottomWidth: 3.5 }),
+    ...(pos.includes("w") ? { borderLeftWidth: 3.5 } : { borderRightWidth: 3.5 }),
+    borderRadius: 2,
+  });
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 1200,
+        background: "rgba(30, 22, 14, 0.72)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 14,
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: 420,
+          background: "#fffdf8",
+          borderRadius: 20,
+          border: "1px solid #e4d7c1",
+          boxShadow: "0 18px 44px rgba(30, 22, 14, 0.28)",
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
+          maxHeight: "90vh",
+        }}
+      >
+        <div
+          style={{
+            padding: "13px 16px",
+            borderBottom: "1px solid #e4d7c1",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <div>
+            <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#1e1914" }}>{label}</p>
+            <p style={{ margin: "2px 0 0", fontSize: 12, color: "#625749" }}>
+              Drag the box or corners to pick just the lines you want Saar to read.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Cancel crop"
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: "50%",
+              border: "1px solid #e4d7c1",
+              background: "#faf4e8",
+              color: "#625749",
+              fontSize: 16,
+              fontWeight: 700,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            ×
+          </button>
+        </div>
+
+        <div
+          style={{
+            padding: 12,
+            background: "#1c1611",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            overflow: "hidden",
+            flex: 1,
+          }}
+        >
+          <div
+            ref={stageRef}
+            onPointerMove={onMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            style={{
+              position: "relative",
+              display: "inline-block",
+              maxWidth: "100%",
+              maxHeight: "56vh",
+              userSelect: "none",
+              touchAction: "none",
+              overflow: "hidden",
+              borderRadius: 8,
+            }}
+          >
+            <img
+              ref={imgRef}
+              src={imgUrl}
+              alt="Captured book page to crop"
+              draggable={false}
+              style={{
+                display: "block",
+                maxWidth: "100%",
+                maxHeight: "56vh",
+                width: "auto",
+                height: "auto",
+                pointerEvents: "none",
+              }}
+            />
+            <div
+              onPointerDown={(e) => startDrag("move", e)}
+              style={{
+                position: "absolute",
+                left: `${crop.x * 100}%`,
+                top: `${crop.y * 100}%`,
+                width: `${crop.w * 100}%`,
+                height: `${crop.h * 100}%`,
+                border: "2px solid #f7c772",
+                boxShadow: "0 0 0 9999px rgba(18, 12, 8, 0.58)",
+                cursor: "move",
+                touchAction: "none",
+              }}
+            >
+              {["nw", "ne", "sw", "se"].map((pos) => (
+                <div key={pos} onPointerDown={(e) => startDrag(pos, e)} style={handleStyle(pos)}>
+                  <div style={bracketStyle(pos)} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            padding: "12px 14px",
+            borderTop: "1px solid #e4d7c1",
+            display: "flex",
+            gap: 8,
+            background: "#fffdf8",
+          }}
+        >
+          <button
+            type="button"
+            disabled={applying}
+            onClick={() => onConfirm(file)}
+            style={{
+              minHeight: 42,
+              padding: "0 14px",
+              borderRadius: 12,
+              border: "1px solid #e4d7c1",
+              background: "#faf4e8",
+              color: "#625749",
+              fontSize: 13.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Use full photo
+          </button>
+          <button
+            type="button"
+            disabled={applying}
+            onClick={handleCropAndUse}
+            style={{
+              flex: 1,
+              minHeight: 42,
+              padding: "0 16px",
+              borderRadius: 12,
+              border: "none",
+              background: "#9a5b0e",
+              color: "#fff",
+              fontSize: 14,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            {applying ? "Cropping..." : "Crop & scan"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function SaarApp() {
   // screen: "welcome" | "q1" | "restart" | "restart_done" | "q2" | "q3" | "q4" | "q5" | "results" | "home" | "library" | "saved" | "profile"
   const [screen, setScreen] = useState("welcome");
@@ -498,6 +816,16 @@ export default function SaarApp() {
   const voiceTimerRef = useRef(null);
   const voiceChunksRef = useRef([]);
   const [savedTab, setSavedTab] = useState("quotes"); // "quotes" | "reflections"
+  const [selectedCollectionKey, setSelectedCollectionKey] = useState(null); // null | "__general__" | book_id / legacy key
+  const [collectionTab, setCollectionTab] = useState("quotes"); // "quotes" | "reflections"
+  const [collectionSearch, setCollectionSearch] = useState("");
+  const [rediscoverQuery, setRediscoverQuery] = useState("");
+  const [rediscoverLoading, setRediscoverLoading] = useState(false);
+  const [rediscoverError, setRediscoverError] = useState(null);
+  const [rediscoverMatches, setRediscoverMatches] = useState([]);
+  const [rediscoverSearched, setRediscoverSearched] = useState(false);
+  const [rediscoverEmptyMsg, setRediscoverEmptyMsg] = useState(null);
+  const [rediscoverMode, setRediscoverMode] = useState(null);
   const [showNewReflection, setShowNewReflection] = useState(false);
   const [newReflectionText, setNewReflectionText] = useState("");
   const [newReflectionBook, setNewReflectionBook] = useState("");
@@ -539,7 +867,8 @@ export default function SaarApp() {
   const [restartCustomTime, setRestartCustomTime] = useState("");
   const [restartShowOtherTime, setRestartShowOtherTime] = useState(false);
   const [restartSavedBookId, setRestartSavedBookId] = useState(null);
-  const [restartDoneToday, setRestartDoneToday] = useState(false);
+  const [restartDoneByBook, setRestartDoneByBook] = useState({});
+  const [dailySessionFeedback, setDailySessionFeedback] = useState({});
   const [showPushback, setShowPushback] = useState(false);
   const [restartEditingId, setRestartEditingId] = useState(null);
   const [searchMatches, setSearchMatches] = useState([]);
@@ -560,6 +889,13 @@ export default function SaarApp() {
   const [askExpanded, setAskExpanded] = useState(false);
   const [askMessages, setAskMessages] = useState([]);
   const [askPhotoLoading, setAskPhotoLoading] = useState(false);
+  const [cropDraft, setCropDraft] = useState(null); // { file, label }
+  const cropConfirmRef = useRef(null);
+  function openPhotoCrop(file, onConfirm, label = "Crop the text area") {
+    if (!file) return;
+    cropConfirmRef.current = onConfirm;
+    setCropDraft({ file, label });
+  }
   const askDragStartYRef = useRef(null);
   const askScrollRef = useRef(null);
   const askPhotoInputRef = useRef(null);
@@ -631,6 +967,8 @@ export default function SaarApp() {
   const [dailyGoalPages, setDailyGoalPages] = useState(3);
   const [goalReason, setGoalReason] = useState("");
   const [noCloseMatch, setNoCloseMatch] = useState(false);
+  const [hindiPilotEligible, setHindiPilotEligible] = useState(false);
+  const [recLang, setRecLang] = useState("en");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [distress, setDistress] = useState(null);
@@ -643,6 +981,8 @@ export default function SaarApp() {
       if (rawPages) setTotalPagesOverrides(JSON.parse(rawPages));
       const rawAccepted = window.localStorage.getItem("saar_challenge_accepted_day_v1");
       if (rawAccepted) setChallengeAcceptedDay(rawAccepted);
+      const rawFeel = window.localStorage.getItem("saar_daily_feeling_v1");
+      if (rawFeel) setDailySessionFeedback(JSON.parse(rawFeel));
       const rawName = window.localStorage.getItem("saar_reader_name_v1");
       if (rawName) setReaderName(rawName);
       const rawLocalShelf = window.localStorage.getItem("saar_local_shelf_v1");
@@ -676,6 +1016,9 @@ export default function SaarApp() {
           }
           if (typeof parsed.want === "string") setWant(parsed.want);
           if (typeof parsed.q3Other === "string") setQ3Other(parsed.q3Other);
+          if (parsed.bookLang === "hi" || parsed.bookLang === "en") {
+            setRecLang(parsed.bookLang);
+          }
         }
       }
     } catch {
@@ -695,17 +1038,40 @@ export default function SaarApp() {
     });
   }
 
-  function saveReaderPreferences() {
+  function persistBookLang(nextLang) {
+    const clean = nextLang === "hi" && hindiPilotEligible ? "hi" : "en";
+    setRecLang(clean);
     try {
+      const raw = window.localStorage.getItem("saar_reader_prefs_v1");
+      const existing = raw ? JSON.parse(raw) : {};
       window.localStorage.setItem(
         "saar_reader_prefs_v1",
         JSON.stringify({
+          ...(existing && typeof existing === "object" ? existing : {}),
+          bookLang: clean,
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function saveReaderPreferences() {
+    const safeBookLang = recLang === "hi" && hindiPilotEligible ? "hi" : "en";
+    try {
+      const raw = window.localStorage.getItem("saar_reader_prefs_v1");
+      const existing = raw ? JSON.parse(raw) : {};
+      window.localStorage.setItem(
+        "saar_reader_prefs_v1",
+        JSON.stringify({
+          ...(existing && typeof existing === "object" ? existing : {}),
           genres,
           preferredMood,
           readingPace,
           dailyMinutes: dailyMinutes ?? 15,
           want,
           q3Other: q3Other.trim(),
+          bookLang: safeBookLang,
         })
       );
     } catch {
@@ -762,8 +1128,13 @@ export default function SaarApp() {
         const data = await res.json();
         if (active && data.user) {
           setUser(data.user);
+          setHindiPilotEligible(Boolean(data.hindiPilotEligible));
+          if (!data.hindiPilotEligible) setRecLang("en");
           await refreshShelf();
           setScreen("home");
+        } else if (active) {
+          setHindiPilotEligible(false);
+          setRecLang("en");
         }
       } catch {
         // Ignore gracefully
@@ -929,6 +1300,8 @@ export default function SaarApp() {
     if (!restartTimeToday) return;
     setCoachLoading(true);
     setShowPushback(false);
+    setShowReflection(false);
+    setReflectionSaved(false);
     setScreen("restart_done");
     try {
       const res = await fetch("/api/restart-coach", {
@@ -1012,13 +1385,33 @@ export default function SaarApp() {
         askScrollRef.current.scrollTop = askScrollRef.current.scrollHeight;
       }
     }, 30);
+    const lastMsg = askMessages[askMessages.length - 1];
+    const previousTurn =
+      lastMsg && lastMsg.role === "assistant" && lastMsg.intent === "clarify" && lastMsg.origUserMessage
+        ? {
+            intent: "clarify",
+            userMessage: lastMsg.origUserMessage,
+            assistantQuestion: lastMsg.text || "",
+          }
+        : null;
     try {
-      const res = await fetch("/api/explain-sentence", {
+      const res = await fetch("/api/ask-saar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sentence: clean }),
+        body: JSON.stringify({
+          message: clean,
+          lang: "en",
+          bookContext: {
+            title: restartTitle || currentBook?.title || "",
+            stoppingSpot: restartSpot || "",
+            timeToday: Number(restartTimeToday) || 15,
+            pacePreference: readingPace,
+            genres,
+          },
+          ...(previousTurn ? { previousTurn } : {}),
+        }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (data.distress) {
         setDistress({
           emergency: data.emergency || "112",
@@ -1029,17 +1422,54 @@ export default function SaarApp() {
         setScreen("results");
         return;
       }
-      if (!res.ok) throw new Error(data.error || "Could not explain that right now.");
-      setExplainResult(data);
-      const assistantMsg = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        mode: data.mode || "line",
-        text: data.easy_english || "",
-        example: data.example || "",
-        hindi: data.hindi || "",
-        showHindi: false,
-      };
+      if (!res.ok) throw new Error(data.error || "Could not handle that right now.");
+      const intent = data.intent || "explain";
+      let assistantMsg;
+      if (intent === "explain" && data.data) {
+        setExplainResult(data.data);
+        assistantMsg = {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          intent: "explain",
+          mode: data.data.mode || "line",
+          text: data.data.easy_english || "",
+          example: data.data.example || "",
+          hindi: data.data.hindi || "",
+          showHindi: false,
+          kannada: data.data.kannada || "",
+          showKannada: false,
+        };
+      } else if (intent === "goal_help" && data.data) {
+        assistantMsg = {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          intent: "goal_help",
+          goalData: data.data,
+        };
+      } else if (intent === "recommend" && data.data) {
+        assistantMsg = {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          intent: "recommend",
+          picks: Array.isArray(data.data.picks) ? data.data.picks : [],
+          followUp: data.clarification_question || null,
+        };
+      } else if (intent === "clarify") {
+        assistantMsg = {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          intent: "clarify",
+          text: data.clarification_question || "Could you share a little more about what you need help with?",
+          origUserMessage: clean,
+        };
+      } else {
+        assistantMsg = {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          intent: "general_reading",
+          text: data.data?.reply || "I'm here whenever you want to chat about your reading.",
+        };
+      }
       setAskMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
       setExplainError(err.message);
@@ -1185,7 +1615,7 @@ export default function SaarApp() {
                   goal_day_ist: todayKey,
                   goal_unit: unit,
                   goal_target: Number(target) || 2,
-                  completed: completed || Boolean(b.todayGoal?.completed),
+                  completed: completed || (b.todayGoal?.goal_day_ist === todayKey && Boolean(b.todayGoal?.completed)),
                   skipped,
                 },
               }
@@ -1299,6 +1729,42 @@ export default function SaarApp() {
     }
   }
 
+  async function handleAddToShelfInChat(book) {
+    if (!book?.id || isOnShelf(book.id) || savingId === book.id) return;
+    setExplainError(null);
+    const startTarget = Number(dailyGoalPages) || estimatePagesFromMinutes(dailyMinutes || 5);
+    try {
+      if (!user) {
+        upsertLocalBook({
+          book_id: book.id,
+          title: book.title,
+          author: book.author || "",
+          cover_id: book.cover_id ?? null,
+          coverUrl: book.coverUrl ?? null,
+          page_count: book.page_count ?? null,
+          summary: book.summary ?? "",
+          content_note: book.content_note ?? null,
+          status: "want_to_read",
+          current_page: 0,
+          todayGoal: {
+            goal_day_ist: getIstDateString(),
+            goal_unit: "pages",
+            goal_target: startTarget,
+            completed: false,
+            skipped: false,
+          },
+        });
+        return;
+      }
+      const ok = await saveBookToShelf(book.id, "want_to_read");
+      if (!ok) {
+        setExplainError("Couldn't add that book to your shelf. Please try again.");
+      }
+    } catch {
+      setExplainError("Couldn't add that book to your shelf. Please try again.");
+    }
+  }
+
   async function handleAuthSubmit(e) {
     e.preventDefault();
     if (authMode === "signup" && !isAdult) {
@@ -1316,6 +1782,8 @@ export default function SaarApp() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not sign in.");
       setUser(data.user);
+      setHindiPilotEligible(Boolean(data.hindiPilotEligible));
+      if (!data.hindiPilotEligible) setRecLang("en");
       setAuthModalOpen(false);
       setPassword("");
       if (pendingRestart) {
@@ -1338,15 +1806,27 @@ export default function SaarApp() {
   }
 
   async function handleLogout() {
-    await fetch("/api/auth", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "logout" }),
-    });
-    setUser(null);
-    setShelf([]);
-    setReadToday(false);
-    setScreen("q1");
+    try {
+      await fetch("/api/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ action: "logout" }),
+      });
+    } catch {
+      // Clear local session state even if the network request fails
+    } finally {
+      setUser(null);
+      setHindiPilotEligible(false);
+      setRecLang("en");
+      setShelf([]);
+      setSavedNotes([]);
+      setSelectedCollectionKey(null);
+      setRediscoverMatches([]);
+      setRediscoverSearched(false);
+      setReadToday(false);
+      setScreen("profile_intro");
+    }
   }
 
   async function handleReadToday() {
@@ -1366,7 +1846,8 @@ export default function SaarApp() {
     setRestartCustomTime("");
     setRestartShowOtherTime(false);
     setRestartSavedBookId(null);
-    setRestartDoneToday(false);
+    setShowReflection(false);
+    setReflectionSaved(false);
     setShowPushback(false);
     setRestartEditingId(null);
     setSearchMatches([]);
@@ -1678,6 +2159,8 @@ export default function SaarApp() {
             emotional_tone: tasteTag.emotional_tone || "",
             character_journey: tasteTag.character_journey || "",
             storytelling_style: tasteTag.storytelling_style || "",
+            metadata_sufficient: typeof tasteTag.metadata_sufficient === "boolean" ? tasteTag.metadata_sufficient : undefined,
+            preference_sufficient: typeof tasteTag.preference_sufficient === "boolean" ? tasteTag.preference_sufficient : undefined,
             whatLiked: tasteWhatLiked.trim(),
           }
         : enjoyed.trim()
@@ -1718,7 +2201,7 @@ export default function SaarApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: user?.id ?? null,
-          lang: "en",
+          lang: hindiPilotEligible ? recLang : "en",
           friction: putDown || "not_sure",
           feeling: want || "relax",
           genres,
@@ -2622,6 +3105,108 @@ export default function SaarApp() {
                     </div>
                   </div>
 
+                  {/* Immediate post-completion reading feedback */}
+                  {!celebrationCard.finished && (() => {
+                    const celBookId = celebrationCard.bookId || currentBook?.book_id;
+                    const celDayIst = currentBook?.todayGoal?.goal_day_ist || getIstDateString();
+                    const celKey = `${user?.id || "anon"}::${celBookId}::${celDayIst}`;
+                    const celSaved =
+                      (currentBook?.book_id === celBookId && currentBook?.todayGoal?.session_feedback) ||
+                      (!user ? dailySessionFeedback[celKey] : dailySessionFeedback[celKey]) ||
+                      null;
+                    const celLabels = {
+                      comfortable: "Comfortable",
+                      little_difficult: "A little difficult",
+                      overwhelming: "Overwhelming",
+                      concept_difficulty: "I struggled to understand some concepts",
+                    };
+                    const saveCelFeedback = async (feedbackId) => {
+                      setDailySessionFeedback((prev) => {
+                        const next = { ...prev, [celKey]: feedbackId };
+                        try {
+                          window.localStorage.setItem("saar_daily_feeling_v1", JSON.stringify(next));
+                        } catch {
+                          // Ignore storage errors
+                        }
+                        return next;
+                      });
+                      if (user && celBookId) {
+                        try {
+                          const res = await fetch("/api/goals", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "feedback",
+                              bookId: celBookId,
+                              goalDayIst: celDayIst,
+                              sessionFeedback: feedbackId,
+                            }),
+                          });
+                          if (res.ok) {
+                            await refreshShelf();
+                          }
+                        } catch {
+                          // Keep local fallback
+                        }
+                      }
+                    };
+                    return (
+                      <div style={{ ...s.heroCard, padding: 16 }}>
+                        {!celSaved ? (
+                          <>
+                            <p style={{ margin: "0 0 8px", fontSize: 14.5, fontWeight: 700, color: INK }}>
+                              How did today&apos;s reading feel?{" "}
+                              <span style={{ fontWeight: 400, color: MUTED, fontSize: 12 }}>(optional)</span>
+                            </p>
+                            <div style={{ display: "grid", gap: 6 }}>
+                              {[
+                                { id: "comfortable", label: "Comfortable" },
+                                { id: "little_difficult", label: "A little difficult" },
+                                { id: "overwhelming", label: "Overwhelming" },
+                                { id: "concept_difficulty", label: "I struggled to understand some concepts" },
+                              ].map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => saveCelFeedback(opt.id)}
+                                  style={{
+                                    ...s.optionBtn,
+                                    minHeight: 40,
+                                    padding: "8px 12px",
+                                    fontSize: 13.5,
+                                    textAlign: "left",
+                                  }}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => saveCelFeedback("skipped")}
+                              style={{
+                                ...s.skipBtn,
+                                width: "100%",
+                                marginTop: 8,
+                                fontSize: 12.5,
+                                color: MUTED,
+                                textAlign: "center",
+                              }}
+                            >
+                              Skip for now
+                            </button>
+                          </>
+                        ) : (
+                          <p style={{ margin: 0, fontSize: 13.5, color: SAGE, fontWeight: 600, textAlign: "center" }}>
+                            {celSaved === "skipped"
+                              ? "All set for today. See you tomorrow."
+                              : `Noted ("${celLabels[celSaved] || celSaved}"). See you tomorrow.`}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* Reflection card */}
                   <div style={{ ...s.heroCard, padding: 16 }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -2744,7 +3329,7 @@ export default function SaarApp() {
                       ...s.otherCard,
                       padding: 16,
                       background: showCompletionQuote ? CARD : MARIGOLD_SOFT,
-                      borderColor: showCompletionQuote ? BORDER : "rgba(154, 91, 14, 0.22)",
+                      border: `1px solid ${showCompletionQuote ? BORDER : "rgba(154, 91, 14, 0.22)"}`,
                     }}
                   >
                     <button
@@ -2909,7 +3494,11 @@ export default function SaarApp() {
                               accept="image/*"
                               capture="environment"
                               style={{ display: "none" }}
-                              onChange={(e) => handleQuotePhotoUpload(e.target.files?.[0])}
+                              onChange={(e) => {
+                                const picked = e.target.files?.[0];
+                                e.target.value = "";
+                                if (picked) openPhotoCrop(picked, handleQuotePhotoUpload, "Crop quote area");
+                              }}
                             />
                             <button
                               type="button"
@@ -3215,28 +3804,79 @@ export default function SaarApp() {
                 const currentPage = Number(currentBook.current_page) || 0;
                 const chipCount = totalDaysRead || daysReadThisWeek || 0;
                 const jarCount = countCookiesInJar(shelf);
-                const activeGoal = currentBook.todayGoal ?? {
-                  goal_unit: currentBook.goalSuggestion?.unit ?? "pages",
-                  goal_target: currentBook.goalSuggestion?.target ?? (Number(dailyGoalPages) || 2),
-                  completed: false,
-                  skipped: false,
-                };
+                const todayIst = getIstDateString();
+                const isTodayGoalRow =
+                  currentBook.todayGoal &&
+                  (!currentBook.todayGoal.goal_day_ist || currentBook.todayGoal.goal_day_ist === todayIst);
+                const activeGoal = isTodayGoalRow
+                  ? currentBook.todayGoal
+                  : {
+                      goal_day_ist: todayIst,
+                      goal_unit: currentBook.goalSuggestion?.unit ?? "pages",
+                      goal_target: currentBook.goalSuggestion?.target ?? (Number(dailyGoalPages) || 2),
+                      completed: false,
+                      skipped: false,
+                    };
                 const targetPages =
                   activeGoal.goal_unit === "minutes"
                     ? estimatePagesFromMinutes(activeGoal.goal_target)
                     : Math.max(1, Math.round(Number(activeGoal.goal_target) || 3));
                 const range = computeChallengeRange(currentPage, targetPages, bookTotalPages);
+                const isBookComplete = bookTotalPages > 0 && currentPage >= bookTotalPages;
+                const todayDayIst = activeGoal.goal_day_ist || getIstDateString();
+                const todayKey = `${user?.id || "anon"}::${currentBook.book_id}::${todayDayIst}`;
+                const savedTodayFeeling =
+                  activeGoal.session_feedback || dailySessionFeedback[todayKey] || null;
+                const feedbackLabels = {
+                  comfortable: "Comfortable",
+                  little_difficult: "A little difficult",
+                  overwhelming: "Overwhelming",
+                  concept_difficulty: "I struggled to understand some concepts",
+                };
+                const saveTodayFeeling = async (feedbackId, targetDayIst = todayDayIst) => {
+                  const targetKey = `${user?.id || "anon"}::${currentBook.book_id}::${targetDayIst}`;
+                  setDailySessionFeedback((prev) => {
+                    const next = { ...prev, [targetKey]: feedbackId };
+                    try {
+                      window.localStorage.setItem("saar_daily_feeling_v1", JSON.stringify(next));
+                    } catch {
+                      // Ignore storage errors
+                    }
+                    return next;
+                  });
+                  if (user && currentBook.book_id) {
+                    try {
+                      const res = await fetch("/api/goals", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          action: "feedback",
+                          bookId: currentBook.book_id,
+                          goalDayIst: targetDayIst,
+                          sessionFeedback: feedbackId,
+                        }),
+                      });
+                      if (res.ok) {
+                        await refreshShelf();
+                      }
+                    } catch {
+                      // Keep local fallback
+                    }
+                  }
+                };
+
                 const challengeLabel = activeGoal.completed
-                  ? "Tomorrow's challenge"
+                  ? "Done for today ✓"
                   : "Your reading challenge";
-                const challengeHeadline =
-                  bookTotalPages > 0 && currentPage >= bookTotalPages
-                    ? "Book complete!"
+                const challengeHeadline = isBookComplete
+                  ? "Book complete!"
+                  : activeGoal.completed
+                    ? "Today's goal complete"
                     : range.startPage === range.endPage
                       ? `Read page ${range.startPage}`
                       : `Read pages ${range.startPage}–${range.endPage}`;
-                const challengeSub = activeGoal.completed
-                  ? `Next up · ${range.count} ${range.count === 1 ? "page" : "pages"}`
+                const challengeSub = activeGoal.completed && !isBookComplete
+                  ? "You've completed today's reading goal. Come back tomorrow to continue."
                   : `${range.count} ${range.count === 1 ? "page" : "pages"}`;
 
                 return (
@@ -3303,7 +3943,60 @@ export default function SaarApp() {
                         </div>
                       </div>
 
-                      {troubleOpen ? (
+                      {activeGoal.completed && !isBookComplete ? (
+                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid " + BORDER }}>
+                          {!savedTodayFeeling ? (
+                            <>
+                              <p style={{ margin: "0 0 8px", fontSize: 13.5, fontWeight: 600, color: INK }}>
+                                How did today&apos;s reading feel? <span style={{ fontWeight: 400, color: MUTED, fontSize: 12 }}>(optional)</span>
+                              </p>
+                              <div style={{ display: "grid", gap: 6 }}>
+                                {[
+                                  { id: "comfortable", label: "Comfortable" },
+                                  { id: "little_difficult", label: "A little difficult" },
+                                  { id: "overwhelming", label: "Overwhelming" },
+                                  { id: "concept_difficulty", label: "I struggled to understand some concepts" },
+                                ].map((feeling) => (
+                                  <button
+                                    key={feeling.id}
+                                    type="button"
+                                    onClick={() => saveTodayFeeling(feeling.id)}
+                                    style={{
+                                      ...s.optionBtn,
+                                      minHeight: 40,
+                                      padding: "8px 12px",
+                                      fontSize: 13.5,
+                                      textAlign: "left",
+                                    }}
+                                  >
+                                    {feeling.label}
+                                  </button>
+                                ))}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => saveTodayFeeling("skipped")}
+                                style={{
+                                  ...s.skipBtn,
+                                  width: "100%",
+                                  marginTop: 8,
+                                  fontSize: 12.5,
+                                  color: MUTED,
+                                  textAlign: "center",
+                                }}
+                              >
+                                Skip for now
+                              </button>
+                            </>
+                          ) : (
+                            <p style={{ margin: 0, fontSize: 13, color: SAGE, fontWeight: 600, textAlign: "center" }}>
+                              {savedTodayFeeling === "skipped"
+                                ? "All set for today. See you tomorrow."
+                                : `Noted ("${feedbackLabels[savedTodayFeeling] || savedTodayFeeling}"). See you tomorrow.`}
+                            </p>
+                          )}
+                        </div>
+                      ) : troubleOpen ? (
                         <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid " + BORDER }}>
                           <p style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600, color: INK }}>
                             What happened today?
@@ -3376,7 +4069,7 @@ export default function SaarApp() {
                             }}
                             style={{ ...s.primaryBtn, width: "100%", marginTop: 12, minHeight: 48, fontSize: 16 }}
                           >
-                            {activeGoal.completed ? "Mark next part done" : "Complete today's goal"}
+                            {"Complete today's goal"}
                           </button>
                           <button
                             type="button"
@@ -3480,7 +4173,17 @@ export default function SaarApp() {
                                 <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
                                   <button
                                     type="button"
-                                    onClick={() => setPrimaryChallengeId(b.book_id)}
+                                    onClick={() => {
+                                      setPrimaryChallengeId(b.book_id);
+                                      setTroubleOpen(false);
+                                      setTroubleMessage("");
+                                      setCelebrationCard(null);
+                                      try {
+                                        window.scrollTo({ top: 0, behavior: "smooth" });
+                                      } catch {
+                                        // Ignore scroll errors
+                                      }
+                                    }}
                                     style={{
                                       padding: "6px 10px",
                                       borderRadius: 8,
@@ -3871,11 +4574,104 @@ export default function SaarApp() {
           );
         })()}
 
-        {/* SAVED — Separate tabs for Quotes & Reflections */}
+        {/* SAVED — Rediscover (semantic search) + Book-wise Collections + Quotes & Reflections */}
         {screen === "saved" && (() => {
           const quoteItems = savedNotes.filter((n) => (n.entry_type || "quote") === "quote");
           const reflectionItems = savedNotes.filter((n) => n.entry_type === "reflection");
           const activeItems = savedTab === "quotes" ? quoteItems : reflectionItems;
+
+          const formatSavedDate = (iso) => {
+            if (!iso) return null;
+            const d = new Date(iso);
+            if (Number.isNaN(d.getTime())) return null;
+            return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+          };
+
+          const getCollectionKey = (n) => {
+            if (n.book_id) return String(n.book_id);
+            const title = String(n.book_title || "").trim();
+            if (!title) return "__general__";
+            // Fallback for legacy localStorage items that lacked book_id
+            const shelfMatch = shelf.find((b) => String(b.title || "").trim().toLowerCase() === title.toLowerCase());
+            if (shelfMatch?.book_id) return String(shelfMatch.book_id);
+            return `legacy:${title.toLowerCase()}`;
+          };
+
+          const lookupShelfBook = (key, title) => {
+            if (!key || key === "__general__") return null;
+            const byId = shelf.find((b) => String(b.book_id) === String(key));
+            if (byId) return byId;
+            if (title) {
+              return shelf.find((b) => String(b.title || "").trim().toLowerCase() === String(title).trim().toLowerCase()) || null;
+            }
+            return null;
+          };
+
+          // Build accurate book-wise collections keyed by stable book_id (General Reflections kept separate)
+          const collectionMap = new Map();
+          const generalReflections = [];
+          for (const item of savedNotes) {
+            const key = getCollectionKey(item);
+            if (key === "__general__") {
+              generalReflections.push(item);
+              continue;
+            }
+            if (!collectionMap.has(key)) {
+              const shelfBook = lookupShelfBook(key, item.book_title);
+              collectionMap.set(key, {
+                key,
+                book_id: shelfBook?.book_id || item.book_id || null,
+                title: item.book_title || shelfBook?.title || "Untitled Book",
+                author: item.book_author || shelfBook?.author || null,
+                coverUrl: item.coverUrl || shelfBook?.coverUrl || null,
+                cover_id: item.cover_id || shelfBook?.cover_id || null,
+                quotes: [],
+                reflections: [],
+              });
+            }
+            const col = collectionMap.get(key);
+            if (!col.coverUrl && item.coverUrl) col.coverUrl = item.coverUrl;
+            if (!col.author && item.book_author) col.author = item.book_author;
+            if ((item.entry_type || "quote") === "quote") col.quotes.push(item);
+            else col.reflections.push(item);
+          }
+          const bookCollections = Array.from(collectionMap.values()).sort(
+            (a, b) => (b.quotes.length + b.reflections.length) - (a.quotes.length + a.reflections.length)
+          );
+
+          const openCollection = (key, initialTab = "quotes") => {
+            setSelectedCollectionKey(key);
+            setCollectionTab(key === "__general__" ? "reflections" : initialTab);
+            setCollectionSearch("");
+          };
+
+          const runRediscover = async (e) => {
+            if (e) e.preventDefault();
+            const q = rediscoverQuery.trim();
+            if (!q) return;
+            setRediscoverLoading(true);
+            setRediscoverError(null);
+            setRediscoverSearched(true);
+            setRediscoverEmptyMsg(null);
+            try {
+              const res = await fetch("/api/rediscover", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify({ query: q, localItems: savedNotes }),
+              });
+              const data = await res.json();
+              if (!res.ok) throw new Error(data.error || "Could not search right now.");
+              setRediscoverMatches(Array.isArray(data.matches) ? data.matches : []);
+              setRediscoverMode(data.mode || null);
+              setRediscoverEmptyMsg(data.emptyMessage || null);
+            } catch (err) {
+              setRediscoverError(err.message || "Could not search right now.");
+              setRediscoverMatches([]);
+            } finally {
+              setRediscoverLoading(false);
+            }
+          };
 
           const saveStandaloneReflection = async () => {
             const raw = newReflectionText.trim();
@@ -3899,8 +4695,10 @@ export default function SaarApp() {
             const entry = {
               id: `reflection-${Date.now()}`,
               entry_type: "reflection",
+              book_id: linkedBook ? String(linkedBook.book_id) : null,
               book_title: linkedBook ? linkedBook.title : null,
               book_author: linkedBook && isDisplayableAuthor(linkedBook.author) ? linkedBook.author : null,
+              coverUrl: linkedBook?.coverUrl || null,
               chapter_or_page: null,
               user_text: cleanText,
               created_at: new Date().toISOString(),
@@ -3915,238 +4713,660 @@ export default function SaarApp() {
             setShowNewReflection(false);
           };
 
-          return (
-            <section style={{ ...s.block, paddingBottom: 92 }}>
-              <h1 className="saar-heading" style={{ margin: "0 0 12px" }}>Saved</h1>
+          // --- Dedicated Book Collection / General Reflections View ---
+          if (selectedCollectionKey) {
+            const isGeneral = selectedCollectionKey === "__general__";
+            const col = isGeneral ? null : collectionMap.get(selectedCollectionKey) || null;
+            const colQuotes = isGeneral ? [] : col?.quotes || [];
+            const colReflections = isGeneral ? generalReflections : col?.reflections || [];
+            const qLower = collectionSearch.trim().toLowerCase();
+            const filterFn = (n) =>
+              !qLower ||
+              String(n.user_text || "").toLowerCase().includes(qLower) ||
+              String(n.chapter_or_page || "").toLowerCase().includes(qLower);
+            const shownQuotes = colQuotes.filter(filterFn);
+            const shownReflections = colReflections.filter(filterFn);
+            const activeColTab = isGeneral ? "reflections" : collectionTab;
 
-              {/* Segmented tabs: Quotes | Reflections */}
-              <div
-                role="tablist"
-                aria-label="Saved categories"
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 6,
-                  padding: 4,
-                  borderRadius: 12,
-                  background: MARIGOLD_SOFT,
-                  borderWidth: 1,
-                  borderStyle: "solid",
-                  borderColor: "rgba(154, 91, 14, 0.18)",
-                  marginBottom: 14,
-                }}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={savedTab === "quotes"}
-                  onClick={() => setSavedTab("quotes")}
-                  style={{
-                    minHeight: 38,
-                    borderRadius: 9,
-                    borderWidth: 0,
-                    background: savedTab === "quotes" ? CARD : "transparent",
-                    color: savedTab === "quotes" ? INK : MUTED,
-                    fontSize: 14,
-                    fontWeight: savedTab === "quotes" ? 700 : 500,
-                    cursor: "pointer",
-                    boxShadow: savedTab === "quotes" ? "0 1px 4px rgba(46, 33, 18, 0.08)" : "none",
-                  }}
-                >
-                  Quotes ({quoteItems.length})
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={savedTab === "reflections"}
-                  onClick={() => setSavedTab("reflections")}
-                  style={{
-                    minHeight: 38,
-                    borderRadius: 9,
-                    borderWidth: 0,
-                    background: savedTab === "reflections" ? CARD : "transparent",
-                    color: savedTab === "reflections" ? INK : MUTED,
-                    fontSize: 14,
-                    fontWeight: savedTab === "reflections" ? 700 : 500,
-                    cursor: "pointer",
-                    boxShadow: savedTab === "reflections" ? "0 1px 4px rgba(46, 33, 18, 0.08)" : "none",
-                  }}
-                >
-                  Reflections ({reflectionItems.length})
-                </button>
-              </div>
+            return (
+              <section style={{ ...s.block, paddingBottom: 92 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 14 }}>
+                  <button
+                    type="button"
+                    data-testid="collection-back-btn"
+                    onClick={() => setSelectedCollectionKey(null)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "6px 12px",
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderStyle: "solid",
+                      borderColor: BORDER,
+                      background: CARD,
+                      color: INK,
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    ← Your Reading Collections
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCollectionKey(null);
+                      setTimeout(() => {
+                        document.getElementById("saar-rediscover-input")?.focus();
+                      }, 50);
+                    }}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderStyle: "solid",
+                      borderColor: "rgba(154, 91, 14, 0.28)",
+                      background: MARIGOLD_SOFT,
+                      color: MARIGOLD,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Rediscover
+                  </button>
+                </div>
 
-              {/* Standalone reflection composer on Reflections tab */}
-              {savedTab === "reflections" && (
-                <div style={{ marginBottom: 14 }}>
-                  {!showNewReflection ? (
+                {/* Collection header */}
+                <div style={{ ...s.heroCard, padding: 16, marginBottom: 14, display: "flex", gap: 14, alignItems: "center" }}>
+                  {isGeneral ? (
+                    <div
+                      style={{
+                        width: 58,
+                        height: 82,
+                        borderRadius: 10,
+                        background: MARIGOLD_SOFT,
+                        borderWidth: 1,
+                        borderStyle: "solid",
+                        borderColor: "rgba(154, 91, 14, 0.22)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: 22,
+                        color: MARIGOLD,
+                        flexShrink: 0,
+                      }}
+                    >
+                      ✎
+                    </div>
+                  ) : (
+                    <BookCover
+                      book={{ title: col?.title || "Book", author: col?.author || "", coverUrl: col?.coverUrl || null }}
+                      width={58}
+                      height={84}
+                    />
+                  )}
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <h1 className="saar-heading" style={{ margin: 0, fontSize: 20, lineHeight: 1.25 }}>
+                      {isGeneral ? "General Reflections" : col?.title || "Book Collection"}
+                    </h1>
+                    {!isGeneral && isDisplayableAuthor(col?.author) && (
+                      <p style={{ margin: "3px 0 0", fontSize: 13, color: MUTED }}>{col.author}</p>
+                    )}
+                    <p style={{ margin: "6px 0 0", fontSize: 12.5, color: MARIGOLD, fontWeight: 600 }}>
+                      {isGeneral
+                        ? `${colReflections.length} ${colReflections.length === 1 ? "Reflection" : "Reflections"}`
+                        : `${colQuotes.length} ${colQuotes.length === 1 ? "Quote" : "Quotes"} · ${colReflections.length} ${colReflections.length === 1 ? "Reflection" : "Reflections"}`}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Search within collection */}
+                <input
+                  type="search"
+                  data-testid="collection-search-input"
+                  value={collectionSearch}
+                  onChange={(e) => setCollectionSearch(e.target.value)}
+                  placeholder={isGeneral ? "Search within General Reflections..." : `Search within ${col?.title || "this book"}...`}
+                  style={{ ...s.input, marginBottom: 12, fontSize: 13.5, minHeight: 40 }}
+                />
+
+                {/* Tabs for book collections */}
+                {!isGeneral && (
+                  <div
+                    role="tablist"
+                    aria-label="Collection sections"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: 6,
+                      padding: 4,
+                      borderRadius: 12,
+                      background: MARIGOLD_SOFT,
+                      borderWidth: 1,
+                      borderStyle: "solid",
+                      borderColor: "rgba(154, 91, 14, 0.18)",
+                      marginBottom: 14,
+                    }}
+                  >
                     <button
                       type="button"
-                      onClick={() => setShowNewReflection(true)}
+                      role="tab"
+                      aria-selected={activeColTab === "quotes"}
+                      onClick={() => setCollectionTab("quotes")}
                       style={{
-                        width: "100%",
-                        minHeight: 44,
-                        borderRadius: 12,
-                        borderWidth: 1.5,
-                        borderStyle: "dashed",
-                        borderColor: "rgba(154, 91, 14, 0.35)",
-                        background: CARD,
-                        color: MARIGOLD,
-                        fontSize: 14,
-                        fontWeight: 600,
+                        minHeight: 36,
+                        borderRadius: 9,
+                        borderWidth: 0,
+                        background: activeColTab === "quotes" ? CARD : "transparent",
+                        color: activeColTab === "quotes" ? INK : MUTED,
+                        fontSize: 13.5,
+                        fontWeight: activeColTab === "quotes" ? 700 : 500,
                         cursor: "pointer",
                       }}
                     >
-                      + Add a reflection
+                      Quotes ({shownQuotes.length})
                     </button>
-                  ) : (
-                    <div style={{ ...s.heroCard, padding: 14 }}>
-                      <label htmlFor="saar-new-reflection" style={{ display: "block", fontSize: 14, fontWeight: 700, color: INK }}>
-                        What&apos;s on your mind?
-                      </label>
-                      <p style={{ margin: "2px 0 8px", fontSize: 12, color: MUTED }}>
-                        Your own thought, opinion, question, or realisation.
-                      </p>
-                      <textarea
-                        id="saar-new-reflection"
-                        value={newReflectionText}
-                        onChange={(e) => setNewReflectionText(e.target.value.slice(0, 280))}
-                        placeholder="Write a reflection..."
-                        rows={3}
-                        maxLength={280}
-                        style={{
-                          ...s.input,
-                          width: "100%",
-                          minHeight: 80,
-                          padding: "10px 12px",
-                          fontSize: 14,
-                          lineHeight: 1.45,
-                          resize: "vertical",
-                          fontFamily: "inherit",
-                        }}
-                      />
-                      <select
-                        aria-label="Link to a book (optional)"
-                        value={newReflectionBook}
-                        onChange={(e) => setNewReflectionBook(e.target.value)}
-                        style={{ ...s.input, marginTop: 8, minHeight: 38, padding: "6px 10px", fontSize: 13 }}
-                      >
-                        <option value="">No book (general reflection)</option>
-                        {shelf.map((b) => (
-                          <option key={b.book_id} value={b.book_id}>{b.title}</option>
-                        ))}
-                      </select>
-                      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowNewReflection(false);
-                            setNewReflectionText("");
-                            setNewReflectionBook("");
-                          }}
-                          style={{ ...s.backBtn, minHeight: 40, padding: "0 14px", fontSize: 13 }}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!newReflectionText.trim()}
-                          onClick={saveStandaloneReflection}
-                          style={{
-                            ...s.primaryBtn,
-                            flex: 1,
-                            minHeight: 40,
-                            fontSize: 14,
-                            background: newReflectionText.trim() ? MARIGOLD : "#cbbba5",
-                            cursor: newReflectionText.trim() ? "pointer" : "not-allowed",
-                          }}
-                        >
-                          Save reflection
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeColTab === "reflections"}
+                      onClick={() => setCollectionTab("reflections")}
+                      style={{
+                        minHeight: 36,
+                        borderRadius: 9,
+                        borderWidth: 0,
+                        background: activeColTab === "reflections" ? CARD : "transparent",
+                        color: activeColTab === "reflections" ? INK : MUTED,
+                        fontSize: 13.5,
+                        fontWeight: activeColTab === "reflections" ? 700 : 500,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Reflections ({shownReflections.length})
+                    </button>
+                  </div>
+                )}
 
-              {savedLoading ? (
-                <div style={s.otherCard}>
-                  <p style={{ margin: 0, fontSize: 14, color: MUTED }}>Loading your saved items...</p>
-                </div>
-              ) : activeItems.length === 0 ? (
-                <div style={s.heroCard}>
-                  <p style={{ margin: 0, fontSize: 15, color: MUTED, lineHeight: 1.5 }}>
-                    {savedTab === "quotes"
-                      ? "No quotes saved yet. Save exact lines from a book along with its title, author, and page number."
-                      : "No reflections yet. Share what stayed with you after reading—or add a thought anytime above."}
-                  </p>
-                </div>
-              ) : (
-                <div style={{ display: "grid", gap: 12 }}>
-                  {activeItems.map((n) =>
-                    savedTab === "quotes" ? (
-                      <article key={n.id} style={s.otherCard}>
-                        <p
-                          style={{
-                            margin: 0,
-                            fontFamily: "var(--font-lora), Georgia, serif",
-                            fontStyle: "italic",
-                            fontSize: 15,
-                            lineHeight: 1.55,
-                            color: INK,
-                          }}
-                        >
-                          &ldquo;{n.user_text}&rdquo;
-                        </p>
-                        <p style={{ margin: "10px 0 0", fontSize: 12, color: MARIGOLD, fontWeight: 600 }}>
-                          {n.book_title || "Book"}
-                          {isDisplayableAuthor(n.book_author) ? ` · ${n.book_author}` : ""}
-                          {n.chapter_or_page ? ` · ${n.chapter_or_page}` : ""}
-                        </p>
-                      </article>
-                    ) : (
+                {activeColTab === "quotes" ? (
+                  shownQuotes.length === 0 ? (
+                    <div style={s.otherCard}>
+                      <p style={{ margin: 0, fontSize: 14, color: MUTED }}>
+                        {qLower ? "No matching quotes in this book." : "No quotes saved from this book yet."}
+                      </p>
+                    </div>
+                  ) : (
+                    <div style={{ display: "grid", gap: 10 }}>
+                      {shownQuotes.map((n) => (
+                        <article key={n.id} style={s.otherCard}>
+                          <p
+                            style={{
+                              margin: 0,
+                              fontFamily: "var(--font-lora), Georgia, serif",
+                              fontStyle: "italic",
+                              fontSize: 15,
+                              lineHeight: 1.55,
+                              color: INK,
+                            }}
+                          >
+                            &ldquo;{n.user_text}&rdquo;
+                          </p>
+                          <p style={{ margin: "8px 0 0", fontSize: 12, color: MUTED }}>
+                            {[n.chapter_or_page, formatSavedDate(n.created_at)].filter(Boolean).join(" · ")}
+                          </p>
+                        </article>
+                      ))}
+                    </div>
+                  )
+                ) : shownReflections.length === 0 ? (
+                  <div style={s.otherCard}>
+                    <p style={{ margin: 0, fontSize: 14, color: MUTED }}>
+                      {qLower ? "No matching reflections found." : "No reflections saved here yet."}
+                    </p>
+                  </div>
+                ) : (
+                  <div style={{ display: "grid", gap: 10 }}>
+                    {shownReflections.map((n) => (
                       <article key={n.id} style={s.otherCard}>
                         <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: INK }}>
                           {n.user_text}
                         </p>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                          {n.book_title ? (
-                            <span
-                              style={{
-                                padding: "3px 9px",
-                                borderRadius: 999,
-                                background: MARIGOLD_SOFT,
-                                color: MARIGOLD,
-                                fontSize: 11,
-                                fontWeight: 600,
-                              }}
-                            >
-                              {n.book_title}
-                              {n.chapter_or_page ? ` · ${n.chapter_or_page}` : ""}
-                            </span>
-                          ) : (
-                            <span
-                              style={{
-                                padding: "3px 9px",
-                                borderRadius: 999,
-                                background: PAPER,
-                                borderWidth: 1,
-                                borderStyle: "solid",
-                                borderColor: BORDER,
-                                color: MUTED,
-                                fontSize: 11,
-                                fontWeight: 500,
-                              }}
-                            >
-                              Personal reflection
-                            </span>
-                          )}
-                        </div>
+                        <p style={{ margin: "8px 0 0", fontSize: 12, color: MUTED }}>
+                          {[n.chapter_or_page, formatSavedDate(n.created_at)].filter(Boolean).join(" · ")}
+                        </p>
                       </article>
-                    )
-                  )}
-                </div>
-              )}
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          }
+
+          // Group Rediscover matches by book_id / legacy title / General Reflections
+          const groupedMatches = [];
+          const matchGroupIdx = new Map();
+          for (const m of rediscoverMatches) {
+            const key = getCollectionKey(m);
+            if (!matchGroupIdx.has(key)) {
+              const shelfBook = lookupShelfBook(key, m.book_title);
+              matchGroupIdx.set(key, groupedMatches.length);
+              groupedMatches.push({
+                key,
+                isGeneral: key === "__general__",
+                title: key === "__general__" ? "General Reflections" : m.book_title || shelfBook?.title || "Untitled Book",
+                author: key === "__general__" ? null : m.book_author || shelfBook?.author || null,
+                coverUrl: key === "__general__" ? null : m.coverUrl || shelfBook?.coverUrl || null,
+                items: [],
+              });
+            }
+            groupedMatches[matchGroupIdx.get(key)].items.push(m);
+          }
+
+          return (
+            <section style={{ ...s.block, paddingBottom: 92 }}>
+              <h1 className="saar-heading" style={{ margin: "0 0 12px" }}>Saved</h1>
+
+              {/* FEATURE 1: Rediscover — AI Semantic Search */}
+              <div
+                data-testid="rediscover-section"
+                style={{
+                  ...s.heroCard,
+                  padding: 16,
+                  marginBottom: 18,
+                  borderWidth: 1,
+                  borderStyle: "solid",
+                  borderColor: "rgba(154, 91, 14, 0.24)",
+                }}
+              >
+                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: INK }}>
+                  Rediscover a thought
+                </h2>
+                <p style={{ margin: "4px 0 10px", fontSize: 13, color: MUTED, lineHeight: 1.45 }}>
+                  You don&apos;t have to remember the exact words. Just describe what you remember.
+                </p>
+                <form onSubmit={runRediscover} style={{ display: "flex", gap: 8 }}>
+                  <input
+                    id="saar-rediscover-input"
+                    data-testid="rediscover-input"
+                    type="text"
+                    value={rediscoverQuery}
+                    onChange={(e) => setRediscoverQuery(e.target.value)}
+                    placeholder="I'm looking for a quote about loneliness that I saved..."
+                    style={{ ...s.input, flex: 1, minHeight: 42, fontSize: 13.5 }}
+                  />
+                  <button
+                    type="submit"
+                    data-testid="rediscover-submit"
+                    disabled={rediscoverLoading || !rediscoverQuery.trim()}
+                    style={{
+                      ...s.primaryBtn,
+                      width: "auto",
+                      minHeight: 42,
+                      padding: "0 16px",
+                      fontSize: 13.5,
+                      flexShrink: 0,
+                      background: rediscoverQuery.trim() ? MARIGOLD : "#cbbba5",
+                      cursor: rediscoverQuery.trim() && !rediscoverLoading ? "pointer" : "not-allowed",
+                    }}
+                  >
+                    {rediscoverLoading ? "Searching..." : "Search"}
+                  </button>
+                </form>
+
+                {rediscoverError && (
+                  <p style={{ margin: "10px 0 0", fontSize: 13, color: "#9c2f2f" }}>{rediscoverError}</p>
+                )}
+
+                {rediscoverSearched && !rediscoverLoading && !rediscoverError && (
+                  <div style={{ marginTop: 12 }}>
+                    {groupedMatches.length === 0 ? (
+                      <p style={{ margin: 0, fontSize: 13.5, color: MUTED, lineHeight: 1.5 }}>
+                        {rediscoverEmptyMsg || "I couldn't find a close match in your saved quotes and reflections."}
+                      </p>
+                    ) : (
+                      <div style={{ display: "grid", gap: 10 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                          <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>
+                            {rediscoverMatches.length} {rediscoverMatches.length === 1 ? "match" : "matches"} found
+                            {rediscoverMode === "keyword_fallback" ? " (keyword match)" : ""}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRediscoverSearched(false);
+                              setRediscoverMatches([]);
+                              setRediscoverQuery("");
+                              setRediscoverEmptyMsg(null);
+                            }}
+                            style={{ background: "none", borderWidth: 0, color: MARIGOLD, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                          >
+                            Clear
+                          </button>
+                        </div>
+                        {groupedMatches.map((grp) => (
+                          <div
+                            key={grp.key}
+                            style={{
+                              padding: 12,
+                              borderRadius: 12,
+                              background: PAPER,
+                              borderWidth: 1,
+                              borderStyle: "solid",
+                              borderColor: BORDER,
+                            }}
+                          >
+                            {/* Clickable book cover & title header -> opens that collection */}
+                            <button
+                              type="button"
+                              onClick={() => openCollection(grp.key, grp.isGeneral ? "reflections" : grp.items[0]?.entry_type === "reflection" ? "reflections" : "quotes")}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 10,
+                                width: "100%",
+                                textAlign: "left",
+                                background: "none",
+                                borderWidth: 0,
+                                padding: 0,
+                                marginBottom: 10,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {grp.isGeneral ? (
+                                <div
+                                  style={{
+                                    width: 34,
+                                    height: 46,
+                                    borderRadius: 6,
+                                    background: MARIGOLD_SOFT,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    fontSize: 15,
+                                    color: MARIGOLD,
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  ✎
+                                </div>
+                              ) : (
+                                <BookCover
+                                  book={{ title: grp.title, author: grp.author || "", coverUrl: grp.coverUrl }}
+                                  width={34}
+                                  height={48}
+                                />
+                              )}
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <p style={{ margin: 0, fontSize: 13.5, fontWeight: 700, color: INK }}>{grp.title}</p>
+                                {isDisplayableAuthor(grp.author) && (
+                                  <p style={{ margin: "1px 0 0", fontSize: 12, color: MUTED }}>{grp.author}</p>
+                                )}
+                              </div>
+                              <span style={{ fontSize: 12, color: MARIGOLD, fontWeight: 600, flexShrink: 0 }}>Open →</span>
+                            </button>
+
+                            <div style={{ display: "grid", gap: 8 }}>
+                              {grp.items.map((m) => (
+                                <article
+                                  key={m.id}
+                                  style={{
+                                    padding: "10px 12px",
+                                    borderRadius: 10,
+                                    background: CARD,
+                                    borderWidth: 1,
+                                    borderStyle: "solid",
+                                    borderColor: BORDER,
+                                  }}
+                                >
+                                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
+                                    <span
+                                      style={{
+                                        padding: "2px 8px",
+                                        borderRadius: 999,
+                                        background: MARIGOLD_SOFT,
+                                        color: MARIGOLD,
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {m.entry_type === "reflection" ? "Reflection" : "Quote"}
+                                    </span>
+                                    <span
+                                      style={{
+                                        padding: "2px 8px",
+                                        borderRadius: 999,
+                                        background: m.relevance === "Strong match" ? "rgba(63, 125, 78, 0.12)" : PAPER,
+                                        color: m.relevance === "Strong match" ? "#2f6b3e" : MUTED,
+                                        fontSize: 11,
+                                        fontWeight: 600,
+                                      }}
+                                    >
+                                      {m.relevance}
+                                    </span>
+                                  </div>
+                                  <p
+                                    style={{
+                                      margin: 0,
+                                      fontFamily: m.entry_type === "quote" ? "var(--font-lora), Georgia, serif" : "inherit",
+                                      fontStyle: m.entry_type === "quote" ? "italic" : "normal",
+                                      fontSize: 14,
+                                      lineHeight: 1.5,
+                                      color: INK,
+                                    }}
+                                  >
+                                    {m.entry_type === "quote" ? `\u201C${m.user_text}\u201D` : m.user_text}
+                                  </p>
+                                  {(m.chapter_or_page || m.created_at) && (
+                                    <p style={{ margin: "6px 0 0", fontSize: 11.5, color: MUTED }}>
+                                      {[m.chapter_or_page, formatSavedDate(m.created_at)].filter(Boolean).join(" · ")}
+                                    </p>
+                                  )}
+                                </article>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* FEATURE 2: Your Reading Collections */}
+              <div data-testid="reading-collections-section" style={{ marginBottom: 20 }}>
+                <h2 style={{ margin: "0 0 10px", fontSize: 16, fontWeight: 700, color: INK }}>
+                  Your Reading Collections
+                </h2>
+                {savedLoading ? (
+                  <div style={s.otherCard}>
+                    <p style={{ margin: 0, fontSize: 14, color: MUTED }}>Loading your collections...</p>
+                  </div>
+                ) : bookCollections.length === 0 && generalReflections.length === 0 ? (
+                  <div style={s.otherCard}>
+                    <p style={{ margin: 0, fontSize: 13.5, color: MUTED, lineHeight: 1.5 }}>
+                      Save a quote or reflection from any book and it will appear here automatically.
+                    </p>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
+                      gap: 10,
+                    }}
+                  >
+                    {bookCollections.map((col) => (
+                      <button
+                        key={col.key}
+                        type="button"
+                        data-testid={`collection-card-${col.key}`}
+                        onClick={() => openCollection(col.key, col.quotes.length > 0 ? "quotes" : "reflections")}
+                        style={{
+                          ...s.otherCard,
+                          padding: 12,
+                          textAlign: "left",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <BookCover
+                          book={{ title: col.title, author: col.author || "", coverUrl: col.coverUrl }}
+                          width={56}
+                          height={82}
+                        />
+                        <div>
+                          <p style={{ margin: 0, fontSize: 13.5, fontWeight: 700, color: INK, lineHeight: 1.3 }}>
+                            {col.title}
+                          </p>
+                          {isDisplayableAuthor(col.author) && (
+                            <p style={{ margin: "2px 0 0", fontSize: 11.5, color: MUTED }}>{col.author}</p>
+                          )}
+                          <p style={{ margin: "6px 0 0", fontSize: 11.5, color: MARIGOLD, fontWeight: 600 }}>
+                            {col.quotes.length} {col.quotes.length === 1 ? "Quote" : "Quotes"} · {col.reflections.length} {col.reflections.length === 1 ? "Reflection" : "Reflections"}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                    {generalReflections.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="collection-card-general"
+                        onClick={() => openCollection("__general__", "reflections")}
+                        style={{
+                          ...s.otherCard,
+                          padding: 12,
+                          textAlign: "left",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: 56,
+                            height: 82,
+                            borderRadius: 10,
+                            background: MARIGOLD_SOFT,
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: "rgba(154, 91, 14, 0.22)",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontSize: 22,
+                            color: MARIGOLD,
+                          }}
+                        >
+                          ✎
+                        </div>
+                        <div>
+                          <p style={{ margin: 0, fontSize: 13.5, fontWeight: 700, color: INK, lineHeight: 1.3 }}>
+                            General Reflections
+                          </p>
+                          <p style={{ margin: "6px 0 0", fontSize: 11.5, color: MARIGOLD, fontWeight: 600 }}>
+                            {generalReflections.length} {generalReflections.length === 1 ? "Reflection" : "Reflections"}
+                          </p>
+                        </div>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Standalone reflection composer (quotes & reflections live inside their book collections) */}
+              <div style={{ marginBottom: 14 }}>
+                {!showNewReflection ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewReflection(true)}
+                    style={{
+                      width: "100%",
+                      minHeight: 44,
+                      borderRadius: 12,
+                      borderWidth: 1.5,
+                      borderStyle: "dashed",
+                      borderColor: "rgba(154, 91, 14, 0.35)",
+                      background: CARD,
+                      color: MARIGOLD,
+                      fontSize: 14,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    + Add a reflection
+                  </button>
+                ) : (
+                  <div style={{ ...s.heroCard, padding: 14 }}>
+                    <label htmlFor="saar-new-reflection" style={{ display: "block", fontSize: 14, fontWeight: 700, color: INK }}>
+                      What&apos;s on your mind?
+                    </label>
+                    <p style={{ margin: "2px 0 8px", fontSize: 12, color: MUTED }}>
+                      Your own thought, opinion, question, or realisation.
+                    </p>
+                    <textarea
+                      id="saar-new-reflection"
+                      value={newReflectionText}
+                      onChange={(e) => setNewReflectionText(e.target.value.slice(0, 280))}
+                      placeholder="Write a reflection..."
+                      rows={3}
+                      maxLength={280}
+                      style={{
+                        ...s.input,
+                        width: "100%",
+                        minHeight: 80,
+                        padding: "10px 12px",
+                        fontSize: 14,
+                        lineHeight: 1.45,
+                        resize: "vertical",
+                        fontFamily: "inherit",
+                      }}
+                    />
+                    <select
+                      aria-label="Link to a book (optional)"
+                      value={newReflectionBook}
+                      onChange={(e) => setNewReflectionBook(e.target.value)}
+                      style={{ ...s.input, marginTop: 8, minHeight: 38, padding: "6px 10px", fontSize: 13 }}
+                    >
+                      <option value="">No book (general reflection)</option>
+                      {shelf.map((b) => (
+                        <option key={b.book_id} value={b.book_id}>{b.title}</option>
+                      ))}
+                    </select>
+                    <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowNewReflection(false);
+                          setNewReflectionText("");
+                          setNewReflectionBook("");
+                        }}
+                        style={{ ...s.backBtn, minHeight: 40, padding: "0 14px", fontSize: 13 }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!newReflectionText.trim()}
+                        onClick={saveStandaloneReflection}
+                        style={{
+                          ...s.primaryBtn,
+                          flex: 1,
+                          minHeight: 40,
+                          fontSize: 14,
+                          background: newReflectionText.trim() ? MARIGOLD : "#cbbba5",
+                          cursor: newReflectionText.trim() ? "pointer" : "not-allowed",
+                        }}
+                      >
+                        Save reflection
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </section>
           );
         })()}
@@ -4734,9 +5954,60 @@ export default function SaarApp() {
                           {wantLabel || q3Other.trim() || "Not set yet"}
                         </span>
                       </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                        <span style={{ fontSize: 12.5, color: MUTED }}>Book language</span>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: INK, textAlign: "right" }}>
+                          {hindiPilotEligible && recLang === "hi" ? "हिन्दी (Hindi)" : "English"}
+                        </span>
+                      </div>
                     </div>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                      {/* Book language */}
+                      <div>
+                        <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: MUTED }}>
+                          What language do you prefer reading books in?
+                        </p>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {(hindiPilotEligible
+                            ? [
+                                { value: "en", label: "English" },
+                                { value: "hi", label: "हिन्दी (Hindi)" },
+                              ]
+                            : [{ value: "en", label: "English" }]
+                          ).map((opt) => {
+                            const effectiveLang = hindiPilotEligible ? recLang : "en";
+                            const selected = effectiveLang === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                data-testid={`profile-book-lang-${opt.value}`}
+                                aria-pressed={selected}
+                                onClick={() => persistBookLang(opt.value)}
+                                style={{
+                                  padding: "6px 12px",
+                                  borderRadius: 999,
+                                  borderWidth: 1,
+                                  borderStyle: "solid",
+                                  borderColor: selected ? MARIGOLD : BORDER,
+                                  background: selected ? MARIGOLD_SOFT : PAPER,
+                                  color: selected ? MARIGOLD : INK,
+                                  fontSize: 12,
+                                  fontWeight: selected ? 700 : 500,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p style={{ margin: "6px 0 0", fontSize: 11.5, color: MUTED }}>
+                          You can change this preference anytime.
+                        </p>
+                      </div>
+
                       {/* Favourite genres */}
                       <div>
                         <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: MUTED }}>
@@ -5272,7 +6543,7 @@ export default function SaarApp() {
                 {
                   value: "fiction",
                   label: "Fiction (novels, fantasy, mystery, romance)",
-                  genres: ["light_fiction", "thriller", "short_stories", "mythology_epic", "historical_fiction", "fantasy_scifi", "romance", "dystopian", "horror", "action_adventure", "magical_realism", "literary_fiction", "poetry_drama", "graphic_novels_manga", "political_satire"],
+                  genres: ["light_fiction", "thriller", "short_stories", "mythology_epic", "historical_fiction", "fantasy_scifi", "romance", "dystopian", "horror", "action_adventure", "magical_realism", "literary_fiction", "poetry_drama", "graphic_novels_manga", "political_satire", "hindi_classics"],
                 },
                 {
                   value: "non_fiction",
@@ -5739,6 +7010,8 @@ export default function SaarApp() {
                     setFollowupDraft("");
                     setPushbackDraft("");
                     setShowIfStuckTip(false);
+                    setShowReflection(false);
+                    setReflectionSaved(false);
                     const basePages = estimatePagesFromMinutes(activeMinutes);
                     setCoachLoading(true);
                     setCoachResult(null);
@@ -5938,6 +7211,13 @@ export default function SaarApp() {
 
         {/* RESTART RESULT — Notion/Google/Sarvam-crafted Your reading goal screen */}
         {screen === "restart_done" && (() => {
+          const todayIst = getIstDateString();
+          const restartDoneToday = isBookDoneToday({
+            bookId: restartSavedBookId,
+            todayIst,
+            shelf,
+            localDoneMap: restartDoneByBook,
+          });
           const goalMins = Number(restartTimeToday) || 5;
           const hasPageTarget =
             coachResult?.target_pages !== null &&
@@ -6117,7 +7397,7 @@ export default function SaarApp() {
                           <circle cx="12" cy="12" r="1.5" fill={MARIGOLD} />
                         </svg>
                         <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: MARIGOLD }}>
-                          Today&apos;s challenge
+                          Today&apos;s goal
                         </span>
                       </div>
                       <span
@@ -6136,7 +7416,7 @@ export default function SaarApp() {
                         }}
                       >
                         {goalPages !== null
-                          ? `${donePages} / ${goalPages} est. ${goalPages === 1 ? "page" : "pages"}`
+                          ? `${donePages} / ${goalPages} ${goalPages === 1 ? "page" : "pages"}`
                           : `${doneMins} / ${goalMins} min`}
                       </span>
                     </div>
@@ -6150,9 +7430,12 @@ export default function SaarApp() {
                           color: INK,
                           lineHeight: 1.05,
                           letterSpacing: "-0.02em",
+                          fontVariantNumeric: "tabular-nums",
                         }}
                       >
-                        {goalMins} {goalMins === 1 ? "minute" : "minutes"}
+                        {goalPages !== null
+                          ? `${goalPages} ${goalPages === 1 ? "page" : "pages"}`
+                          : `${goalMins} ${goalMins === 1 ? "minute" : "minutes"}`}
                       </span>
                       {goalPages !== null && (
                         <span
@@ -6169,9 +7452,10 @@ export default function SaarApp() {
                             color: MUTED,
                             fontSize: 12.5,
                             fontWeight: 600,
+                            fontVariantNumeric: "tabular-nums",
                           }}
                         >
-                          <span>Estimated target: Around {goalPages} {goalPages === 1 ? "page" : "pages"}</span>
+                          <span>Approximately {goalMins} {goalMins === 1 ? "minute" : "minutes"}</span>
                         </span>
                       )}
                       {isTailoredPace && (
@@ -6190,12 +7474,6 @@ export default function SaarApp() {
                       )}
                     </div>
 
-                    {goalPages !== null && (
-                      <p style={{ margin: "6px 0 0", fontSize: 12.5, color: MUTED, lineHeight: 1.4 }}>
-                        Read at your own pace. You don&apos;t have to reach exactly {goalPages} {goalPages === 1 ? "page" : "pages"} to make progress.
-                      </p>
-                    )}
-
                     <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.48, color: INK }}>
                       {coachResult.do_this || "Take it slowly — pause whenever you need a break."}
                     </p>
@@ -6204,21 +7482,38 @@ export default function SaarApp() {
                       <div
                         style={{
                           marginTop: 12,
-                          padding: "10px 12px",
+                          padding: "11px 12px",
                           borderRadius: 12,
-                          background: "rgba(255, 253, 248, 0.85)",
+                          background: "rgba(255, 253, 248, 0.88)",
                           borderWidth: 1,
                           borderStyle: "solid",
                           borderColor: "rgba(154, 91, 14, 0.18)",
                         }}
                       >
-                        <p style={{ margin: 0, fontSize: 11.5, fontWeight: 700, color: MARIGOLD, letterSpacing: "0.02em" }}>
-                          A little help for today
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: MARIGOLD, letterSpacing: "0.01em" }}>
+                            A little help for today
+                          </p>
+                          <span
+                            style={{
+                              padding: "2px 7px",
+                              borderRadius: 999,
+                              background: MARIGOLD_SOFT,
+                              color: MARIGOLD,
+                              fontSize: 10.5,
+                              fontWeight: 600,
+                            }}
+                          >
+                            Optional
+                          </span>
+                        </div>
+                        <p style={{ margin: "3px 0 0", fontSize: 11.5, color: MUTED, lineHeight: 1.35 }}>
+                          A small suggestion based on what you shared.
                         </p>
-                        <p style={{ margin: "4px 0 0", fontSize: 13, lineHeight: 1.45, color: INK }}>
+                        <p style={{ margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.45, color: INK }}>
                           {coachResult.if_stuck}
                         </p>
-                        <p style={{ margin: "5px 0 0", fontSize: 11.5, color: MUTED, lineHeight: 1.35 }}>
+                        <p style={{ margin: "6px 0 0", fontSize: 11.5, color: MUTED, lineHeight: 1.35 }}>
                           Skip this suggestion if it doesn&apos;t fit your day.
                         </p>
                       </div>
@@ -6328,7 +7623,10 @@ export default function SaarApp() {
                           setDaysReadThisWeek(nextWeekDays);
                           setTotalDaysRead(nextChips);
                         }
-                        setRestartDoneToday(true);
+                        const doneKey = getBookCompletionKey(localId, getIstDateString());
+                        if (doneKey) {
+                          setRestartDoneByBook((prev) => ({ ...prev, [doneKey]: true }));
+                        }
                         setCelebrationCard({
                           title: range.isLastChunk ? "You finished a book!" : "Today's reading done!",
                           subtitle: range.isLastChunk ? "Added to your jar." : "Nice work showing up today.",
@@ -6354,7 +7652,10 @@ export default function SaarApp() {
                           await saveBookToShelf(savedId, "completed");
                         }
                         await refreshShelf();
-                        setRestartDoneToday(true);
+                        const doneKey = getBookCompletionKey(savedId, getIstDateString());
+                        if (doneKey) {
+                          setRestartDoneByBook((prev) => ({ ...prev, [doneKey]: true }));
+                        }
                         setCelebrationCard({
                           title: range.isLastChunk ? "You finished a book!" : "Today's reading done!",
                           subtitle: range.isLastChunk ? "Added to your jar." : "Nice work showing up today.",
@@ -6691,11 +7992,30 @@ export default function SaarApp() {
                         color: INK,
                       }}
                     >
-                      Stuck on a word or tricky line? Paste or type it below and I&apos;ll explain it simply — in English or Hindi.
+                      Stuck on a word, tricky line, or page? Paste, type it below, or tap the camera to snap a photo — I&apos;ll explain it simply in English, Hindi, or Kannada.
                     </div>
 
                     {askMessages.length === 0 && (
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
+                        <button
+                          type="button"
+                          disabled={askPhotoLoading || explainLoading}
+                          onClick={() => askPhotoInputRef.current?.click()}
+                          style={{
+                            padding: "6px 11px",
+                            borderRadius: 999,
+                            borderWidth: 1,
+                            borderStyle: "solid",
+                            borderColor: "rgba(154, 91, 14, 0.35)",
+                            background: CARD,
+                            color: MARIGOLD,
+                            fontSize: 12,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Snap a photo
+                        </button>
                         {["What does \"pivot\" mean?", "Break down a tough sentence"].map((sample) => (
                           <button
                             key={sample}
@@ -6743,71 +8063,197 @@ export default function SaarApp() {
                           key={msg.id}
                           style={{
                             alignSelf: "flex-start",
-                            maxWidth: "90%",
+                            maxWidth: "92%",
                             padding: "11px 13px",
                             borderRadius: "14px 14px 14px 4px",
                             background: CARD,
                             borderWidth: 1,
                             borderStyle: "solid",
                             borderColor: BORDER,
-                            fontSize: 14,
+                            fontSize: 13.5,
                             lineHeight: 1.5,
                             color: INK,
                             boxShadow: "0 2px 6px rgba(46, 33, 18, 0.04)",
                           }}
                         >
-                          <p style={{ margin: 0 }}>
-                            <strong style={{ color: MARIGOLD }}>
-                              {msg.mode === "word" ? "Meaning:" : "Simple meaning:"}
-                            </strong>{" "}
-                            {msg.text}
-                          </p>
-                          {msg.mode === "word" && msg.example && (
-                            <p style={{ margin: "7px 0 0", fontSize: 13, color: MUTED }}>
-                              <strong>Example:</strong> {msg.example}
-                            </p>
-                          )}
-                          {msg.showHindi && msg.hindi && (
-                            <p
-                              style={{
-                                margin: "9px 0 0",
-                                paddingTop: 9,
-                                borderTopWidth: 1,
-                                borderTopStyle: "solid",
-                                borderTopColor: BORDER,
-                                fontSize: 13.5,
-                                color: INK,
-                              }}
-                            >
-                              {msg.hindi}
-                            </p>
-                          )}
-                          {msg.hindi && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAskMessages((prev) =>
-                                  prev.map((m) =>
-                                    m.id === msg.id ? { ...m, showHindi: !m.showHindi } : m
-                                  )
-                                )
-                              }
-                              style={{
-                                marginTop: 9,
-                                padding: "4px 10px",
-                                borderRadius: 999,
-                                borderWidth: 1,
-                                borderStyle: "solid",
-                                borderColor: "rgba(154, 91, 14, 0.3)",
-                                background: MARIGOLD_SOFT,
-                                color: MARIGOLD,
-                                fontSize: 11.5,
-                                fontWeight: 700,
-                                cursor: "pointer",
-                              }}
-                            >
-                              {msg.showHindi ? "Hide Hindi" : "Show in Hindi"}
-                            </button>
+                          {msg.intent === "goal_help" && msg.goalData ? (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                              <p style={{ margin: 0, fontSize: 11.5, fontWeight: 700, color: MARIGOLD }}>
+                                Reading goal suggestion
+                                {msg.goalData.target_pages ? ` · ${msg.goalData.target_pages} pages` : ""}
+                              </p>
+                              <p style={{ margin: 0 }}>{msg.goalData.do_this}</p>
+                              {msg.goalData.if_stuck && (
+                                <p style={{ margin: 0, fontSize: 12.5, color: MUTED, paddingTop: 6, borderTop: `1px solid ${BORDER}` }}>
+                                  <strong style={{ color: MARIGOLD }}>A little help:</strong> {msg.goalData.if_stuck}
+                                </p>
+                              )}
+                            </div>
+                          ) : msg.intent === "recommend" ? (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                              <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: MARIGOLD }}>
+                                {msg.picks?.length ? "Books you might enjoy" : "No close match found yet"}
+                              </p>
+                              {msg.followUp && (
+                                <p style={{ margin: 0, fontSize: 12.5, color: MUTED }}>{msg.followUp}</p>
+                              )}
+                              {(msg.picks || []).slice(0, 3).map((b) => {
+                                const alreadySaved = Boolean(b.id && isOnShelf(b.id));
+                                const isSaving = Boolean(b.id && savingId === b.id);
+                                return (
+                                  <div
+                                    key={b.id || b.title}
+                                    style={{
+                                      display: "flex",
+                                      flexDirection: "column",
+                                      gap: 7,
+                                      padding: 8,
+                                      borderRadius: 10,
+                                      background: PAPER,
+                                      border: `1px solid ${BORDER}`,
+                                    }}
+                                  >
+                                    <div style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
+                                      <BookCover book={b} width={38} height={54} />
+                                      <div style={{ flex: 1, minWidth: 0 }}>
+                                        <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: INK }}>{b.title}</p>
+                                        <p style={{ margin: "2px 0 0", fontSize: 11.5, color: MUTED }}>
+                                          {b.author}{b.page_count ? ` · ${b.page_count}p` : ""}
+                                        </p>
+                                        {b.reason && (
+                                          <p style={{ margin: "4px 0 0", fontSize: 12, color: INK, lineHeight: 1.4 }}>{b.reason}</p>
+                                        )}
+                                      </div>
+                                    </div>
+                                    {b.id && (
+                                      <button
+                                        type="button"
+                                        disabled={alreadySaved || isSaving}
+                                        onClick={() => handleAddToShelfInChat(b)}
+                                        style={{
+                                          width: "100%",
+                                          minHeight: 34,
+                                          padding: "0 10px",
+                                          borderRadius: 9,
+                                          borderWidth: 1,
+                                          borderStyle: "solid",
+                                          borderColor: alreadySaved ? "rgba(59, 89, 70, 0.35)" : "rgba(154, 91, 14, 0.35)",
+                                          background: alreadySaved ? "rgba(59, 89, 70, 0.1)" : MARIGOLD_SOFT,
+                                          color: alreadySaved ? SAGE : MARIGOLD,
+                                          fontSize: 12,
+                                          fontWeight: 700,
+                                          cursor: alreadySaved || isSaving ? "default" : "pointer",
+                                        }}
+                                      >
+                                        {alreadySaved ? "Saved to shelf ✓" : isSaving ? "Saving..." : "Add to shelf"}
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : msg.intent === "clarify" || msg.intent === "general_reading" ? (
+                            <p style={{ margin: 0 }}>{msg.text}</p>
+                          ) : (
+                            <>
+                              <p style={{ margin: 0 }}>
+                                <strong style={{ color: MARIGOLD }}>
+                                  {msg.mode === "word" ? "Meaning:" : "Simple meaning:"}
+                                </strong>{" "}
+                                {msg.text}
+                              </p>
+                              {msg.mode === "word" && msg.example && (
+                                <p style={{ margin: "7px 0 0", fontSize: 13, color: MUTED }}>
+                                  <strong>Example:</strong> {msg.example}
+                                </p>
+                              )}
+                              {msg.showHindi && msg.hindi && (
+                                <p
+                                  style={{
+                                    margin: "9px 0 0",
+                                    paddingTop: 9,
+                                    borderTopWidth: 1,
+                                    borderTopStyle: "solid",
+                                    borderTopColor: BORDER,
+                                    fontSize: 13.5,
+                                    color: INK,
+                                  }}
+                                >
+                                  {msg.hindi}
+                                </p>
+                              )}
+                              {msg.showKannada && msg.kannada && (
+                                <p
+                                  style={{
+                                    margin: "9px 0 0",
+                                    paddingTop: 9,
+                                    borderTopWidth: 1,
+                                    borderTopStyle: "solid",
+                                    borderTopColor: BORDER,
+                                    fontSize: 13.5,
+                                    color: INK,
+                                  }}
+                                >
+                                  {msg.kannada}
+                                </p>
+                              )}
+                              {(msg.hindi || msg.kannada) && (
+                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 9 }}>
+                                  {msg.hindi && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setAskMessages((prev) =>
+                                          prev.map((m) =>
+                                            m.id === msg.id ? { ...m, showHindi: !m.showHindi } : m
+                                          )
+                                        )
+                                      }
+                                      style={{
+                                        padding: "4px 10px",
+                                        borderRadius: 999,
+                                        borderWidth: 1,
+                                        borderStyle: "solid",
+                                        borderColor: "rgba(154, 91, 14, 0.3)",
+                                        background: MARIGOLD_SOFT,
+                                        color: MARIGOLD,
+                                        fontSize: 11.5,
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      {msg.showHindi ? "Hide Hindi" : "Show in Hindi"}
+                                    </button>
+                                  )}
+                                  {msg.kannada && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setAskMessages((prev) =>
+                                          prev.map((m) =>
+                                            m.id === msg.id ? { ...m, showKannada: !m.showKannada } : m
+                                          )
+                                        )
+                                      }
+                                      style={{
+                                        padding: "4px 10px",
+                                        borderRadius: 999,
+                                        borderWidth: 1,
+                                        borderStyle: "solid",
+                                        borderColor: "rgba(154, 91, 14, 0.3)",
+                                        background: MARIGOLD_SOFT,
+                                        color: MARIGOLD,
+                                        fontSize: 11.5,
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      {msg.showKannada ? "Hide Kannada" : "Show in Kannada"}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </>
                           )}
                         </div>
                       )
@@ -6855,7 +8301,11 @@ export default function SaarApp() {
                       accept="image/*"
                       capture="environment"
                       style={{ display: "none" }}
-                      onChange={(e) => handleAskPhotoUpload(e.target.files?.[0])}
+                      onChange={(e) => {
+                        const picked = e.target.files?.[0];
+                        e.target.value = "";
+                        if (picked) openPhotoCrop(picked, handleAskPhotoUpload, "Crop text for Saar");
+                      }}
                     />
                     <div style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
                       <button
@@ -7025,6 +8475,60 @@ export default function SaarApp() {
             <p style={{ margin: "-10px 0 14px", fontSize: 14, color: MUTED, lineHeight: 1.45 }}>
               We&apos;ll use this to understand your taste and find books you might enjoy.
             </p>
+            {hindiPilotEligible && (
+              <div
+                data-testid="rec-lang-selector"
+                role="group"
+                aria-label="What language do you prefer reading books in?"
+                style={{
+                  marginBottom: 14,
+                  padding: "10px 12px",
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderStyle: "solid",
+                  borderColor: BORDER,
+                  background: SURFACE,
+                }}
+              >
+                <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600, color: INK }}>
+                  What language do you prefer reading books in?
+                </p>
+                <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                  {[
+                    { value: "en", label: "English" },
+                    { value: "hi", label: "हिन्दी (Hindi)" },
+                  ].map((opt) => {
+                    const active = recLang === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        data-testid={`rec-lang-${opt.value}`}
+                        aria-pressed={active}
+                        onClick={() => persistBookLang(opt.value)}
+                        style={{
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: active ? MARIGOLD : BORDER,
+                          borderRadius: 999,
+                          padding: "6px 12px",
+                          fontSize: 13,
+                          fontWeight: active ? 700 : 500,
+                          background: active ? MARIGOLD_SOFT : PAPER,
+                          color: active ? MARIGOLD : INK,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p style={{ margin: "6px 0 0", fontSize: 12, color: MUTED }}>
+                  You can change this preference anytime.
+                </p>
+              </div>
+            )}
             <div style={{ position: "relative" }}>
               <svg
                 width="17"
@@ -7070,7 +8574,7 @@ export default function SaarApp() {
             )}
 
             {tasteDistress && (
-              <div style={{ ...s.card, marginTop: 14, borderColor: "#B3261E" }}>
+              <div style={{ ...s.card, marginTop: 14, border: "1px solid #B3261E" }}>
                 <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>{tasteDistress.message}</p>
                 <p style={{ margin: "10px 0 0", fontSize: 13, fontWeight: 600 }}>
                   Emergency: {tasteDistress.emergency} · Tele-MANAS: {tasteDistress.helpline}
@@ -7463,7 +8967,7 @@ export default function SaarApp() {
                 <p style={{ margin: 0, fontSize: 15, color: MUTED }}>Finding your best match...</p>
               </div>
             ) : distress ? (
-              <div style={{ ...s.heroCard, borderColor: "#d99b9b", background: "#fff8f6" }}>
+              <div style={{ ...s.heroCard, border: "1.5px solid #d99b9b", borderTop: "3.5px solid #d99b9b", background: "#fff8f6" }}>
                 <h1 style={{ ...s.heading, fontSize: 22, marginBottom: 10 }}>We care about you</h1>
                 <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55 }}>{distress.message}</p>
                 <div style={s.helplineBox}>
@@ -7912,6 +9416,22 @@ export default function SaarApp() {
               </button>
             </form>
           </div>
+        )}
+        {cropDraft && (
+          <PhotoCropModal
+            file={cropDraft.file}
+            label={cropDraft.label}
+            onCancel={() => {
+              cropConfirmRef.current = null;
+              setCropDraft(null);
+            }}
+            onConfirm={(finalFile) => {
+              const fn = cropConfirmRef.current;
+              cropConfirmRef.current = null;
+              setCropDraft(null);
+              if (typeof fn === "function") fn(finalFile);
+            }}
+          />
         )}
       </main>
     </div>

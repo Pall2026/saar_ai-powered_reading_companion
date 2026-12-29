@@ -180,6 +180,42 @@ export function getIstDateString(date = new Date()) {
   }).format(date);
 }
 
+/**
+ * Per-book, per-IST-day completion key (`bookId::YYYY-MM-DD`).
+ */
+export function getBookCompletionKey(bookId, dayIst = getIstDateString()) {
+  if (!bookId) return null;
+  return `${bookId}::${dayIst}`;
+}
+
+/**
+ * Determines whether the selected book's OWN daily goal is complete for `todayIst`.
+ * - For authenticated users, checks that book's `todayGoal.completed` matching `todayIst`.
+ * - For logged-out users, checks `localDoneMap[bookId::todayIst]`.
+ * - Never leaks completion from another book or from a previous day.
+ */
+export function isBookDoneToday({
+  bookId,
+  todayIst = getIstDateString(),
+  shelf = [],
+  localDoneMap = {},
+} = {}) {
+  if (!bookId) return false;
+  const shelfBook = Array.isArray(shelf)
+    ? shelf.find((b) => b && b.book_id === bookId)
+    : null;
+  if (shelfBook?.todayGoal) {
+    const goalDay = shelfBook.todayGoal.goal_day_ist || todayIst;
+    if (goalDay === todayIst && Boolean(shelfBook.todayGoal.completed)) {
+      return true;
+    }
+    // Authoritative server row exists for today and is NOT complete
+    if (goalDay === todayIst) return false;
+  }
+  const key = getBookCompletionKey(bookId, todayIst);
+  return Boolean(key && localDoneMap?.[key]);
+}
+
 export function getReflectionQuestion(index = 0) {
   const safe = Math.abs(Number(index) || 0) % REFLECTION_QUESTIONS.length;
   return REFLECTION_QUESTIONS[safe];
@@ -192,11 +228,75 @@ export function getReflectionQuestion(index = 0) {
  * - Lowers by 1 after 2 missed days
  * - Minimum is 1
  */
+export const SESSION_FEEDBACK_VALUES = [
+  "comfortable",
+  "little_difficult",
+  "overwhelming",
+  "concept_difficulty",
+  "skipped",
+];
+
+export const SESSION_FEEDBACK_OPTIONS = [
+  { id: "comfortable", label: "Comfortable" },
+  { id: "little_difficult", label: "A little difficult" },
+  { id: "overwhelming", label: "Overwhelming" },
+  { id: "concept_difficulty", label: "I struggled to understand some concepts" },
+];
+
+export function isValidSessionFeedback(value) {
+  return typeof value === "string" && SESSION_FEEDBACK_VALUES.includes(value);
+}
+
+/**
+ * Returns the previous completed session's feedback state for a single book.
+ * - Never treats 'skipped' or null as 'comfortable'.
+ * - `shouldPromptFollowUp` is true ONLY when the most recent prior completed
+ *   session has pending (null) or skipped feedback.
+ */
+export function getPreviousSessionFeedback(bookGoalHistory = [], todayIst = getIstDateString()) {
+  const priorCompleted = (Array.isArray(bookGoalHistory) ? bookGoalHistory : [])
+    .filter((g) => g && g.goal_day_ist && g.goal_day_ist < todayIst && g.completed)
+    .sort((a, b) => String(b.goal_day_ist).localeCompare(String(a.goal_day_ist)));
+  const last = priorCompleted[0] ?? null;
+  if (!last) {
+    return {
+      sessionDayIst: null,
+      feedback: null,
+      status: "none",
+      shouldPromptFollowUp: false,
+    };
+  }
+  const raw = last.session_feedback ?? null;
+  if (raw === "skipped") {
+    return {
+      sessionDayIst: last.goal_day_ist,
+      feedback: null,
+      status: "skipped",
+      shouldPromptFollowUp: true,
+    };
+  }
+  if (!raw || !SESSION_FEEDBACK_VALUES.includes(raw)) {
+    return {
+      sessionDayIst: last.goal_day_ist,
+      feedback: null,
+      status: "pending",
+      shouldPromptFollowUp: true,
+    };
+  }
+  return {
+    sessionDayIst: last.goal_day_ist,
+    feedback: raw,
+    status: "answered",
+    shouldPromptFollowUp: false,
+  };
+}
+
 export function suggestDailyGoal({
   currentUnit = "pages",
   currentTarget = 2,
   recentCompletedCount = 0,
   daysSinceLastCompletion = 0,
+  previousFeedback = null,
 } = {}) {
   const unit = ["pages", "minutes", "chapter"].includes(currentUnit) ? currentUnit : "pages";
 
@@ -214,6 +314,27 @@ export function suggestDailyGoal({
   const rawTarget = Number(currentTarget);
   const target = Number.isFinite(rawTarget) && rawTarget >= floor ? Math.round(rawTarget) : 2;
 
+  // Previous session felt overwhelming -> gently lower by 1 (minimum 1)
+  if (previousFeedback === "overwhelming" && target > floor) {
+    const smaller = Math.max(floor, target - 1);
+    return {
+      unit,
+      target: smaller,
+      suggestionType: "smaller",
+      suggestionText: `Yesterday felt heavy — try ${smaller} ${unit} today.`,
+    };
+  }
+
+  // Previous session was difficult or had concept struggles -> hold steady, never auto-increase
+  if (previousFeedback === "little_difficult" || previousFeedback === "concept_difficulty") {
+    return {
+      unit,
+      target,
+      suggestionType: "keep",
+      suggestionText: `${target} ${unit} today, with Ask Saar ready anytime.`,
+    };
+  }
+
   // Missed 2+ days -> lower by 1 (minimum 1)
   if (Number(daysSinceLastCompletion) >= 2 && target > floor) {
     const smaller = Math.max(floor, target - 1);
@@ -225,8 +346,8 @@ export function suggestDailyGoal({
     };
   }
 
-  // 3+ successful days -> offer +1
-  if (Number(recentCompletedCount) >= 3 && target < ceiling) {
+  // Only offer +1 when explicitly comfortable after 3+ successful days (never auto-inflate on skipped/null)
+  if (previousFeedback === "comfortable" && Number(recentCompletedCount) >= 3 && target < ceiling) {
     const bigger = Math.min(ceiling, target + 1);
     return {
       unit,

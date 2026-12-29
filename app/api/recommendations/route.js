@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
@@ -6,15 +7,18 @@ import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { embedTexts, formatQueryForEmbedding, toPgVectorLiteral } from "../../../phase-3/embeddings.mjs";
 import {
   buildSafeFactualReason,
+  finalizeRecommendationPicks,
   getCachedRec,
   rerankWithSarvam,
   setCachedRec,
 } from "../../../phase-3/rec_reranker.mjs";
 import {
+  buildRecommendationEmbeddingQuery,
+  evaluatePerRecommendationWithPrism,
   evaluateRecommendationsWithPrism,
   isReasonDuplicateOfSummary,
 } from "../../../phase-3/rec_prism_evaluator.mjs";
-import { buildCoverUrl } from "../../../phase-2/lib/auth.mjs";
+import { buildCoverUrl, SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import {
   checkSpendCap,
   hashAnonIdentifier,
@@ -65,17 +69,79 @@ function computeDailyGoal({ friction, dailyMinutes }) {
   };
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const FICTION_GENRES = new Set([
+  "light_fiction",
+  "thriller",
+  "short_stories",
+  "mythology_epic",
+  "historical_fiction",
+  "fantasy_scifi",
+  "romance",
+  "dystopian",
+  "horror",
+  "action_adventure",
+  "magical_realism",
+  "literary_fiction",
+  "poetry_drama",
+  "graphic_novels_manga",
+  "political_satire",
+  "hindi_classics",
+]);
+
+const NON_FICTION_GENRES = new Set([
+  "self_growth",
+  "biography",
+  "business",
+  "history_science",
+  "food_travel_arts",
+]);
+
+function isBroadGenreBoundary(cleanGenres) {
+  if (!Array.isArray(cleanGenres) || cleanGenres.length === 0) return false;
+  const allFiction = cleanGenres.every((g) => FICTION_GENRES.has(g));
+  const allNonFiction = cleanGenres.every((g) => NON_FICTION_GENRES.has(g));
+  return allFiction || allNonFiction;
+}
+
+function parseHindiPilotAllowlist(raw = process.env.HINDI_PILOT_USER_IDS) {
+  if (!raw || typeof raw !== "string") return new Set();
+  const ids = new Set();
+  for (const entry of raw.split(",")) {
+    const trimmed = entry.trim().toLowerCase();
+    if (UUID_RE.test(trimmed)) ids.add(trimmed);
+  }
+  return ids;
+}
+
+async function getSessionUser() {
+  try {
+    const store = await cookies();
+    const token = store.get(SESSION_COOKIE_NAME)?.value;
+    if (!token) return null;
+    const session = verifySessionToken(token);
+    if (!session?.userId || typeof session.userId !== "string") return null;
+    const normalizedId = session.userId.trim().toLowerCase();
+    if (!UUID_RE.test(normalizedId)) return null;
+    return { ...session, userId: normalizedId };
+  } catch {
+    return null;
+  }
+}
+
 function getAnonKey(req) {
   const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   const ua = req.headers.get("user-agent") ?? "";
   return hashAnonIdentifier(`${forwarded || "local"}::${ua}`);
 }
 
-function attachCover(book, reason = "", matchType = "closely_related") {
+function attachCover(book, reason = "", matchType = "closely_related", extra = {}) {
   return {
     ...book,
     reason,
     matchType,
+    ...extra,
     coverUrl: buildCoverUrl(book.cover_id),
   };
 }
@@ -102,6 +168,12 @@ export async function POST(req) {
   } = (await req.json()) ?? {};
 
   const normalizedLang = lang === "hi" ? "hi" : "en";
+  const session = await getSessionUser();
+  const hindiPilotAllowlist = parseHindiPilotAllowlist();
+  const isHindiPilot =
+    normalizedLang === "hi" &&
+    Boolean(session?.userId) &&
+    hindiPilotAllowlist.has(session.userId);
   const rawEnjoyedTitle = enjoyedMeta?.title ? String(enjoyedMeta.title).trim() : "";
   const rawEnjoyedSetting = enjoyedMeta?.setting ? String(enjoyedMeta.setting).trim() : "";
   const rawWhatLiked = enjoyedMeta?.whatLiked ? String(enjoyedMeta.whatLiked).trim() : "";
@@ -135,6 +207,12 @@ export async function POST(req) {
         character_journey: rawCharJourney ? filterPii(rawCharJourney).sanitized.trim() : "",
         storytelling_style: rawStyle ? filterPii(rawStyle).sanitized.trim() : "",
         whatLiked: rawWhatLiked ? filterPii(rawWhatLiked).sanitized.trim() : "",
+        ...(typeof enjoyedMeta?.preference_sufficient === "boolean"
+          ? { preference_sufficient: enjoyedMeta.preference_sufficient }
+          : {}),
+        ...(typeof enjoyedMeta?.metadata_sufficient === "boolean"
+          ? { metadata_sufficient: enjoyedMeta.metadata_sufficient }
+          : {}),
       }
     : null;
   // Lead the embedding query with story substance (themes, protagonist arc, tone, style, genres)
@@ -154,20 +232,13 @@ export async function POST(req) {
     hasRichTaste && cleanEnjoyed?.title
       ? cleanNote.replace(new RegExp(cleanEnjoyed.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), "").replace(/\s+/g, " ").trim()
       : cleanNote;
-  const semanticParts = [
-    cleanEnjoyed?.core_theme ? `core theme: ${cleanEnjoyed.core_theme}` : "",
-    cleanEnjoyed?.subgenre ? `subgenre: ${cleanEnjoyed.subgenre}` : "",
-    cleanEnjoyed?.narrative_premise ? `premise: ${cleanEnjoyed.narrative_premise}` : "",
-    ...(cleanEnjoyed?.themes ?? []),
-    cleanEnjoyed?.character_journey ? `protagonist journey: ${cleanEnjoyed.character_journey}` : "",
-    cleanEnjoyed?.emotional_tone ? `emotional tone: ${cleanEnjoyed.emotional_tone}` : "",
-    cleanEnjoyed?.storytelling_style ? `storytelling style: ${cleanEnjoyed.storytelling_style}` : "",
-    cleanEnjoyed?.whatLiked ?? "",
-    ...(cleanEnjoyed?.qualities ?? []),
-    userMentionedPlace && cleanEnjoyed?.setting ? `setting: ${cleanEnjoyed.setting}` : "",
+  // Config C explicit-preference-first retrieval: explicit selected topics and whatLiked dominate;
+  // non-generic qualities support the query; auto-extracted metadata is fallback for bare titles.
+  const semanticQuery = buildRecommendationEmbeddingQuery({
+    cleanEnjoyed,
     noteForEmbedding,
-  ].filter(Boolean);
-  const semanticQuery = semanticParts.join(". ");
+    userMentionedPlace,
+  });
 
   const distressCheck = detectDistress(cleanNote);
   if (distressCheck.distress) {
@@ -196,21 +267,40 @@ export async function POST(req) {
   try {
     const client = { query: queryWithRetry };
 
+    const eligibilityClause = isHindiPilot
+      ? "(is_recommendable = true OR (language = 'hi' AND source = 'hindi_wave1_verified'))"
+      : "is_recommendable = true";
+
     const params = [normalizedLang];
     const where = [
       "owner_id IS NULL",
-      "is_recommendable = true",
+      eligibilityClause,
       "language = $1",
       "page_count IS NOT NULL AND page_count > 0",
       "summary IS NOT NULL AND btrim(summary) <> ''",
       "array_length(genres, 1) > 0",
     ];
 
-    // Genre is a HARD filter ONLY when there is NO free-text note.
-    // When free text exists, genre is a SOFT preference so great semantic matches are never missed.
-    if (cleanGenres.length > 0 && !cleanNote) {
+    // Fiction / Non-fiction boundary is ALWAYS a hard filter, even when free-text note exists,
+    // so choosing Fiction never returns biographies/non-fiction (and vice versa).
+    // Also explicitly exclude the opposite broad category to block any future dual-tagged rows.
+    const allFiction = cleanGenres.length > 0 && cleanGenres.every((g) => FICTION_GENRES.has(g));
+    const allNonFiction = cleanGenres.length > 0 && cleanGenres.every((g) => NON_FICTION_GENRES.has(g));
+    const excludedGenres = allFiction
+      ? Array.from(NON_FICTION_GENRES)
+      : allNonFiction
+        ? Array.from(FICTION_GENRES)
+        : [];
+    const allowedGenres = isBroadGenreBoundary(cleanGenres) ? cleanGenres : [];
+
+    const enforceGenreFilter = cleanGenres.length > 0 && (!cleanNote || isBroadGenreBoundary(cleanGenres));
+    if (enforceGenreFilter) {
       params.push(cleanGenres);
       where.push(`genres && $${params.length}::text[]`);
+    }
+    if (excludedGenres.length > 0) {
+      params.push(excludedGenres);
+      where.push(`NOT (genres && $${params.length}::text[])`);
     }
 
     if (cleanExclude.length > 0) {
@@ -291,7 +381,16 @@ export async function POST(req) {
 
     const cacheKey = crypto
       .createHash("sha256")
-      .update(JSON.stringify({ lang: normalizedLang, profile, cleanNote, cleanEnjoyed, ids: candidates.map((c) => c.id) }))
+      .update(
+        JSON.stringify({
+          lang: normalizedLang,
+          hindiPilot: isHindiPilot,
+          profile,
+          cleanNote,
+          cleanEnjoyed,
+          ids: candidates.map((c) => c.id),
+        })
+      )
       .digest("hex");
 
     const cached = getCachedRec(cacheKey);
@@ -437,6 +536,21 @@ export async function POST(req) {
               }
             }
 
+            const perPickEv = await evaluatePerRecommendationWithPrism({
+              reader: readerCtx,
+              picks: reranked.picks,
+            });
+            if (perPickEv.inputTokens > 0) {
+              promptTokens += perPickEv.inputTokens;
+              await client.query(INSERT_AI_USAGE_SQL, [
+                userId,
+                anonKey,
+                "rec_prism_eval",
+                perPickEv.inputTokens,
+                0,
+              ]).catch(() => {});
+            }
+
             prismEval = {
               available: ev.available,
               pass: ev.pass,
@@ -445,33 +559,49 @@ export async function POST(req) {
               elapsedMs: ev.elapsedMs,
               firstAttemptPass,
               retryPass,
+              ...(perPickEv.available ? { perPick: perPickEv.perPick } : {}),
               ...(ev.error ? { error: ev.error } : {}),
             };
+
+            const finalized = finalizeRecommendationPicks({
+              picks: reranked.picks,
+              perPick: perPickEv.available ? perPickEv.perPick : [],
+              enjoyed: cleanEnjoyed,
+              prismAvailable: ev.available,
+              prismPass: ev.pass,
+              isDuplicateFn: isReasonDuplicateOfSummary,
+              allowedGenres,
+              excludedGenres,
+            });
 
             if (!ev.available) {
               // Non-blocking on Prism outage, NEVER claim approved
               prismStatus = "unavailable";
               prismApproved = false;
               finalFallback = false;
-              picks = reranked.picks.map(({ book, reason, matchType }) =>
-                attachCover(book, isReasonDuplicateOfSummary(reason, book?.summary) ? buildSafeFactualReason(book, cleanEnjoyed, { matchType }) : reason, matchType)
-              );
             } else if (ev.pass) {
               prismStatus = "approved";
               prismApproved = true;
               finalFallback = false;
-              picks = reranked.picks.map(({ book, reason, matchType }) => attachCover(book, reason, matchType));
             } else {
-              // Safe factual fallback when Prism rejects twice
+              // Safe factual fallback when Prism rejects twice — preserves internalTier & excludes irrelevant picks
               prismStatus = "rejected_fallback";
               prismApproved = false;
               finalFallback = true;
-              picks = reranked.picks.map(({ book, matchType }) =>
-                attachCover(book, buildSafeFactualReason(book, cleanEnjoyed, { matchType }), matchType)
-              );
             }
 
-            noCloseMatch = Boolean(reranked.noCloseMatch);
+            picks = finalized.picks.map(({ book, reason, matchType, internalMatchTier, needsCautiousReason, safeReplacementUsed, replacementEvaluated }) =>
+              attachCover(book, reason, matchType, {
+                internalMatchTier,
+                needsCautiousReason,
+                safeReplacementUsed,
+                replacementEvaluated,
+              })
+            );
+
+            noCloseMatch =
+              Boolean(reranked.noCloseMatch) ||
+              picks.length === 0;
             fallback = false;
             console.info("[recommendations] rec_prism_eval", {
               status: prismStatus,
@@ -481,6 +611,7 @@ export async function POST(req) {
               retried,
               elapsedMs: ev.elapsedMs,
               inputTokens: ev.inputTokens,
+              perPickDiagnostics: finalized.diagnostics,
             });
           }
         }
@@ -491,6 +622,14 @@ export async function POST(req) {
         finalFallback = true;
       }
     }
+
+    const hasCloseMatch = picks.some(
+      (p) => p.matchType === "exact_match" || p.matchType === "closely_related"
+    );
+    noCloseMatch =
+      Boolean(noCloseMatch) ||
+      picks.length === 0 ||
+      !hasCloseMatch;
 
     const payload = {
       distress: false,

@@ -7,10 +7,12 @@ import {
   computeCookieProgress,
   countCookiesInJar,
   estimatePagesFromMinutes,
+  getBookCompletionKey,
   getChipDisplay,
   getChipPositions,
   getIstDateString,
   getReflectionQuestion,
+  isBookDoneToday,
   isBookVisibleToUser,
   shouldShowDailyChallenge,
   suggestDailyGoal,
@@ -23,7 +25,12 @@ test("goal rules: start at 2, +1 after 3 successful days, -1 after 2 missed days
   assert.equal(start.target, 2);
   assert.equal(start.suggestionType, "keep");
 
-  const up = suggestDailyGoal({ currentUnit: "pages", currentTarget: 2, recentCompletedCount: 3 });
+  const up = suggestDailyGoal({
+    currentUnit: "pages",
+    currentTarget: 2,
+    recentCompletedCount: 3,
+    previousFeedback: "comfortable",
+  });
   assert.equal(up.target, 3);
   assert.equal(up.suggestionType, "bigger");
 
@@ -153,4 +160,63 @@ test("rotating reflection questions cycle cleanly", () => {
   const q4 = getReflectionQuestion(4);
   assert.notEqual(q0, q1);
   assert.equal(q0, q4);
+});
+
+test("completed-today Home state hides 'Mark next part done', preserves progress, and offers optional feeling feedback", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const src = fs.readFileSync(path.resolve("app/page.jsx"), "utf8");
+  assert.ok(src.includes("Done for today ✓"));
+  assert.ok(src.includes("Today's goal complete"));
+  assert.ok(src.includes("You've completed today's reading goal. Come back tomorrow to continue."));
+  assert.ok(src.includes("I struggled to understand some concepts"));
+  assert.ok(src.includes("saar_daily_feeling_v1"));
+  assert.equal(src.includes("Mark next part done"), false);
+
+  // Next reading day calculation starts strictly after saved current_page (never resets to 0)
+  const day1 = computeChallengeRange(0, 5, 200);
+  assert.deepEqual({ start: day1.startPage, end: day1.endPage }, { start: 1, end: 5 });
+  const day2 = computeChallengeRange(day1.endPage, 5, 200);
+  assert.deepEqual({ start: day2.startPage, end: day2.endPage }, { start: 6, end: 10 });
+});
+
+test("multi-challenge completion state is strictly scoped by bookId and IST day", () => {
+  const day1 = "2026-12-29";
+  const day2 = "2026-12-30";
+  const bookA = "book-english-patient";
+  const bookB = "book-thorn-birds";
+
+  // 1. Authenticated shelf: Complete Book A today; Book B stays incomplete
+  const shelf = [
+    { book_id: bookA, status: "reading", todayGoal: { goal_day_ist: day1, completed: true } },
+    { book_id: bookB, status: "reading", todayGoal: { goal_day_ist: day1, completed: false } },
+  ];
+  assert.equal(isBookDoneToday({ bookId: bookA, todayIst: day1, shelf }), true);
+  assert.equal(isBookDoneToday({ bookId: bookB, todayIst: day1, shelf }), false);
+
+  // 2. Switching Book A -> Book B -> Book A preserves Book A's completed state
+  assert.equal(isBookDoneToday({ bookId: bookB, todayIst: day1, shelf }), false);
+  assert.equal(isBookDoneToday({ bookId: bookA, todayIst: day1, shelf }), true);
+
+  // 3. Authoritative server row for today overrides any stale local map entry
+  const staleLocal = { [getBookCompletionKey(bookB, day1)]: true };
+  assert.equal(isBookDoneToday({ bookId: bookB, todayIst: day1, shelf, localDoneMap: staleLocal }), false);
+
+  // 4. Logged-out users: local map scoped by bookId::goal_day_ist
+  const localMap = { [getBookCompletionKey(bookA, day1)]: true };
+  assert.equal(isBookDoneToday({ bookId: bookA, todayIst: day1, shelf: [], localDoneMap: localMap }), true);
+  assert.equal(isBookDoneToday({ bookId: bookB, todayIst: day1, shelf: [], localDoneMap: localMap }), false);
+
+  // Complete both books independently
+  localMap[getBookCompletionKey(bookB, day1)] = true;
+  assert.equal(isBookDoneToday({ bookId: bookA, todayIst: day1, shelf: [], localDoneMap: localMap }), true);
+  assert.equal(isBookDoneToday({ bookId: bookB, todayIst: day1, shelf: [], localDoneMap: localMap }), true);
+
+  // 5. Next reading day: yesterday's completion does NOT mark today complete
+  assert.equal(isBookDoneToday({ bookId: bookA, todayIst: day2, shelf, localDoneMap: localMap }), false);
+  assert.equal(isBookDoneToday({ bookId: bookB, todayIst: day2, shelf, localDoneMap: localMap }), false);
+
+  // 6. Full challenge completion stays separate (status stays 'reading')
+  assert.equal(shelf[0].status, "reading");
+  assert.equal(shelf[1].status, "reading");
 });

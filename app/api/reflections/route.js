@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
+import { buildCoverUrl, SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
 import { detectDistress } from "../../../phase-2/distress_filter.mjs";
 import { callSarvam } from "../../../phase-3/sarvam_client.mjs";
@@ -40,7 +40,7 @@ export async function GET() {
   try {
     const res = await queryWithRetry(
       `SELECT r.id, r.book_id, r.chapter_or_page, r.user_text, r.created_at,
-              b.title AS book_title, b.author AS book_author
+              b.title AS book_title, b.author AS book_author, b.cover_id
        FROM reflections r
        JOIN books b ON b.id = r.book_id
        WHERE r.user_id = $1
@@ -49,7 +49,11 @@ export async function GET() {
        LIMIT 100`,
       [userId]
     );
-    return NextResponse.json({ reflections: res.rows });
+    const reflections = res.rows.map((row) => ({
+      ...row,
+      coverUrl: buildCoverUrl(row.cover_id),
+    }));
+    return NextResponse.json({ reflections });
   } catch (err) {
     console.error("[reflections] GET error:", err?.message);
     return NextResponse.json({ error: "Could not load saved notes right now." }, { status: 500 });

@@ -54,6 +54,7 @@ export function parseExplanationJson(rawText, inputText = "") {
   const easy_english = String(parsed?.easy_english ?? "").trim();
   const example = inferredMode === "word" ? String(parsed?.example ?? "").trim() : "";
   const hindi = String(parsed?.hindi ?? "").trim();
+  const kannada = String(parsed?.kannada ?? "").trim();
 
   if (!easy_english || !hindi) {
     return { valid: false, error: "missing_fields", data: null };
@@ -65,7 +66,7 @@ export function parseExplanationJson(rawText, inputText = "") {
   return {
     valid: true,
     error: null,
-    data: { mode: inferredMode, easy_english, example, hindi },
+    data: { mode: inferredMode, easy_english, example, hindi, ...(kannada ? { kannada } : {}) },
   };
 }
 
@@ -81,18 +82,20 @@ export async function explainSentence({ sentence, apiKey = process.env.SARVAM_AP
           "The user typed ONE English word.",
           "Return: (1) easy_english — ONE simple, everyday meaning (max 1 short sentence),",
           "(2) example — ONE everyday example sentence using the word,",
-          "(3) hindi — natural Hindi meaning and short Hindi translation of the example.",
+          "(3) hindi — natural Hindi meaning and short Hindi translation of the example,",
+          "(4) kannada — natural Kannada meaning and short Kannada translation of the example.",
           "Do NOT add any word list or extra commentary.",
-          'Respond with ONLY valid JSON: {"mode":"word","easy_english":"...","example":"...","hindi":"..."}',
+          'Respond with ONLY valid JSON: {"mode":"word","easy_english":"...","example":"...","hindi":"...","kannada":"..."}',
         ].join(" ")
       : [
           "You are Saar, a calm reading helper for adults in India.",
           "Explain ONLY the single line provided by the user. Do NOT guess what the book or chapter says.",
           "Return: (1) easy_english — exactly TWO short sentences in easy English explaining this line,",
           "(2) example — empty string \"\",",
-          "(3) hindi — natural Hindi meaning of this line in 1–2 short sentences.",
+          "(3) hindi — natural Hindi meaning of this line in 1–2 short sentences,",
+          "(4) kannada — natural Kannada meaning of this line in 1–2 short sentences.",
           "Do NOT add any word list or extra commentary.",
-          'Respond with ONLY valid JSON: {"mode":"line","easy_english":"...","example":"","hindi":"..."}',
+          'Respond with ONLY valid JSON: {"mode":"line","easy_english":"...","example":"","hindi":"...","kannada":"..."}',
         ].join(" ");
 
   const startMs = Date.now();

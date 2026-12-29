@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { queryWithRetry } from "../../../phase-2/lib/pg_pool.mjs";
 import { buildCoverUrl, isValidShelfStatus, SESSION_COOKIE_NAME, verifySessionToken } from "../../../phase-2/lib/auth.mjs";
-import { daysBetween, getIstDateString, suggestDailyGoal } from "../../../phase-2/lib/goals.mjs";
+import {
+  daysBetween,
+  getIstDateString,
+  getPreviousSessionFeedback,
+  suggestDailyGoal,
+} from "../../../phase-2/lib/goals.mjs";
 import { filterPii } from "../../../phase-2/pii_filter.mjs";
 
 async function getSessionUser() {
@@ -57,7 +62,8 @@ export async function GET() {
     );
 
     const goalsRes = await client.query(
-      `SELECT book_id, goal_day_ist::text AS goal_day_ist, goal_unit, goal_target, completed, skipped
+      `SELECT book_id, goal_day_ist::text AS goal_day_ist, goal_unit, goal_target, completed, skipped,
+              session_feedback, feedback_recorded_at
        FROM daily_goals
        WHERE user_id = $1
        ORDER BY goal_day_ist DESC`,
@@ -73,6 +79,8 @@ export async function GET() {
     const books = shelfRes.rows.map((r) => {
       const history = goalsByBook.get(r.book_id) ?? [];
       const todayGoal = history.find((g) => g.goal_day_ist === todayIst) ?? null;
+      const previousGoal = history.find((g) => g.goal_day_ist < todayIst && g.completed) ?? null;
+      const previousFeedback = getPreviousSessionFeedback(history, todayIst);
       const latestGoal = history[0] ?? null;
       const completedHistory = history.filter((g) => g.completed);
       const recentCompletedCount = completedHistory.slice(0, 5).length;
@@ -86,6 +94,7 @@ export async function GET() {
         currentTarget: todayGoal?.goal_target ?? latestGoal?.goal_target ?? 2,
         recentCompletedCount,
         daysSinceLastCompletion,
+        previousFeedback: previousFeedback.feedback,
       });
 
       return {
@@ -94,6 +103,8 @@ export async function GET() {
         isPrivate: r.owner_id === session.userId,
         daysTaken: r.completed_at ? daysBetween(r.started_at, r.completed_at) : null,
         todayGoal,
+        previousGoal,
+        previousFeedback,
         goalSuggestion: suggestion,
       };
     });

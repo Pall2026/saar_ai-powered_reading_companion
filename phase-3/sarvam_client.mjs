@@ -17,14 +17,20 @@ const SYSTEM_PROMPTS = {
   hi: "आप सार हैं — एक स्नेही, केवल किताबों पर बात करने वाले साथी। केवल किताबों, पढ़ने की आदतों और विचारों पर ही बात करें। 2 से 3 छोटे, दोस्ताना वाक्यों में उत्तर दें। कभी भी ईमेल, फ़ोन, PAN, आधार, अकाउंट नंबर या OTP जैसी निजी जानकारी न माँगें।",
 };
 
+const GENERAL_READING_PROMPTS = {
+  en: "You are Saar, a warm, practical leisure-reading companion. Answer the reader's general reading question concisely in 2 to 4 short sentences. Do NOT turn leisure reading into academic homework. Do NOT claim to have searched the web, checked a database, or read a specific book's text. Never invent plot details or cite fake studies. Never ask for personal data.",
+  hi: "आप सार हैं — एक स्नेही और व्यावहारिक पढ़ने के साथी। पाठक के सामान्य पढ़ने से जुड़े प्रश्न का 2 से 4 छोटे वाक्यों में सरल उत्तर दें। पढ़ने को परीक्षा की पढ़ाई न बनाएँ। वेब खोजने या किसी किताब का पाठ पढ़ने का दावा न करें।",
+};
+
 export async function callSarvam({ lang = "en", purpose, userMessage, apiKey = process.env.SARVAM_API_KEY }) {
   if (!apiKey) throw new Error("Missing SARVAM_API_KEY in environment.");
-  if (!["rec_reason", "reflection_followup"].includes(purpose)) {
+  if (!["rec_reason", "reflection_followup", "general_reading"].includes(purpose)) {
     throw new Error(`Unsupported AI purpose: ${purpose}`);
   }
 
   const { sanitized } = filterPii(userMessage);
-  const systemPrompt = SYSTEM_PROMPTS[lang === "hi" ? "hi" : "en"];
+  const langKey = lang === "hi" ? "hi" : "en";
+  const systemPrompt = purpose === "general_reading" ? GENERAL_READING_PROMPTS[langKey] : SYSTEM_PROMPTS[langKey];
 
   const res = await fetch(SARVAM_ENDPOINT, {
     method: "POST",

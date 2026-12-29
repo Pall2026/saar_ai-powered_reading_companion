@@ -16,6 +16,21 @@ import {
 } from "../../../phase-2/lib/auth.mjs";
 import { hashAnonIdentifier } from "../../../phase-3/usage_guard.mjs";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isHindiPilotUser(userId) {
+  if (!userId || typeof userId !== "string") return false;
+  const normalized = userId.trim().toLowerCase();
+  if (!UUID_RE.test(normalized)) return false;
+  const raw = process.env.HINDI_PILOT_USER_IDS;
+  if (!raw || typeof raw !== "string") return false;
+  for (const entry of raw.split(",")) {
+    const trimmed = entry.trim().toLowerCase();
+    if (UUID_RE.test(trimmed) && trimmed === normalized) return true;
+  }
+  return false;
+}
+
 function getIdentifierHash(req, username) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   return hashAnonIdentifier(`login::${normalizeUsername(username)}::${ip}`);
@@ -37,10 +52,13 @@ export async function GET() {
     const store = await cookies();
     const token = store.get(SESSION_COOKIE_NAME)?.value;
     const session = verifySessionToken(token);
-    if (!session?.userId) return NextResponse.json({ user: null });
-    return NextResponse.json({ user: { id: session.userId, username: session.username } });
+    if (!session?.userId) return NextResponse.json({ user: null, hindiPilotEligible: false });
+    return NextResponse.json({
+      user: { id: session.userId, username: session.username },
+      hindiPilotEligible: isHindiPilotUser(session.userId),
+    });
   } catch {
-    return NextResponse.json({ user: null });
+    return NextResponse.json({ user: null, hindiPilotEligible: false });
   }
 }
 
@@ -48,7 +66,7 @@ export async function POST(req) {
   const { action, username: rawUsername, password, isAdult } = (await req.json()) ?? {};
 
   if (action === "logout") {
-    const res = NextResponse.json({ ok: true, user: null });
+    const res = NextResponse.json({ ok: true, user: null, hindiPilotEligible: false });
     res.cookies.set(SESSION_COOKIE_NAME, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0 });
     return res;
   }
@@ -109,7 +127,13 @@ export async function POST(req) {
         `INSERT INTO login_attempts (identifier_hash, succeeded) VALUES ($1, true)`,
         [identifierHash]
       );
-      return setSessionCookie(NextResponse.json({ user: inserted.rows[0] }), inserted.rows[0]);
+      return setSessionCookie(
+        NextResponse.json({
+          user: inserted.rows[0],
+          hindiPilotEligible: isHindiPilotUser(inserted.rows[0]?.id),
+        }),
+        inserted.rows[0]
+      );
     }
 
     if (action === "login") {
@@ -127,7 +151,10 @@ export async function POST(req) {
         return NextResponse.json({ error: "Invalid username or password." }, { status: 401 });
       }
       return setSessionCookie(
-        NextResponse.json({ user: { id: user.id, username: user.username } }),
+        NextResponse.json({
+          user: { id: user.id, username: user.username },
+          hindiPilotEligible: isHindiPilotUser(user.id),
+        }),
         user
       );
     }
