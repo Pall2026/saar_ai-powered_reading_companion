@@ -817,8 +817,6 @@ export default function SaarApp() {
   const voiceChunksRef = useRef([]);
   const [savedTab, setSavedTab] = useState("quotes"); // "quotes" | "reflections"
   const [profileAvatarUrl, setProfileAvatarUrl] = useState(null);
-  const [editingProfileName, setEditingProfileName] = useState(false);
-  const [profileNameDraft, setProfileNameDraft] = useState("");
   const profilePhotoInputRef = useRef(null);
   const [selectedCollectionKey, setSelectedCollectionKey] = useState(null); // null | "__general__" | book_id / legacy key
   const [collectionTab, setCollectionTab] = useState("quotes"); // "quotes" | "reflections"
