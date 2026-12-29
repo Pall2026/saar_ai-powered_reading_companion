@@ -816,6 +816,10 @@ export default function SaarApp() {
   const voiceTimerRef = useRef(null);
   const voiceChunksRef = useRef([]);
   const [savedTab, setSavedTab] = useState("quotes"); // "quotes" | "reflections"
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState(null);
+  const [editingProfileName, setEditingProfileName] = useState(false);
+  const [profileNameDraft, setProfileNameDraft] = useState("");
+  const profilePhotoInputRef = useRef(null);
   const [selectedCollectionKey, setSelectedCollectionKey] = useState(null); // null | "__general__" | book_id / legacy key
   const [collectionTab, setCollectionTab] = useState("quotes"); // "quotes" | "reflections"
   const [collectionSearch, setCollectionSearch] = useState("");
@@ -1003,6 +1007,8 @@ export default function SaarApp() {
         }
       }
       const rawPrefs = window.localStorage.getItem("saar_reader_prefs_v1");
+      const rawAvatar = window.localStorage.getItem("saar_profile_avatar_v1");
+      if (rawAvatar && rawAvatar.startsWith("data:image/")) setProfileAvatarUrl(rawAvatar);
       if (rawPrefs) {
         const parsed = JSON.parse(rawPrefs);
         if (parsed && typeof parsed === "object") {
@@ -2438,7 +2444,7 @@ export default function SaarApp() {
               className="saar-welcome-title"
               style={{
                 margin: 0,
-                fontFamily: "var(--font-serif), Georgia, serif",
+                fontFamily: "var(--font-lora), Georgia, serif",
                 fontSize: 31,
                 fontWeight: 600,
                 color: INK,
@@ -4061,20 +4067,53 @@ export default function SaarApp() {
                           >
                             {"Complete today's goal"}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setTroubleOpen(true)}
+                          <div
                             style={{
-                              ...s.skipBtn,
-                              width: "100%",
-                              marginTop: 8,
-                              fontSize: 13,
-                              color: MUTED,
-                              textAlign: "center",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: 14,
+                              marginTop: 10,
+                              flexWrap: "wrap",
                             }}
                           >
-                            I&apos;ll continue tomorrow
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRestartSavedBookId(currentBook?.book_id || null);
+                                setRestartTitle(currentBook?.title || "");
+                                setRestartAuthor(currentBook?.author || "");
+                                setRestartCoverId(currentBook?.cover_id || null);
+                                setRestartCoverUrl(currentBook?.coverUrl || null);
+                                setRestartSpot(
+                                  currentBook?.current_page
+                                    ? `page ${currentBook.current_page}`
+                                    : currentBook?.stopping_spot || ""
+                                );
+                                setScreen("restart_time");
+                              }}
+                              style={{
+                                ...s.skipBtn,
+                                fontSize: 13,
+                                color: MARIGOLD,
+                                fontWeight: 600,
+                              }}
+                            >
+                              Change today&apos;s time
+                            </button>
+                            <span aria-hidden="true" style={{ color: BORDER }}>·</span>
+                            <button
+                              type="button"
+                              onClick={() => setTroubleOpen(true)}
+                              style={{
+                                ...s.skipBtn,
+                                fontSize: 13,
+                                color: MUTED,
+                              }}
+                            >
+                              I&apos;ll continue tomorrow
+                            </button>
+                          </div>
                         </>
                       )}
                     </div>
@@ -5363,7 +5402,7 @@ export default function SaarApp() {
 
         {/* PROFILE (M3 Tab — connected to Home challenge, Reading Jar, Library, Saved, Reminders & Preferences) */}
         {screen === "profile" && (() => {
-          const displayName = (user?.username || readerName || "Reader").trim() || "Reader";
+          const displayName = (readerName || user?.username || "Reader").trim() || "Reader";
           const initial = displayName.charAt(0).toUpperCase();
           const completedBooks = shelf.filter((b) => b.status === "completed");
           const readingBooks = shelf.filter((b) => b.status === "reading");
@@ -5415,47 +5454,183 @@ export default function SaarApp() {
               <h1 className="saar-heading" style={{ margin: "0 0 14px" }}>Profile</h1>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                {/* Identity header */}
+                {/* Identity header (editable name & photo) */}
                 <div style={{ ...s.heroCard, padding: "18px 16px" }}>
+                  <input
+                    ref={profilePhotoInputRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const dataUrl = typeof reader.result === "string" ? reader.result : null;
+                        if (dataUrl && dataUrl.startsWith("data:image/")) {
+                          setProfileAvatarUrl(dataUrl);
+                          try {
+                            window.localStorage.setItem("saar_profile_avatar_v1", dataUrl);
+                          } catch {}
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
                   <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                    <div
-                      aria-hidden="true"
+                    <button
+                      type="button"
+                      onClick={() => profilePhotoInputRef.current?.click()}
+                      aria-label="Change profile photo"
+                      title="Change profile photo"
                       style={{
-                        width: 50,
-                        height: 50,
+                        position: "relative",
+                        width: 60,
+                        height: 60,
+                        padding: 0,
                         borderRadius: "50%",
                         background: MARIGOLD_SOFT,
                         borderWidth: 1.5,
                         borderStyle: "solid",
-                        borderColor: "rgba(154, 91, 14, 0.24)",
+                        borderColor: "rgba(154, 91, 14, 0.28)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        fontFamily: "var(--font-serif), Georgia, serif",
-                        fontSize: 21,
+                        fontFamily: "var(--font-lora), Georgia, serif",
+                        fontSize: 23,
                         fontWeight: 700,
                         color: MARIGOLD,
                         flexShrink: 0,
+                        cursor: "pointer",
                       }}
                     >
-                      {initial}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <p
+                      {profileAvatarUrl ? (
+                        <img
+                          src={profileAvatarUrl}
+                          alt={displayName}
+                          style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
+                        />
+                      ) : (
+                        initial
+                      )}
+                      <span
+                        aria-hidden="true"
                         style={{
-                          margin: 0,
-                          fontFamily: "var(--font-serif), Georgia, serif",
-                          fontSize: 19,
-                          fontWeight: 600,
-                          color: INK,
-                          lineHeight: 1.25,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
+                          position: "absolute",
+                          right: -2,
+                          bottom: -2,
+                          width: 22,
+                          height: 22,
+                          borderRadius: "50%",
+                          background: CARD,
+                          borderWidth: 1,
+                          borderStyle: "solid",
+                          borderColor: BORDER,
+                          color: MARIGOLD,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          boxShadow: "0 1px 4px rgba(46, 33, 18, 0.14)",
                         }}
                       >
-                        {displayName}
-                      </p>
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+                          <circle cx="12" cy="13" r="3" />
+                        </svg>
+                      </span>
+                    </button>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {editingProfileName ? (
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <input
+                            type="text"
+                            value={profileNameDraft}
+                            onChange={(e) => setProfileNameDraft(e.target.value.slice(0, 32))}
+                            placeholder="Your name"
+                            autoFocus
+                            style={{ ...s.input, minHeight: 36, padding: "6px 10px", fontSize: 14, flex: 1 }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const clean = profileNameDraft.trim();
+                              if (clean) {
+                                setReaderName(clean);
+                                try {
+                                  window.localStorage.setItem("saar_reader_name_v1", clean);
+                                } catch {}
+                              }
+                              setEditingProfileName(false);
+                            }}
+                            style={{
+                              padding: "0 12px",
+                              minHeight: 36,
+                              borderRadius: 10,
+                              borderWidth: 0,
+                              background: MARIGOLD,
+                              color: "#fff",
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingProfileName(false)}
+                            style={{
+                              padding: "0 8px",
+                              minHeight: 36,
+                              borderWidth: 0,
+                              background: "none",
+                              color: MUTED,
+                              fontSize: 12.5,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <p
+                            style={{
+                              margin: 0,
+                              fontFamily: "var(--font-lora), Georgia, serif",
+                              fontSize: 20,
+                              fontWeight: 700,
+                              color: INK,
+                              lineHeight: 1.25,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {displayName}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfileNameDraft(displayName);
+                              setEditingProfileName(true);
+                            }}
+                            style={{
+                              borderWidth: 0,
+                              background: "none",
+                              color: MARIGOLD,
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                              flexShrink: 0,
+                            }}
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      )}
                       <p
                         style={{
                           margin: "3px 0 0",
@@ -5468,6 +5643,29 @@ export default function SaarApp() {
                         {shelf.length} {shelf.length === 1 ? "book" : "books"}
                         {dailyMinutes ? ` · ${dailyMinutes} min/day` : ` · ${paceLabel} pace`}
                       </p>
+                      {profileAvatarUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileAvatarUrl(null);
+                            try {
+                              window.localStorage.removeItem("saar_profile_avatar_v1");
+                            } catch {}
+                          }}
+                          style={{
+                            marginTop: 4,
+                            padding: 0,
+                            borderWidth: 0,
+                            background: "none",
+                            color: MUTED,
+                            fontSize: 11.5,
+                            cursor: "pointer",
+                            textDecoration: "underline",
+                          }}
+                        >
+                          Remove photo
+                        </button>
+                      )}
                     </div>
                   </div>
                   {(readToday || daysReadThisWeek > 0) && (
@@ -9694,7 +9892,7 @@ const s = {
   },
   block: { display: "flex", flexDirection: "column", animation: "saarFadeUp 0.28s ease both" },
   stepLabel: { margin: "0 0 8px", fontSize: 12, fontWeight: 700, color: MARIGOLD, letterSpacing: 0.4, textTransform: "uppercase" },
-  heading: { margin: "0 0 18px", fontSize: 25, lineHeight: 1.24, fontWeight: 600, color: INK, fontFamily: "var(--font-serif), Georgia, serif" },
+  heading: { margin: "0 0 18px", fontSize: 25, lineHeight: 1.24, fontWeight: 600, color: INK, fontFamily: "var(--font-lora), Georgia, serif" },
   options: { display: "grid", gap: 12 },
   optionBtn: {
     minHeight: 56,
