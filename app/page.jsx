@@ -968,6 +968,8 @@ export default function SaarApp() {
   const tasteLastCheckedRef = useRef("");
   const tasteReqIdRef = useRef(0);
   const [dailyMinutes, setDailyMinutes] = useState(null);
+  const [q5ShowOtherTime, setQ5ShowOtherTime] = useState(false);
+  const [q5CustomTime, setQ5CustomTime] = useState("");
   const [q5Other, setQ5Other] = useState("");
   const [preferredMood, setPreferredMood] = useState("");
 
@@ -994,6 +996,7 @@ export default function SaarApp() {
   const [goalReason, setGoalReason] = useState("");
   const [noCloseMatch, setNoCloseMatch] = useState(false);
   const [recLang, setRecLang] = useState("en");
+  const [bookLangPicked, setBookLangPicked] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -1065,6 +1068,7 @@ export default function SaarApp() {
   }
 
   function persistBookLang(nextLang) {
+    setBookLangPicked(true);
     const clean = nextLang === "hi" ? "hi" : "en";
     setRecLang(clean);
     try {
@@ -7303,7 +7307,7 @@ export default function SaarApp() {
                   { value: "en", label: "English" },
                   { value: "hi", label: "हिन्दी (Hindi)" },
                 ].map((opt) => {
-                  const active = recLang === opt.value;
+                  const active = bookLangPicked && recLang === opt.value;
                   return (
                     <button
                       key={opt.value}
@@ -7337,7 +7341,18 @@ export default function SaarApp() {
             </div>
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q1")} style={s.backBtn}>Back</button>
-              <button type="button" onClick={() => setScreen("q3")} style={{ ...s.primaryBtn, flex: 1 }}>
+              <button
+                type="button"
+                disabled={!bookKind || !bookLangPicked}
+                onClick={() => setScreen("q3")}
+                style={{
+                  ...s.primaryBtn,
+                  flex: 1,
+                  ...(bookKind && bookLangPicked
+                    ? {}
+                    : { background: "#e9dec9", color: "#574c3e", boxShadow: "none", cursor: "not-allowed" }),
+                }}
+              >
                 Next
               </button>
             </div>
@@ -7549,8 +7564,15 @@ export default function SaarApp() {
               <button type="button" onClick={() => setScreen("restart")} style={s.backBtn}>Back</button>
               <button
                 type="button"
+                disabled={!restartOther.trim()}
                 onClick={() => setScreen("restart_time")}
-                style={{ ...s.primaryBtn, flex: 1 }}
+                style={{
+                  ...s.primaryBtn,
+                  flex: 1,
+                  ...(restartOther.trim()
+                    ? {}
+                    : { background: "#e9dec9", color: "#574c3e", boxShadow: "none", cursor: "not-allowed" }),
+                }}
               >
                 Next
               </button>
@@ -7782,6 +7804,7 @@ export default function SaarApp() {
                 <button type="button" onClick={() => setScreen("restart_problem")} style={s.backBtn}>Back</button>
                 <button
                   type="button"
+                  disabled={restartShowOtherTime && !(Number(restartCustomTime) > 0)}
                   onClick={async () => {
                     const combined = [restartTitle, restartSpot, restartOther].join(" ");
                     const pii = filterPii(combined);
@@ -7887,7 +7910,13 @@ export default function SaarApp() {
                       setCoachLoading(false);
                     }
                   }}
-                  style={{ ...s.primaryBtn, flex: 1 }}
+                  style={{
+                    ...s.primaryBtn,
+                    flex: 1,
+                    ...(restartShowOtherTime && !(Number(restartCustomTime) > 0)
+                      ? { background: "#e9dec9", color: "#574c3e", boxShadow: "none", cursor: "not-allowed" }
+                      : {}),
+                  }}
                 >
                   Start reading
                 </button>
@@ -9239,7 +9268,18 @@ export default function SaarApp() {
             />
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q_kind")} style={s.backBtn}>Back</button>
-              <button type="button" onClick={() => setScreen("q4")} style={{ ...s.primaryBtn, flex: 1 }}>
+              <button
+                type="button"
+                disabled={!want && !q3Other.trim()}
+                onClick={() => setScreen("q4")}
+                style={{
+                  ...s.primaryBtn,
+                  flex: 1,
+                  ...(want || q3Other.trim()
+                    ? {}
+                    : { background: "#e9dec9", color: "#574c3e", boxShadow: "none", cursor: "not-allowed" }),
+                }}
+              >
                 Next
               </button>
             </div>
@@ -9661,7 +9701,18 @@ export default function SaarApp() {
 
             <div style={s.footerRow}>
               <button type="button" onClick={() => setScreen("q3")} style={s.backBtn}>Back</button>
-              <button type="button" onClick={() => setScreen("q5")} style={{ ...s.primaryBtn, flex: 1 }}>
+              <button
+                type="button"
+                disabled={!enjoyed.trim() && !tasteTag}
+                onClick={() => setScreen("q5")}
+                style={{
+                  ...s.primaryBtn,
+                  flex: 1,
+                  ...(enjoyed.trim() || tasteTag
+                    ? {}
+                    : { background: "#e9dec9", color: "#574c3e", boxShadow: "none", cursor: "not-allowed" }),
+                }}
+              >
                 Next
               </button>
             </div>
@@ -9669,7 +9720,13 @@ export default function SaarApp() {
         )}
 
         {/* Q5 (step 4 of 4 — time & pace, matching restart_time, leads directly to Show my books) */}
-        {screen === "q5" && (
+        {screen === "q5" && (() => {
+          const activeQ5Minutes =
+            q5ShowOtherTime && Number(q5CustomTime) > 0
+              ? Math.min(180, Math.round(Number(q5CustomTime)))
+              : Number(dailyMinutes) || 15;
+          const canSubmitQ5 = q5ShowOtherTime ? Number(q5CustomTime) > 0 : true;
+          return (
           <section style={s.block}>
             <p style={s.stepLabel}>4 of 4 · TODAY&apos;S TIME</p>
             <h1 style={s.heading}>How much time can you realistically give reading today?</h1>
@@ -9682,12 +9739,16 @@ export default function SaarApp() {
                 { value: 15, label: "15 min", sub: "A short session" },
                 { value: 30, label: "30 min", sub: "More time today" },
               ].map((opt) => {
-                const selected = (dailyMinutes ?? 15) === opt.value;
+                const selected = !q5ShowOtherTime && (dailyMinutes ?? 15) === opt.value;
                 return (
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => setDailyMinutes(opt.value)}
+                    onClick={() => {
+                      setQ5ShowOtherTime(false);
+                      setDailyMinutes(opt.value);
+                      setQ5CustomTime("");
+                    }}
                     style={{
                       ...s.optionBtn,
                       display: "flex",
@@ -9716,7 +9777,59 @@ export default function SaarApp() {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => {
+                  setQ5ShowOtherTime(true);
+                  if (!q5CustomTime) setQ5CustomTime(String(activeQ5Minutes));
+                }}
+                style={{
+                  ...s.optionBtn,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  ...(q5ShowOtherTime ? s.optionSelected : {}),
+                }}
+              >
+                <div style={{ textAlign: "left" }}>
+                  <div style={{ fontWeight: 700, fontSize: 15, color: q5ShowOtherTime ? MARIGOLD : INK }}>Other</div>
+                  <div style={{ fontSize: 12.5, color: MUTED, marginTop: 2 }}>Set your own time</div>
+                </div>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: 999,
+                    borderWidth: q5ShowOtherTime ? 6 : 1.5,
+                    borderStyle: "solid",
+                    borderColor: q5ShowOtherTime ? MARIGOLD : BORDER,
+                    background: PAPER,
+                    flexShrink: 0,
+                  }}
+                />
+              </button>
             </div>
+            {q5ShowOtherTime && (
+              <div style={{ marginTop: 12 }}>
+                <label style={s.otherLabel}>Enter minutes</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={180}
+                  value={q5CustomTime}
+                  onChange={(e) => {
+                    setQ5CustomTime(e.target.value);
+                    const val = Number(e.target.value);
+                    if (Number.isFinite(val) && val > 0) {
+                      setDailyMinutes(Math.min(180, Math.round(val)));
+                    }
+                  }}
+                  placeholder="e.g. 20"
+                  style={s.input}
+                />
+              </div>
+            )}
             <div style={{ marginTop: 16 }}>
               <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600, color: INK }}>
                 Comfortable reading pace
@@ -9759,17 +9872,26 @@ export default function SaarApp() {
               <button type="button" onClick={() => setScreen("q4")} style={s.backBtn}>Back</button>
               <button
                 type="button"
+                disabled={!canSubmitQ5}
                 onClick={() => {
-                  if (dailyMinutes === null) setDailyMinutes(15);
+                  if (!canSubmitQ5) return;
+                  setDailyMinutes(activeQ5Minutes);
                   loadPicks([]);
                 }}
-                style={{ ...s.primaryBtn, flex: 1 }}
+                style={{
+                  ...s.primaryBtn,
+                  flex: 1,
+                  ...(canSubmitQ5
+                    ? {}
+                    : { background: "#e9dec9", color: "#574c3e", boxShadow: "none", cursor: "not-allowed" }),
+                }}
               >
                 Show my books
               </button>
             </div>
           </section>
-        )}
+          );
+        })()}
 
         {/* RESULTS */}
         {screen === "results" && (
