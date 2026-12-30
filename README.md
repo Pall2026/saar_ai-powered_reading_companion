@@ -2,7 +2,7 @@
 
 Vercel link - https://saarai-poweredreadingcompanion.vercel.app/
 
-open link in mobile to try all features.
+(**open link in mobile to try all features.)
 
 **Read more. Remember more.**
 
