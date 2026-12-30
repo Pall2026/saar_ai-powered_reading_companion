@@ -26,7 +26,6 @@ Rather than focusing on reading speed or streaks, Saar makes reading feel manage
 - [Project Status](#project-status)
 - [Safety and Privacy](#safety-and-privacy)
 - [Limitations and Future Scope](#limitations-and-future-scope)
-- [Contributing](#contributing)
 - [Credits](#credits)
 
 
@@ -121,9 +120,8 @@ Rediscover searches saved content rather than retrieving arbitrary passages from
 
 ## Screenshots and Demo
 
-Add screenshots or a short demonstration video here to show the main reading journey.
-
-Suggested screenshots:
+[Uploading Saar_User_Help_Guide.pdf…]()
+https://drive.google.com/drive/folders/1-MOIWCBs9inNyXxhFmVmR935h41DsEAE?usp=sharing
 
 1. Saar home screen.
 2. Book discovery and onboarding.
@@ -133,8 +131,6 @@ Suggested screenshots:
 6. Saved quotes and reflections.
 7. Rediscover.
 8. Reading Jar.
-
-**Live demo:** [Add demo URL when deployed]
 
 ## Technology Stack
 
@@ -340,17 +336,6 @@ Saar is still under active development. Current limitations and planned improvem
 - **Production deployment:** Deploy the application and introduce production monitoring.
 - **Further testing:** Expand end-to-end testing across onboarding, recommendations, reading goals, voice input and saved content.
 
-## Contributing
-
-Contributions, suggestions and feedback are welcome.
-
-If you would like to contribute:
-
-1. Fork the repository.
-2. Create a branch for your changes.
-3. Make your changes and add relevant tests.
-4. Run the test suite.
-5. Submit a pull request describing your changes.
 
 Please avoid committing API keys, database credentials or personal user data.
 
@@ -367,7 +352,7 @@ Saar is built using:
 
 **Saar — Read more. Remember more.**
 
-[Uploading Saar_User_Help_Guide.pdf…]()
+
 
 
 
