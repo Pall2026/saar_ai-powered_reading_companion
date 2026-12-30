@@ -121,6 +121,7 @@ Rediscover searches saved content rather than retrieving arbitrary passages from
 ## Screenshots and Demo
 
 [Uploading Saar_User_Help_Guide.pdf…]()
+
 https://drive.google.com/drive/folders/1-MOIWCBs9inNyXxhFmVmR935h41DsEAE?usp=sharing
 
 1. Saar home screen.
