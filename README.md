@@ -335,6 +335,7 @@ Saar is still under active development. Current limitations and planned improvem
 - **Persistent quote embeddings:** Rediscover currently caches vectors in memory. Persistent vector storage can be introduced as saved libraries grow.
 - **Account synchronisation:** Complete persistent account-level synchronisation of user data.
 - **Production deployment:** Deploy the application and introduce production monitoring.
+- Further expansion: Add community feature to build a community of book lovers. 
 - **Further testing:** Expand end-to-end testing across onboarding, recommendations, reading goals, voice input and saved content.
 
 
